@@ -1,0 +1,1076 @@
+{
+ "research:aero-impact-mods": {
+  "summary": "Most of an aero-aware impact predictor already exists in AFC, and all of it is merged to main. Every worktree commit the task names (entry-ld-absorb 813a2de7, entry-crossrange/catch-tower-hat eee615a9, flap-handover fa4f06c5, four-fixes 98d7647b, no-ebrake 7be09476) is an ancestor of main. Only feature/booster-catch (3 commits ahead, catch/touchdown work) and uncommitted launch-clamp WIP in the main checkout are unmerged, and neither touches the predictor or the Api.\n\nThe pieces:\n- ImpactPredictor/DragCoastSystem is a game-free drag+lift RK4 coast to a target radius. It handles the co-rotating atmosphere, Mach and AoA Cd/CL tables, refines the impact by Newton, and records a time-tagged path.\n- SampledAtmosphere is built from the game's PhysicalAtmosphere.\n- KsaAeroSweep measures the game's own aero force onto tables. It is slow (minutes) but cached on disk.\n- KsaAeroSweep.TryLiveAero gives the instantaneous game aero force. OrbitalEntry uses it for online density and L/D scale estimation.\n- BoostbackOverlay is a full working template for \"predict, then sample terrain, then refine, then convert the path to CCF\".\n\nThe public Api (PlannedTrajectories, ExternalContact) only publishes the terminal touchdown (6-DOF) and G-FOLD plans. Entry (3-DOF), orbital entry and impact predictions are not published. KSAStarship's AfcBridge + PlanSampler is the reference reflection consumer, and PlanSampler is game-free and copyable.\n\nentryguidance is only a 276-line Python Apollo toy. KSAero has no prediction code; it only changes the live aero force, which a live-force measurement picks up for free.\n\nRecommendation:\n- (a) Bind PlannedTrajectories.Get by reflection exactly as AfcBridge does, and wrap the ground-fixed ENU buffer as an ITerrainTrajectory for the game's TerrainImpactFinder.\n- (b) Otherwise run EarthStream's own fixed-AoA predictor: a double-only port of DragCoastSystem, with the ballistic coefficient, L/D and bank measured live through the same two-call ComputeDerivatives probe AFC uses, then terrain and sea checked with TerrainImpactFinder.\n- AFC should gain two small additive APIs: publish the entry plans (Source 2 is already reserved) and a new PredictedImpacts.Get.",
+  "findings": [
+   {
+    "claim": "Every worktree/branch named in the scope (entry-crossrange, entry-ld-absorb, flap-handover, four-fixes, no-ebrake, entry-crossrange-bank, aero-table-build, deorbit-crossrange-energy) is fully merged into AFC main; only feature/booster-catch (main checkout HEAD a0dc0eaf, 3 commits ahead: touchdown/catch/keep-out) and uncommitted main-checkout WIP (LaunchClamps.cs, GlideBankRules.cs, LaunchClampRules.cs, 37 modified files) are unmerged. None of the unmerged work touches Api/, ImpactPredictor, Atmosphere or TrajectoryPublication.",
+    "evidence": "git rev-list main..<branch> = 0 for all; git merge-base --is-ancestor 813a2de7/eee615a9/fa4f06c5/98d7647b/7be09476 main = true; git diff --stat main...feature/booster-catch lists only SixDof/Catch/Bellyflop/UI files; `git diff --stat -- *Api* *Numerics*` in the main checkout is empty. The four-fixes worktree has one uncommitted AttitudeController.cs edit, which is irrelevant here.",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "AFC has a reusable, game-free drag+lift impact integrator: DragCoastSystem + ImpactPredictor.Predict. Details: RK4 in body-centred inertial (CCI) coordinates; v_air = v - omega x r; Cd(Mach, alpha) plus optional |CL| lift up the trajectory; an optional body-axis table at a held roll; coarse/fine steps switched at e^-8 sea-level density; Newton-refined impact on a target radius; output in inertial and ground-fixed frames; optional path buffer [x, y, z, t].",
+    "evidence": "KSA-AdvancedFlightComputer/AdvancedFlightComputer/Features/Guidance/Numerics/Flight/ImpactPredictor.cs:49-225 (DragCoastSystem), :228-271 (ImpactOptions, defaults StepVacuum 8 s, StepAir 1 s, MaxTime 3600), :375-540 (Predict), :572-617 (VelocityJacobian). The Numerics csproj (net10.0) has no KSA references, so it is game-free. It uses Dual (forward-mode AD) throughout.",
+    "status": "verified",
+    "importance": "critical"
+   },
+   {
+    "claim": "AFC's predictor stops at ONE fixed TargetRadius sphere; it does not follow terrain. AFC's own callers get round this with a coarse scout pass, then sample terrain/sea height at the scout impact (low-passed), then a second pass to MeanRadius + h. EarthStream needs better than this over coastlines and lagoons; the game's TerrainImpactFinder walks the actual heightfield.",
+    "evidence": "ImpactPredictor.cs:230-232, 460; BoostbackOverlay.cs:141-170 (scout, KsaSurfaceHeight.At, ImpactTerrainH blend); KSAsource.cs:244461-244537 (TerrainImpactFinder.TryFind with ITerrainTrajectory.PositionCcf(UniverseTime), uses GetTerrainHeightFromDirCcf(accurate:false), floorRadius param).",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "BoostbackOverlay.UpdateImpactPrediction is a complete end-to-end template for what EarthStream needs: build DragCoastSystem from the game (Mu, OmegaZ = GetAngularVelocity, MeanRadius, A/m from the sweep), scout, terrain, refine, then rotate each path sample back by omega*t_i and transform CCI to CCF, giving a time-tagged ground track, plus impact lat/lon and downrange. It is throttled to 60 ms, with a 60-minute horizon and a 2048-point path.",
+    "evidence": "AdvancedFlightComputer/Features/Guidance/Ui/Overlays/BoostbackOverlay.cs:89-200; constants at :35, :40, :45. It runs only when the aero sweep exists (_s.Aero?.Table != null, :100-105) and the console/boostback asks for it.",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "The atmosphere model is reusable. AtmosphereModel/SampledAtmosphere are game-free. KsaAeroSweep.BuildAtmosphere fills SampledAtmosphere from PhysicalAtmosphere.ComputeConditionsAtAltitude on 2048 intervals plus the temperature-profile corners, with speed of sound and viscosity, and measures its error against the game. KSA computes air altitude from the MEAN radius, clamped at 0, and zeroes the air at and above PhysicalAtmosphere.Height.",
+    "evidence": "Numerics/Flight/Atmosphere.cs:5-116, SampledAtmosphere.cs:5-12; Adapters/KsaAeroSweep.cs:1272-1333; KSAsource.cs:156321-156343 (RecomputePositionalValues: Math.Max(r - MeanRadius, 0), ComputeConditionsAtAltitude, zero above Height).",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "Aero coefficients come from KsaAeroSweep, a measurement of the game's own force function (PhysicsStates.ComputeDerivatives) on a copy of the vehicle. The outputs are Cd/CL/Cm(Mach, alpha) splines, body-axis tables at a held roll, nose-first and belly tables, and KSAero surface tables. A sweep is slow (the store's comment says about two minutes for a Starship body plus four flaps) and is cached per craft/mesh/surfaces in Documents/afc-aero-tables as gzipped JSON. None of this is public API: the classes live in AdvancedFlightComputer.Features.Guidance.",
+    "evidence": "Adapters/KsaAeroSweep.cs:17-21, 22-140 (grids, Result); KsaAeroSweepStore.cs:16-33 (store, key, 'two minutes'); Aero.cs:5-36 (AeroTable; the built-in numbers are placeholders for offline checks only).",
+    "status": "verified",
+    "importance": "medium"
+   },
+   {
+    "claim": "KsaAeroSweep.TryLiveAero is the cheapest correct online aero measurement. It calls PhysicsStates.ComputeDerivatives twice, once at the live state and once at a 0.01 m/s crawl in the same direction (which cancels buoyancy), and returns the body-frame aero force and torque. It refuses while the aero mesh is rebuilding. Being a live measurement, it automatically includes KSAero flap/fin deflections and whatever attitude (bellyflop, 60-80 deg AoA) the craft holds.",
+    "evidence": "Adapters/KsaAeroSweep.cs:1440-1475; KSAsource.cs:157421 (public static Disturbances ComputeDerivatives(...)) and :156644 (ComputeAirVelocityBody). KSAero patches PartTree.AwaitAerodynamics, hence the IsRebuildingAerodynamics guard.",
+    "status": "verified",
+    "importance": "critical"
+   },
+   {
+    "claim": "Online L/D and density estimation already exists for orbital entry. Each step OrbitalEntry splits the live aero force into drag and lift (lift/drag accepted once drag exceeds 0.3 m/s^2). It low-passes DensityScale (tau 5 s, clamped 0.5-2) against the model, and LiftToDragScale against the model at the angle of attack actually FLOWN (EntryTrim.StepLiftToDragScale, which freezes when the attitude is not held). EntryModel applies both scales to every evaluation. This is the estimator pattern EarthStream's fixed-AoA predictor should copy.",
+    "evidence": "Features/Guidance/Modes/OrbitalEntry.cs:292-325; Scvx/OrbitalEntry/EntryModel.cs:12-98 (Rho, Ld, DragAccel, WithScales); EntryTrim.cs:142-149; commit 813a2de7 'Orbital entry: L/D scale against the model at the flown angle of attack' (in main).",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "Public Api on main: PlannedTrajectories.Get(Vehicle) -> ReadOnlyMemory<double> (schema 1, StaleAfterS 0.5, immutable buffer per plan, ConditionalWeakTable per vehicle) and ExternalContact.Report(Vehicle, int kind, double validForS) (kinds 1 Held, 2 WaveOff, 3 Cradled; KindsKnown). Buffer layout: header 32, then Stride 17 per sample [t, r, v, a, nose, bodyY, mass]. Positions are ENU at the site, with the origin and axes given in CCF in the header, so a ground-fixed reader needs one constant affine transform. Times are absolute sim seconds.",
+    "evidence": "AdvancedFlightComputer/Api/PlannedTrajectories.cs, PlannedTrajectoryLayout.cs (HeaderLength 32, Stride 17, sources 1/2/3, flags bits 0-4, IsReadable), ExternalContact.cs, ContactBook.cs; docs/user-guide/for-other-mods.md.",
+    "status": "verified",
+    "importance": "critical"
+   },
+   {
+    "claim": "Only the TERMINAL plans are published: the 6-DOF touchdown plan (while one is flown, not standby or to-contact) and the G-FOLD descent. The entry glide/burn (3-DOF, Source 2 reserved) is not published, and neither are the orbital entry's EntryPlan, the boostback/coast impact prediction, or the LAND AT site on its own. So for most of a descent (orbit to entry interface to glide) AFC currently gives EarthStream nothing.",
+    "evidence": "Modes/TrajectoryPublication.cs:24-80 (PublishTrajectoryCore: touchdown, then gfold, else Withdraw); PlannedTrajectoryLayout.cs SourceEntry 'Not published in v1'; for-other-mods.md 'The entry glide and burn (3-DOF) are not published yet.'",
+    "status": "verified",
+    "importance": "critical"
+   },
+   {
+    "claim": "The 3-DOF booster entry plan (Plan3Dof: X, U, Nodes, StartTime, SigmaGlide/SigmaBurn) is node-in-time and packable into the existing layout as Source 2 with little work. The orbital entry's EntryPlan is on an ENERGY grid with range-to-go S (rad), R, Gamma, speed and altitude, but no lateral position and no time. Publishing it needs time recovered from dt = R dS / (v cos gamma) and positions placed along the great circle to the site (crossrange ignored or approximated).",
+    "evidence": "Scvx/ThreeDof/Guidance3Dof.cs (record Plan3Dof(double[] X, double[] U, int Nodes, int GlideIntervals, double SigmaGlide, double SigmaBurn, double StartTime, ...)); Scvx/OrbitalEntry/EntryPlan.cs:8-89.",
+    "status": "inferred",
+    "importance": "high"
+   },
+   {
+    "claim": "KSAStarship consumes the Api via AfcBridge (on KSAStarship main and all its branches). It binds by type name over AppDomain assemblies, retries every 5 s of real time, uses Delegate.CreateDelegate into Func<Vehicle, ReadOnlyMemory<double>> / Action<Vehicle,int,double>, checks ExternalContact.SchemaVersion == 1 and reads KindsKnown by reflection, and catches exceptions with WarnOnce. PlanSampler (game-free, internal) parses the header, checks the minimums, and samples with cubic Hermite r/v, linear a/mass, never blending across ignition. CatchController keys the transform cache on PlanId and checks body radius and site miss.",
+    "evidence": "KSAStarship/src/KSAStarbase/Game/AfcBridge.cs:22-128; src/KSAStarbase/Core/PlanSampler.cs:53 (TryReadHeader), :90 (Sample), :139 (SiteMiss), TowerVec3 in Core/TowerKinematics.cs:7; Game/CatchController.cs:566-600.",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "KSAero has no trajectory, atmosphere or coefficient-estimation code. It registers control surfaces with AFC by reflection (AfcSurfaces.cs, another instance of the no-assembly-ref convention) and alters the stock aero mesh. For EarthStream its only effect is that deflected flaps change the live force, which a live-force measurement absorbs. The cached AFC sweep tables are keyed on the surface fingerprint.",
+    "evidence": "KSAero/KSAero/AfcSurfaces.cs:8-40; file list (SurfaceAeroPanels, SurfaceMeshing, SurfaceActuators...); KsaAeroSweepStore.cs:21-27.",
+    "status": "verified",
+    "importance": "low"
+   },
+   {
+    "claim": "entryguidance is a single-commit ('init') 276-line Python prototype: Apollo CM with constant CD/CL, exponential atmosphere (H 8.5 km), constant 60 deg bank, RK4 at dt 5 s, Sutton-Graves heating. It is reference material only and has nothing to reuse in C#.",
+    "evidence": "C:/Users/Oliver/Code/entryguidance/main.py:1-60, defs at :17, :21, :27, :70, :78, :95; git log d32ccbc init.",
+    "status": "verified",
+    "importance": "low"
+   },
+   {
+    "claim": "For a sea or lagoon impact, the surface is max(terrain, sea level). KSA's terrain under the ocean is the seabed, and craft float at MeanRadius + OceanReference.Level. TerrainImpactFinder does not know about the sea, so EarthStream must pass floorRadius = MeanRadius + ocean.Level. This matters at Boca Chica (Gulf, Rio Grande mouth, lagoons).",
+    "evidence": "Adapters/KsaSurfaceHeight.cs:10-36; KSAsource.cs:244506-244520 (Clearance uses floorRadius if larger than terrain).",
+    "status": "verified",
+    "importance": "medium"
+   }
+  ],
+  "recommended_design": "REUSE vs REIMPLEMENT\n- Reuse by COPYING source (all MIT, Oliver is a copyright holder), never by referencing an assembly:\n  (1) DragCoastSystem + the Predict loop from ImpactPredictor.cs, ported to plain double (drop Dual, Jacobians, BodyAero and EntryLoads). That is about 150 lines.\n  (2) SampledAtmosphere's log-linear interpolation, and the BuildAtmosphere sampling recipe from KsaAeroSweep.cs:1272. 256-512 intervals plus the temperature-profile points is plenty for prefetch.\n  (3) The two-call live-aero probe from KsaAeroSweep.TryLiveAero (:1446), with the IsRebuildingAerodynamics guard.\n  (4) The low-passed scale estimator pattern from OrbitalEntry.cs:313-325.\n  (5) KSAStarship's PlanSampler.cs plus TowerVec3 (rename the namespace) as the buffer reader.\n  (6) BoostbackOverlay's path-to-CCF rotation (rotate each sample back by omega*t_i).\n- Do NOT reimplement KsaAeroSweep (minutes of work per craft). Do NOT bind to AFC internals (KsaAeroSweep, GuidanceWindow) by reflection: they are not a contract.\n- Reimplement in EarthStream: terrain/sea impact via the game's own TerrainImpactFinder.TryFind over an EarthStream struct implementing ITerrainTrajectory, with floorRadius = MeanRadius + OceanReference.Level.\n\n(a) AFC PLAN WHEN GUIDANCE IS ACTIVE\n- Bind AdvancedFlightComputer.Api.PlannedTrajectories.Get as Func<Vehicle, ReadOnlyMemory<double>> exactly like AfcBridge: AppDomain scan, 5 s retry, WarnOnce on throw.\n- Check schema 1 and the minimums, then cache per PlanId: the ENU-to-CCF affine (OriginCcf, E, N, U) and an AfcPlanTrajectory : ITerrainTrajectory, where PositionCcf(t) = Origin + E*r.x + N*r.y + U*r.z, with Hermite-sampled r and t clamped to [ValidFrom, ValidUntil].\n- Treat it as authoritative for t in [ValidFrom, ValidUntil]. When FlagEndsOnAim is set, the touchdown point is OriginCcf + AimEnu and a high-res request goes there immediately.\n- Before ValidFrom, EarthStream's own prediction covers the gap.\n- Check that BodyMeanRadius matches the parent body.\n\n(b) OWN FIXED-AoA PREDICTION OTHERWISE (about 1-2 Hz, main thread for measurement, worker for integration)\n- State: orbit.StateVectors.PositionCci/VelocityCci, TotalMass, parent Mu, GetAngularVelocity, MeanRadius.\n- Aero, while in air with drag above about 0.3 m/s^2:\n  - From the live force f (TryLiveAero recipe), compute D = -f.vhat/m, L = |f + D m vhat|/m, and the bank angle of the lift about vhat relative to the vertical plane.\n  - Then CdA_over_m = 2D/(rho v^2) and L/D = L/D.\n  - Low-pass with tau about 5 s, clamped, and persist the last values per craft name for re-entry from vacuum.\n- Hold CdA/m, L/D and bank constant through the coast. That is the 'fixed AoA' assumption; an optional Mach correction can come later.\n- Above the air (no measurement): use the persisted value. Failing that, use a default beta guess (mass / (1.0 * bounding-box frontal area)).\n- Run two extra integrations at beta x0.5 and x2. The along-track spread between their impacts is the uncertainty corridor that prefetch widens its request by.\n- On an airless body, or with no drag at all, use the game's OrbitTrajectory struct in TerrainImpactFinder directly.\n- Integrate RK4 to MeanRadius + max terrain bound, record (CCF position, t), then hand the path as an ITerrainTrajectory (linear or Hermite in CCF) to TerrainImpactFinder.TryFind(coarseDt of a few seconds) for the exact terrain/sea crossing.\n- Priority order: AFC plan > AFC predicted impact (if the API below lands) > own prediction > Kepler.\n\nPROPOSED MINIMAL AFC API (additive, schema stays 1, same reflection conventions)\n1. Publish the existing reserved Source 2 through PlannedTrajectories:\n   - pack Plan3Dof (booster entry glide/burn) in TrajectoryPublication.PublishTrajectoryCore after G-FOLD;\n   - for the orbital EntryPlan, pack time-integrated samples along the great circle to the site, with a new flag bit 5 'FlagApproximatePath' (crossrange ignored, nose NaN).\n2. New static class AdvancedFlightComputer.Api.PredictedImpacts with:\n   - public const int SchemaVersion = 1;\n   - public static ReadOnlyMemory<double> Get(Vehicle v).\n   It uses the same PlannedTrajectoryLayout buffer and a new Source 4 'CoastPrediction', with the frame ENU at the predicted impact, AimEnu = (0,0,0) and FlagEndsOnAim. It is filled from the boostback overlay / ReturnableStages / OrbitalEntry coast predictions whenever AFC computes one, and confirmed with the same 0.5 s staleness.\n3. Optionally, public static ReadOnlyMemory<double> Target(Vehicle v), returning [schema, latDeg, lonDeg, heightAboveMeanM, isCatch], so EarthStream can prefetch the LAND AT site as soon as guidance is armed, long before any plan exists.\nDocument all three in docs/user-guide/for-other-mods.md, and have EarthStream treat each one as an optional hint.",
+  "risks": [
+   "The AFC plans published today cover only the terminal phase (the touchdown burn and G-FOLD, seconds to roughly a minute; plan length INFERRED, not measured). Without the proposed Source 2 and PredictedImpacts additions, guidance-active prefetch gains little lead time over EarthStream's own predictor.",
+   "Calling PhysicsStates.ComputeDerivatives on the main thread costs two full aero-mesh force evaluations per measurement. AFC does this every guidance step for orbital entry, but EarthStream should throttle it (1-2 Hz) and must skip it while PartTree.IsRebuildingAerodynamics, or it can block on KSAero's AwaitAerodynamics patch.",
+   "Fixed-AoA, fixed-bank, constant-beta extrapolation is badly wrong when the craft changes attitude: Starship flip, bellyflop to engine-first, boostback flip, a guided bank reversal, or a burn. Prefetch should use the beta x0.5/x2 corridor and re-predict often, not trust a single impact point.",
+   "TerrainImpactFinder uses GetTerrainHeightFromDirCcf(accurate:false) and does not know about the sea. Lagoon and Gulf impacts at Boca Chica need floorRadius = MeanRadius + ocean level, as AFC's KsaSurfaceHeight does.",
+   "Reflection binding depends on type and method names in the AdvancedFlightComputer.Api namespace. A schema-2 buffer, or Source values EarthStream does not know, must be ignored gracefully, as AfcBridge does with WarnOnce.",
+   "Two AFC worktrees (open-source-cfd-ai, touchdown-catch-orbit-entry) report the main checkout's status through relative paths, so they look like plain directories, not registered worktrees. The main checkout carries 40 uncommitted files of launch-clamp WIP. Any AFC Api change should branch from main, not from the dirty checkout.",
+   "Copying the predictor source duplicates code across mods. Fixes in AFC's ImpactPredictor (step switching, the co-rotating air term) will not flow to EarthStream automatically."
+  ],
+  "open_questions": [
+   "Should the AFC API additions (Source 2 publication, PredictedImpacts.Get, Target) go upstream to the shared AFC repo (Maximilian-Nesslauer origin), or stay in Oliver's fork? The repo is co-owned, which affects the PR route.",
+   "For the orbital EntryPlan, is a great-circle-to-site path with crossrange ignored acceptable for prefetch, or should AFC integrate its bank profile to give a true lateral track?",
+   "What lead time and positional uncertainty does EarthStream need per pyramid level? That sets the prediction rate (1 Hz vs 10 Hz) and whether the beta-dispersion corridor is enough.",
+   "Should EarthStream persist measured beta and L/D per craft across sessions (as AFC does its sweeps), or re-learn them every flight?",
+   "Is there any case where EarthStream should read AFC's cached afc-aero-tables JSON directly (StoreVersion 2) for a better-than-constant Cd(Mach)? It is not a contract, so the default answer is no."
+  ]
+ },
+ "research:aero-impact-engine": {
+  "summary": "KSA has no aero-aware trajectory predictor. All three TerrainImpactFinder callers run vacuum trajectories: a ballistic parabola for terrain-patch anchoring, finite-burn arcs under thrust and point-mass gravity only, and Kepler conics for the flight-plan impact marker. Stock aero is computed on the CPU every physics substep, and there is no GPU readback. It uses a panel method over the vehicle's aero mesh: LocalInclinationLaw.ComputeLoads plus SkinFrictionLaw. The GPU voxelization under Shaders/Aero/Voxelization only feeds a render and debug path, never forces. The cleanest coefficient query is the one the game, AFC's sweep, the HeadlessHarness AeroProbe and the AeroMeshDebugDraw all use already. Build a private AeroSurfaceFlow over Aerodynamics.Mesh.Surface with your own BufferPool, call Update(flowDirBody) once for the current held flow direction, then call LocalInclinationLaw(mach, gamma).ComputeLoads(...) for a handful of Mach values. That gives the force per unit dynamic pressure (m^2) and the moment directly, so no table of your own design is needed beyond a 1-D Mach row at the held attitude. Everything else the predictor needs is simple and pure: PhysicalAtmosphere.ComputeConditionsAtAltitude (US Standard Atmosphere 1976 for Earth, altitude above MeanRadius), the speed of sound from Mixture.ComputeSpeedOfSound(T), point-mass gravity (Mu only, no J2), and a co-rotating atmosphere with no wind (air velocity = v - omega x r, omega along CCI +Z). The safe moment to snapshot is a Harmony postfix on Universe.ApplyVehicleSolvers on the main thread. Between it and PartTree.FlushDirtyDerived / ExecuteNextVehicleSolvers the vehicle solver is idle and the aero mesh is stable. The integration itself can then run on a mod-owned background thread against an immutable snapshot. Its output can be wrapped as an ITerrainTrajectory and handed to the public generic TerrainImpactFinder.TryFind for the terrain or sea-level hit.",
+  "findings": [
+   {
+    "claim": "ITerrainTrajectory has exactly three implementations, all drag-free: OrbitTrajectory (Kepler), ParabolicTrajectory (constant acceleration) and BurnTrajectory (Hermite over FiniteBurnResult samples).",
+    "evidence": "KSAsource.cs:244416-244460 (interface PositionCcf(UniverseTime); OrbitTrajectory 244420, ParabolicTrajectory 244432, BurnTrajectory 244449). TerrainImpactFinder.TryFind 244465-244503: coarse march, then 24 bisections (244523-244539). Clearance 244506-244521 uses body.MeanRadius + GetTerrainHeightFromDirCcf(dir, accurate:false) and floorRadius as a sea-level floor.",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "The caller at ~30727 is TerrainPatch.TryGetTerrainAnchorCcf. It places the physics collision terrain patch ahead of a fast-descending vehicle using a ParabolicTrajectory with gravity only (-Mu/r^2) over a lead time of about 2x terrainLeadTime. It has no drag.",
+    "evidence": "KSAsource.cs:30695-30750 (class TerrainPatch at 30244); accelerationCcf = -Mu/(r*r)*dir at 30724; TryFind at 30727.",
+    "status": "verified",
+    "importance": "medium"
+   },
+   {
+    "claim": "The caller at ~153618 is PatchedConic.TryFindBurnArcImpact, the impact of a planned finite burn arc. FiniteBurnPredictor's derivative is only point-mass gravity plus thrust/mass, with no atmosphere.",
+    "evidence": "KSAsource.cs:153592-153619; FiniteBurnPredictor.ThrustAndGravity.Evaluate 57234-57243 (accel = -Mu r/|r|^3 + Thrust/m * dir). Called from FlightPlan.TryAddFiniteBurn 62183/62246.",
+    "status": "verified",
+    "importance": "medium"
+   },
+   {
+    "claim": "The caller at ~154453 is PatchedConic.MarchImpactSearch, the impact search on a Kepler conic for the flight-plan impact marker (SearchForParentCollision -> TryFindTerrainImpact). It is also run incrementally on a rolling horizon by PhysicsBubble.TickPlanVerification. It is vacuum-only.",
+    "evidence": "KSAsource.cs:154307 SearchForParentCollision, 154346 TryFindTerrainImpact, 154361-154471 MarchImpactSearch (OrbitTrajectory at 154395, TryFind 154453, at most 2048 coarse steps per call when not resolving completely); TickPlanVerification 159598-159640 calls it with rollingHorizonLimitSeconds. No PhysicalAtmosphere/density reference anywhere in FlightPlan/PatchedConic/FiniteBurn code; only one *Predict* class exists (FiniteBurnPredictor 57224).",
+    "status": "verified",
+    "importance": "critical"
+   },
+   {
+    "claim": "Under physics (off rails) the osculating orbit is regenerated from the kinematic state at the end of every physics frame. The flight plan is then recomputed by ComputeCompleteTrajectory in per-vehicle post-work on JobSystems.VehicleWorkerPool. In atmosphere the stock impact marker is therefore a vacuum Kepler impact refreshed each frame.",
+    "evidence": "FullPhysicsEndFrame KSAsource.cs:160061-160074 calls PopulateAnalyticStatesFromKinematicStates (161310-161328 -> SetCurrentOrbit 161911). RunPostWorkAndCluster 159029-159041 (VehicleWorkerPool ParallelBatch) -> RunVehiclePostWorkInner 159055-159074 -> RecalculateFlightPlan 161927-161952 -> FlightPlan.ComputeCompleteTrajectory 62000.",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "Stock aero forces are computed on the CPU in every physics substep, inside PhysicsStates.ComputeDerivatives. If the part tree has a mesh it calls ComputeAerodynamicLoads, which uses LocalInclinationLaw (pressure) and SkinFrictionLaw (shear) over AeroSurfaceFlow panels. Otherwise it falls back to a box CdA drag. The GPU voxelizer is render/debug only and has no readback.",
+    "evidence": "ComputeDerivatives KSAsource.cs:157421-157555 (aero gate at 157455 and 157469; parts?.AwaitAerodynamics()?.GetSurfaceFlow() at 157475; fallback ComputeDrag at 157482). ComputeAerodynamicLoads 157593-157625: flow dir in body frame, surfaceFlow.Update(dir), new LocalInclinationLaw(V/a, gamma(T)), new SkinFrictionLaw(mixture, T, rho, V, null), ComputeLoads(..., bodyRates/V, CoM), force = q*ForcePerDynamicPressure * ComputeDragSaturation. Integrated by VelocityVerlet (157634) or RK8 (157753; RK8 only outside the physics radius, 157709-157751). AerodynamicEffectsRenderer/AeroVoxelizer 174352-174840 are driven from the render loop (172520) and debug UI (171657); no readback/Map calls in 174657-175530. The shaders are in Content/Core/Shaders/Aero/Voxelization (*.comp).",
+    "status": "verified",
+    "importance": "critical"
+   },
+   {
+    "claim": "A cheap, side-effect-free coefficient query exists: new AeroSurfaceFlow(mesh.Surface, privatePool), then Update(flowDirAsmb), then LocalInclinationLaw(mach, gamma).ComputeLoads(flow, friction, flowDir, rotPerAirspeed, momentPoint). It returns SurfaceLoads(ForcePerDynamicPressure [m^2], MomentPerDynamicPressure [m^3], stiffness and damping bounds). The game's own debug draw builds a private flow this way, and Oliver's HeadlessHarness AeroProbe and KSAStarship FuelTrim use the pattern too.",
+    "evidence": "AeroSurfaceFlow ctor (public) KSAsource.cs:424521; Update with a 1 degree reuse threshold 424550-424565; SurfaceLoads 425796; LocalInclinationLaw ctor 425893, ComputeLoads 425919-425928; AeroMeshDebugDraw private flow 422405-422409; ComputeFreestream 422474-422489. C:\\Users\\Oliver\\Code\\KSA-HeadlessHarness\\HeadlessHarness\\Harness\\AeroProbe.cs:50-144; C:\\Users\\Oliver\\Code\\KSAStarship\\src\\KSAStarbase\\Fuel\\FuelTrim.cs:126-135.",
+    "status": "verified",
+    "importance": "critical"
+   },
+   {
+    "claim": "Do not probe the live flow. Aerodynamics.GetSurfaceFlow() returns the solver's own AeroSurfaceFlow, and calling Update on it at another direction leaves cached running lengths and shielding that change later physics steps. PartTree.AwaitAerodynamics() blocks on an in-flight mesh build. Use PartTree.Aerodynamics (non-blocking Volatile read) together with IsRebuildingAerodynamics instead.",
+    "evidence": "GetSurfaceFlow KSAsource.cs:417902-417909; AwaitAerodynamics 148866-148874; Aerodynamics/IsRebuildingAerodynamics/HasAerodynamicsBuildFailed 148330-148334. Side-effect analysis in HeadlessHarness AeroProbe.cs:56-61.",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "Force per dynamic pressure depends on the body-frame flow direction, Mach, gamma(T) and Reynolds (through skin friction). Mach is clamped to at least 1.3 inside LocalInclinationLaw, so the stock pressure loads are Mach-independent below M 1.3. A small 1-D Mach row at the held flow direction therefore reproduces the game well, and scaling force/q by q is exactly what the game does.",
+    "evidence": "mach = MathF.Max(mach, 1.3f) at KSAsource.cs:425895; gamma clamped 1.1-1.667 at 425896. SkinFrictionLaw 440101-440130 depends on density, T and airspeed (Reynolds per metre, laminar/turbulent blend). Force = q * ForcePerDynamicPressure at 157614.",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "The aero mesh's native buffers can be freed under a reader. A rebuild exchanges the published Aerodynamics out to null and reuses it as the build shell, and Build() first calls Clear(), which runs _pool.Clear() and frees Mesh.Surface. KSAero also rotates sheet-panel geometry in place on the solver thread after AwaitAerodynamics. Any sampling of mesh.Surface must happen in a window where neither runs, and must never cache the surface across frames.",
+    "evidence": "PartTree.RefreshAerodynamics KSAsource.cs:148856-148863; AerodynamicsBuilder.Start 417971-418001 (shell reuse 417978-417985); Aerodynamics.Build/Clear 417911-417927; AeroMesh.Surface allocated from the pool 415994. KSAero: C:\\Users\\Oliver\\Code\\KSAero\\KSAero\\SurfaceAeroPanels.cs:9-21 (panels turned on the solver thread after AwaitAerodynamics); Mod.cs:61-75 patch list.",
+    "status": "verified",
+    "importance": "critical"
+   },
+   {
+    "claim": "Frame order gives a safe main-thread window. The main thread waits for VehicleSolver, then calls Universe.ApplyVehicleSolvers, then runs input and UI, then PartTree.FlushDirtyDerived (which can start aero rebuilds), then ExecuteNextVehicleSolvers (which kicks the next async physics step). A postfix on ApplyVehicleSolvers runs with physics idle and the mesh stable. AFC already documents this hook for other mods.",
+    "evidence": "KSAsource.cs:169789 VehicleSolver.Wait, 169798 Universe.ApplyVehicleSolvers, 169851 PartTree.FlushDirtyDerived, 169854 Universe.ExecuteNextVehicleSolvers; ApplyVehicleSolvers 275886-275917 (ApplyResultsToMainThread); ExecuteNextVehicleSolvers 276103-276116. AFC: KSA-AdvancedFlightComputer\\AdvancedFlightComputer\\Api\\ExternalContact.cs:24 and Core\\GameReflection.cs:196.",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "Atmosphere model: a layered standard atmosphere from an XML temperature profile (Earth uses US Standard Atmosphere 1976, sea level 1 atm). It is a pure function of geometric altitude above MeanRadius, through geopotential altitude with constant surface gravity. Density is p/(R T), the speed of sound is Mixture.ComputeSpeedOfSound(T), and gamma is Mixture.ComputeGamma(T). There is no wind, weather or time variation.",
+    "evidence": "PhysicalAtmosphere KSAsource.cs:155305-155495 (ComputeConditionsAtAltitude 155388-155407; Height boundary at p<1e-4 Pa and rho<1e-9). PhysicsEnvironment.RecomputePositionalValues 156321-156344 uses |r_ccf| - MeanRadius. Earth profile: C:\\Program Files\\Ahwoo\\Games\\Kitten Space Agency\\Content\\Core\\Astronomicals.xml:1883-1900. The arrays are readonly after construction, so it should be safe to call from a worker thread (inferred).",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "The atmosphere co-rotates with the body and there is no wind. Air velocity is v_ccf, or v_cci - omega x r, with omega = (0,0,GetAngularVelocity()) in CCI. Gravity is point-mass Mu/r^2 of the closest parent only, with no J2 (no J2/oblateness symbols exist). In the CCF bubble frame the game adds centrifugal and Coriolis terms explicitly.",
+    "evidence": "ComputeDerivatives KSAsource.cs:157440-157461; PhysicsEnvironment.ComputeGravitationBub 156296-156312; IParentBody.GetAngularVelocityCci 91208-91211; grep for J2|Oblateness|ZonalHarmonic returns 0 hits.",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "Vehicle state accessors exist for everything the predictor needs. vehicle.GetPhysicsStates() returns a ReadOnlyPhysicsStates ref struct. From it, GetStatesCcf/GetStatesCci give position, velocity and body2Ccf/body2Cci; ComputeAirVelocityBody gives the body-frame air velocity, which defines current AoA and sideslip; GetBodyRates gives angular state; Props.TotalMass, Props.CenterOfMassAsmb and Props.AerodynamicCdABody are available; Environment gives density, T, a, ClosestParent and InPhysicsRadius. On Vehicle: GetSurfaceVelocityCci, GetBody2Cci, Helm2Body, BodyRates, TotalMass, CenterOfMassAsmbF and GetBarometricAltitude. The game has no AoA or bank accessor; derive them from air velocity in the Helm2Body frame (AeroProbe's convention).",
+    "evidence": "Vehicle.GetPhysicsStates KSAsource.cs:279771; ReadOnlyPhysicsStates 157792-157880 (GetStatesCcf 157859, ComputeAirVelocityBody 157829, GetBodyRates 157823); PhysicsStates.GetStatesCcf 156881-156897; Vehicle CenterOfMassAsmbF 279227, TotalMass 279231, Helm2Body 279249, BodyRates 279175, GetSurfaceVelocityCci 281788, GetBarometricAltitude 283032, GetBody2Cci 283098. grep for AngleOfAttack|Sideslip returns no game API.",
+    "status": "verified",
+    "importance": "medium"
+   },
+   {
+    "claim": "Threading APIs: JobSystems exposes OrbitSolvers, VehicleSolver and NearestOrbitAndPerformanceWorker (JobScheduler) plus VehicleWorkerPool and RenderWorkerPool (DynamicWorkerPool with ParallelBatch/PersistentBatch and unmanaged IBatchJob payloads). These are sized to the game's own load, and VehicleWorkerPool runs physics post-work and aero mesh builds. A mod-owned BelowNormal thread or Task is safer; AFC already runs its solvers on its own threads.",
+    "evidence": "JobSystems KSAsource.cs:92351-92402; IBatchJob 415327-415331, DynamicWorkerPool 415366, ParallelBatch 415884, PersistentBatch 415935-415971; aero builds posted to VehicleWorkerPool at 148862 and 417996-418000. AFC threads: Ksa6DofSolveWorker.cs:56, Ksa3DofWorker.cs:31, GfoldSolveJob.cs:29.",
+    "status": "verified",
+    "importance": "medium"
+   },
+   {
+    "claim": "The game ships a public generic integrator, DormandPrince8.Step<T>(ref T, in RigidBodyState, dt) where T : IRigidBodyDerivatives, that a mod predictor could reuse. A plain RK4 or adaptive RK45 on a 6-state point mass is simpler and adequate.",
+    "evidence": "KSAsource.cs:49209-49231 (RigidBodyState, RigidBodyRates, IRigidBodyDerivatives), DormandPrince8.Step at 49335.",
+    "status": "verified",
+    "importance": "low"
+   },
+   {
+    "claim": "Oliver's AFC already contains an aero-aware impact integrator (DragCoastSystem/ImpactPredictor: co-rotating atmosphere, Cd/CL tables, fixed alpha, optional held roll via BodyAeroTable). It also has a full Cd(Mach, alpha) sweep with a cache (KsaAeroSweep). Both are internal to AFC: the public Api exposes only PlannedTrajectories, so EarthStream cannot call them without new AFC API surface. The full sweep is also expensive (seconds; the AFC comments cite 40 s with flaps).",
+    "evidence": "C:\\Users\\Oliver\\Code\\KSA-AdvancedFlightComputer\\AdvancedFlightComputer\\Features\\Guidance\\Numerics\\Flight\\ImpactPredictor.cs:27-104 and 346-380; Features\\Guidance\\Adapters\\KsaAeroSweep.cs:17-20; KsaAeroSweepCache.cs header; Api\\PlannedTrajectories.cs:9-23.",
+    "status": "verified",
+    "importance": "medium"
+   },
+   {
+    "claim": "A one-direction sample costs about one AeroSurfaceFlow.Update (running lengths plus FreestreamShielding) and N ComputeLoads passes over the panels. That should be well under a frame for typical craft.",
+    "evidence": "Inferred from the code structure (424550-424630, 425919-426010) and from the game calling Update every substep in which the flow turns by more than 1 degree. Not measured.",
+    "status": "inferred",
+    "importance": "medium"
+   }
+  ],
+  "recommended_design": "1) SNAPSHOT HOOK (main thread): Harmony postfix on KSA.Universe.ApplyVehicleSolvers, throttled to 2-5 Hz, or run early when Mach, AoA or bank change by more than a threshold, or when the aero source hash changes. Here physics is idle and the aero mesh is stable until PartTree.FlushDirtyDerived and ExecuteNextVehicleSolvers later in the same frame (KSAsource.cs:169798 -> 169851/169854). From vehicle.GetPhysicsStates() copy the following: Time; GetStatesCcf(pos, vel, body2Ccf); ComputeAirVelocityBody(); GetBodyRates(); Props.TotalMass; Props.CenterOfMassAsmb; Environment.ClosestParent (as Celestial); Helm2Body; and the bounding radius. Define the held attitude as the body-frame unit flow direction dB = -v_air_body/|v_air| (that is, AoA and sideslip). Define bank as the angle of the body's lift reference axis about v_air, measured from the local vertical plane (r, v_air).\n\n2) AERO SAMPLE (main thread, same postfix): read aero = vehicle.Parts.Aerodynamics. Skip the sample (keep the previous table) if aero is null, if Parts.IsRebuildingAerodynamics is set, or if Mesh.Surface.FaceCount == 0. Never call AwaitAerodynamics or GetSurfaceFlow. Keep one private BufferPool and AeroSurfaceFlow keyed by the identity of aero.Mesh plus aero.Source.Hash, and rebuild them when either changes. Call flow.Update(dB) once. Then, for a Mach row such as {<=1.3 (stock clamps here), 1.6, 2, 3, 5, 8, 12, 18, 25}, take gamma from Mixture.ComputeGamma at a representative T. Build the SkinFrictionLaw at the current rho, T and V, or at a per-Mach representative state from an atmosphere lookup at the altitude where that Mach is expected. Call ComputeLoads(flow, friction, dB, 0, CoM). Resolve ForcePerDynamicPressure into wind axes as (CD*A, CL*A, CY*A) relative to dB and the body lift reference. Store immutable double arrays. Copy everything out, so the background thread never touches game memory. This reproduces the game's exact model, including KSAero's current flap deflection, at the held attitude.\n\n3) PREDICTOR (background): use one mod-owned thread at BelowNormal priority, or a Task, not JobSystems pools. It consumes the latest snapshot through Interlocked.Exchange. Integrate a 3-DOF point mass in CCF: a = -Mu r/|r|^3 - 2 w x v - w x (w x r) + (q/m)[ -CDA(M) u + CLA(M) l(bank) + CYA(M) s ]. Here w = (0,0,GetAngularVelocity()) and u = v/|v| (air velocity is v_ccf, with no wind). q and M come from PhysicalAtmosphere.ComputeConditionsAtAltitude(|r| - MeanRadius) and Mixture.ComputeSpeedOfSound(T); copy the PhysicalAtmosphere reference, or pre-sample it into a log-density table the way AFC does. Mass is constant (unpowered). Use RK4 with step ~0.1-0.25 s low and ~1-2 s above ~60 km, or adaptive RK45. Record samples (t, r_ccf, v_ccf) into a buffer. Wrap the buffer as a readonly struct SampledTrajectory : ITerrainTrajectory (Hermite interpolation in CCF) and call TerrainImpactFinder.TryFind(celestial, in traj, t0, tEnd, coarseDt, out tImp, out pImp, floorRadius: ocean ? MeanRadius : 0, clearanceMargin: boundingRadius), exactly as the stock callers do. Publish the result as an immutable record (impact time, impact CCF point, ground track with time-until-overflight and altitude/slant range per sample).\n\n4) TILE PREFETCH: convert each sample to lat/lon plus the required ground sample distance (from slant range and screen resolution). Request pyramid tiles in order of time-until-needed, finest at the impact or landing footprint. As a sanity bound, also read the stock vacuum impact from the CurrentFlightPlan patch whose EndTransition == Impact. Use it as the far-range or fallback prediction above the atmosphere, where drag is zero and the two should agree.\n\n5) Optional later: if AFC is installed, ask AFC to expose its DragCoastSystem/BodyAero tables through Api for higher-fidelity, attitude-scheduled prediction. The one-direction sample above is self-contained and cheaper.",
+  "risks": [
+   "Use-after-free or torn geometry: AeroMesh.Surface lives in a BufferPool that a rebuild clears (KSAsource.cs:417921-417927, 417978-417985), and KSAero rewrites sheet panels on the solver thread. Sampling outside the ApplyVehicleSolvers -> FlushDirtyDerived window, or keeping the surface across frames, can crash natively or return garbage.",
+   "Touching the live flow (Aerodynamics.GetSurfaceFlow().Update) or calling PartTree.AwaitAerodynamics from a mod changes later physics forces through the 1 degree flow-direction cache, or stalls the main thread on a mesh build.",
+   "The 'hold current AoA/bank' assumption ignores whether the craft can trim there. Moments are available (MomentPerDynamicPressure) but a 3-DOF prediction will not show a craft that cannot hold the attitude. Guidance (AFC entry modes) that changes bank will diverge from the prediction.",
+   "Skin friction depends on Reynolds (rho, V, T) and the pressure law depends on Mach (above 1.3) and gamma(T). A table sampled at one state and reused along the trajectory has small errors; recompute often or sample a per-Mach representative state.",
+   "ComputeDragSaturation (KSAsource.cs:157588-157591), buoyancy (157484) and chute loads (157503-157552) are not in the panel loads. Chutes in particular dominate once deployed and need a separate CdA term.",
+   "TerrainImpactFinder samples the heightmap bilinearly (accurate:false) with a sea-level floor only for bodies with an ocean. Thread safety of Celestial.GetTerrainHeightFromDirCcf from a non-game thread is inferred only, because the game calls it from VehicleWorkerPool post-work.",
+   "Vector<float> SIMD width makes aero results bit-stable per machine only; fine for prediction but not for cross-machine regression baselines.",
+   "Physics warp or several sim steps per frame mean the snapshot may lag; extrapolate from snapshot Time rather than wall time.",
+   "A Harmony postfix ordering on Universe.ApplyVehicleSolvers is shared with AFC and other mods; keep the postfix cheap (sample at most a few ComputeLoads) to avoid frame hitches."
+  ],
+  "open_questions": [
+   "Actual cost of AeroSurfaceFlow.Update (FreestreamShielding) plus about 10 ComputeLoads on a Starship-sized mesh. This needs an offline timing check (allowed without launching the game only through a harness, which needs Oliver's approval).",
+   "Is PhysicalAtmosphere.ComputeConditionsAtAltitude truly safe to call concurrently? It appears pure, but AtmosphereLibrary.Rebuild can replace _physicalAtmosphere on a settings or data reload.",
+   "Bank convention: define bank relative to Helm2Body (the cockpit or control-part frame, as AeroProbe does) or relative to the principal lift direction measured from the sampled force? For axisymmetric boosters the lift direction is set by the AoA plane, not by a wing.",
+   "Should the predictor also consume AFC's PlannedTrajectories when AFC is flying a landing plan? It is more accurate than 'hold attitude' during powered descent.",
+   "How often should the prediction be re-run versus how quickly tile requests must settle? Prefetch ordering wants stability, so hysteresis on the impact point is probably needed.",
+   "Whether to model thrust (current throttle and engines) in the 'hold' prediction, or treat powered flight as out of scope and fall back to the stock FiniteBurn arcs."
+  ]
+ },
+ "verify:aero-impact-mods": {
+  "verdicts": [
+   {
+    "claim": "Every worktree/branch named in the scope is fully merged into AFC main. Only feature/booster-catch (3 ahead) and uncommitted WIP in the main checkout are unmerged, and none of the unmerged work touches Api/, ImpactPredictor, Atmosphere or TrajectoryPublication.",
+    "verdict": "partly",
+    "correction": "VERIFIED: 813a2de7, eee615a9, fa4f06c5, 98d7647b and 7be09476 are all ancestors of main (24215d3c). `git rev-list --count main..feature/booster-catch` = 3, and the main checkout's HEAD is feature/booster-catch a0dc0eaf with 40 dirty entries. Two corrections. (1) The uncommitted WIP DOES modify Ui/Overlays/BoostbackOverlay.cs: 2 lines, where SiteDirCcf() becomes ReturnAimCcf(...) for catch aiming. It does not touch the predictor path itself, so it is harmless for EarthStream, but the 'does not touch' wording is wrong for the template file. (2) booster-catch does touch Modes/OrbitalEntryState.cs (BellyflopState aim fields), which is unrelated to the estimator. Read cited code from `git show main:` rather than the dirty checkout. The two odd directories are really named open-source-cfd-ai-696c45 and touchdown-catch-orbit-entry-de2fa8, and neither appears in `git worktree list`."
+   },
+   {
+    "claim": "AFC has a reusable game-free drag+lift impact integrator: DragCoastSystem + ImpactPredictor.Predict (RK4 in CCI, v_air = v - omega x r, Cd/CL tables, fine step below e^-8 density, Newton-refined impact on a target radius, optional [x,y,z,t] path).",
+    "verdict": "confirmed",
+    "correction": "VERIFIED in ImpactPredictor.cs: 632 lines; OmegaZ air terms at :128-129; TargetRadius/StepVacuum/StepAir/MaxTime at :232-244; defaults 8 s / 1 s / 3600 s at :264-267; FineStepDensityRatio = Exp(-8) at :357; refine at :475-489. Numerics.csproj is net10.0 with no references. One detail: the path's t is time of flight from the start of the prediction, not absolute sim time. EarthStream has to add 'now' before handing it to TerrainImpactFinder, which works in UniverseTime."
+   },
+   {
+    "claim": "AFC's predictor stops at one fixed TargetRadius sphere. Callers use a scout pass, then a low-passed terrain/sea height, then a refine. TerrainImpactFinder walks the real heightfield.",
+    "verdict": "confirmed",
+    "correction": "VERIFIED: BoostbackOverlay on main (scout opt.StepAir = StepVacuum, KsaSurfaceHeight.At, then opt.TargetRadius = MeanRadius + ImpactTerrainH). TerrainImpactFinder is at KSAsource.cs:244461-244537, and its Clearance uses GetTerrainHeightFromDirCcf(accurate:false) and max(floorRadius). The finder does a coarse march then 24 bisections. With coarseDt of a few seconds it can step over a thin ridge or coastline feature, which is acceptable for prefetch."
+   },
+   {
+    "claim": "BoostbackOverlay.UpdateImpactPrediction is an end-to-end template (sys from the game, scout, terrain, refine, path rotated back by omega*t then CCI to CCF). Throttled to 60 ms, 60-minute horizon, 2048 points. Only runs when an aero sweep exists.",
+    "verdict": "confirmed",
+    "correction": "VERIFIED against `git show main:` (ImpactIntervalMs = 60 counts in real-time TickCount64, ImpactPathCapacity = 2048, ImpactHorizonMinutes = 60; it returns early when _s.Aero?.Table is null). The line numbers are approximate (the function body runs about 89-200)."
+   },
+   {
+    "claim": "Atmosphere model reusable: SampledAtmosphere is game-free, and KsaAeroSweep.BuildAtmosphere fills it from PhysicalAtmosphere.",
+    "verdict": "confirmed",
+    "correction": "VERIFIED: SampledAtmosphere : AtmosphereModel lives in the Numerics project, and BuildAtmosphere is at KsaAeroSweep.cs:1272. I did not re-read the full 2048-interval details."
+   },
+   {
+    "claim": "KsaAeroSweep.TryLiveAero is a two-call ComputeDerivatives probe (live state minus a 0.01 m/s crawl in the same direction), returns body-frame force and torque, refuses while the aero mesh rebuilds, and includes KSAero deflections and the held attitude.",
+    "verdict": "confirmed",
+    "correction": "VERIFIED at KsaAeroSweep.cs:1446-1475, with BaselineSpeed = 0.01 at :31 and the IsRebuildingAerodynamics guard at :1450. The game signature matches KSAsource.cs:157421, ComputeAirVelocityBody at :156644. Two additions. The subtraction cancels gravity, thrust and buoyancy, everything that does not depend on airspeed (thrusters and chutes are passed as default, so empty, in both calls). It returns false below 0.01 m/s airspeed. The method is main-thread only (comment at :1443)."
+   },
+   {
+    "claim": "OrbitalEntry already does online density and L/D estimation from the live force (drag above 0.3 m/s^2, tau 5 s, clamp 0.5-2, L/D scale at the alpha flown).",
+    "verdict": "confirmed",
+    "correction": "VERIFIED on main at OrbitalEntry.cs about 292-325: drag = max(-f.vhat/m, 0), lift = |f + D m vhat|/m, ld updated only if drag > 0.3. DensityScale uses k = dt/5 with clamp 0.5-2, and LiftToDragScale uses EntryTrim.StepLiftToDragScale. Both scales are frozen during the Bellyflop phase. EarthStream should copy that idea and freeze its estimate whenever attitude changes sharply."
+   },
+   {
+    "claim": "Public Api on main: PlannedTrajectories.Get(Vehicle) -> ReadOnlyMemory<double> (schema 1, StaleAfterS 0.5, ConditionalWeakTable) and ExternalContact.Report. Buffer header 32, stride 17, ENU at the site with axes in CCF, absolute sim times.",
+    "verdict": "confirmed",
+    "correction": "VERIFIED: `git ls-tree main` shows all four Api files. PlannedTrajectories.cs:23-75 and PlannedTrajectoryLayout.cs match (header indices 0-29, 30-31 reserved; sample offsets 0-16; sources 1/2/3; flags bits 0-4). Get checks freshness against Universe.GetElapsedSeconds and is safe to call off-thread (volatile buffer, Interlocked confirm time)."
+   },
+   {
+    "claim": "Only terminal plans are published (6-DOF touchdown while flown, else G-FOLD descent, else Withdraw). Entry 3-DOF, orbital EntryPlan, coast impact predictions and the LAND AT site are not published.",
+    "verdict": "confirmed",
+    "correction": "VERIFIED: TrajectoryPublication.cs:46-80 and for-other-mods.md:29 ('The entry glide and burn (3-DOF) are not published yet'), with layout SourceEntry 'Not published in v1'. PublishTrajectory runs from GuidanceFeature.StepVehicle (:187), a Vehicle.PrepareWorker prefix, so only for craft AFC steps."
+   },
+   {
+    "claim": "Plan3Dof is node-in-time and packable as Source 2. The orbital EntryPlan is on an energy grid with S, R, Gamma, speed and altitude, but no time and no lateral position.",
+    "verdict": "confirmed",
+    "correction": "The record shapes are VERIFIED: Plan3Dof(X, U, Nodes, GlideIntervals, SigmaGlide, SigmaBurn, StartTime, SolveTime, Phase, GatedDefect) at Guidance3Dof.cs:37. EntryPlan has E/R/Gamma/S/U/DragMs2/SpeedMs/AltitudeM/... and only scalar CrossrangeM/CrossrangeBankDeg, with no time array. 'Packable with little work' is still INFERRED: I did not check how X is laid out per node or which frame it uses."
+   },
+   {
+    "claim": "KSAStarship consumes the Api via AfcBridge: AppDomain scan, 5 s retry, CreateDelegate, ExternalContact schema/KindsKnown check, WarnOnce. PlanSampler is game-free.",
+    "verdict": "confirmed",
+    "correction": "VERIFIED: AfcBridge.cs:31 (RetryS = 5.0, measured with DateTime.UtcNow, i.e. real time) and :45-79 (GetMethod 'Get' with [typeof(Vehicle)], a ReturnType check, CreateDelegate). The bridge is on KSAStarship main and on feature/launch-clamps (the current checkout), catch-open-funnel-low-hat, payload-bay and payload-entry-trim. PlanSampler.cs is an internal static class with SchemaVersion 1, MinHeaderLength 32, MinStride 17 and TryReadHeader at :53. One more check worth copying is the method's ReturnType == typeof(ReadOnlyMemory<double>)."
+   },
+   {
+    "claim": "KSAero has no trajectory, atmosphere or estimation code.",
+    "verdict": "confirmed",
+    "correction": "VERIFIED by grep: the only file matching impact|trajector|atmospher|predict is SurfaceActuators.cs, a wording match. The current KSAero checkout is on feature/surface-park."
+   },
+   {
+    "claim": "For sea/lagoon impacts the surface is max(terrain, MeanRadius + OceanReference.Level); TerrainImpactFinder needs floorRadius set accordingly.",
+    "verdict": "confirmed",
+    "correction": "VERIFIED: KsaSurfaceHeight.cs:18-36 (parent.GetOceanReference().Level) and KSAsource.cs Clearance (floorRadius > terrain radius). One caveat for Boca Chica (INFERRED): KSA's ocean is a single global level, so inland lagoons count as water only where the game terrain lies below that level. They are not separate water bodies."
+   },
+   {
+    "claim": "MIT license with Oliver as copyright holder, so source can be copied.",
+    "verdict": "confirmed",
+    "correction": "VERIFIED: the LICENSE reads 'Copyright (c) 2026 Maximilian Ne\u00dflauer & Oliver Cairns', MIT. Maximilian has authored most commits (961 vs about 650 across Oliver's identities), so a copied port should keep the joint notice."
+   }
+  ],
+  "missed": [
+   "ImpactPredictor's path times are relative time of flight (t from the start of the prediction), not absolute sim time. A port has to add the start UniverseTime, and the CCF conversion must rotate by omega*t_i (BoostbackOverlay does this). VERIFIED: ImpactPredictor.cs Predict doc comment for `path`, BoostbackOverlay RotZ(cci, -omega * path[b+3]).",
+   "Publication is driven from the Vehicle.PrepareWorker prefix (GuidanceFeature.cs:54-56, 150-153, 187), and Get hides a plan not confirmed within 0.5 s of sim time (PlannedTrajectoryLayout.Fresh). INFERRED risk: at high time warp, or for a vehicle whose worker is not stepped, the plan may flicker or drop out between steps. EarthStream should cache the last good buffer by PlanId for about 1-2 s of sim time instead of treating an empty Get as 'no plan'.",
+   "A cheaper middle tier for vehicles without an AFC sweep: the game's own TerrainImpactFinder already ships OrbitTrajectory, ParabolicTrajectory and BurnTrajectory implementations of ITerrainTrajectory (KSAsource.cs:244416-244460). EarthStream's own aero path type only needs PositionCcf(UniverseTime), implemented as interpolation over the ported predictor's CCF samples. VERIFIED.",
+   "BoostbackOverlay and every DragCoastSystem caller depend on a KsaAeroSweep table (_s.Aero), which exists only after a multi-minute sweep, mostly for boosters. For an orbital Starship entry, AFC's live prediction is OrbitalEntry's energy-grid planner plus EntryPlanner.PredictStart (EntryPlanner.cs:898, which returns the start E/X/SecondsAhead). So a future AFC PredictedImpacts API would cover orbital entries only if it is wired into OrbitalEntry as well as the boostback overlay. VERIFIED for the call sites; the coverage gap is INFERRED.",
+   "Any reflection binding into AFC should also check the method's ReturnType, as AfcBridge does (AfcBridge.cs:53-55), and not only its name. A future AFC that changes Get's signature then fails cleanly instead of throwing in CreateDelegate. VERIFIED.",
+   "TryLiveAero takes a dtS argument. At 0 (the default) it returns loads without the game's moment limiter. That does not affect the force, so it does not matter for drag/L/D estimation, but EarthStream should not use the torque. VERIFIED: KsaAeroSweep.cs:1445 doc comment."
+  ]
+ },
+ "research:coastal-ocean": {
+  "summary": "KSA draws water as a separate ocean sphere. Its radius is MeanRadius + Ocean.Level, and Earth's Level is 0. The sphere is drawn after the terrain and depth-tested against the terrain mesh. It writes depth, copies the scene colour and depth, then composites refraction, sky reflection, sun specular and foam, replacing the pixel (blend: dst = src + dst*srcAlpha with alpha 0). There is no water biome, water mask texture or bathymetry colour.\n\n**Where the coastline comes from**\n- Camera below 10 km: the coastline is wherever the rendered terrain mesh (procedural modifiers included) is below the ocean surface. So a DEM decal moves the water line.\n- Camera from 10 to 20 km: the game fades to a coarse \"land mask\".\n- Camera above 20 km: the coastline comes only from that land mask. The mask is just the base Earth_Height cubemap (R16, 4096 px per face, about 2.4 km per texel, quantised to about 0.30 m), thresholded at Level. DEM decals have no effect on it, and the ocean is drawn opaque over the terrain.\n- Shoreline wave displacement is also damped from this coarse map. Bias is 150 m and ramp is 40 m, so the whole Texas shelf off Boca Chica has flat ocean geometry. FFT normals still give glint and foam.\n\n**Shallow water**\n- Water opacity is linear in the length of the view ray through the water: TransparencyDepth is 100 m. The refracted terrain colour behind it is not tinted.\n- So in shallow water the seabed colour (Planet.frag output) shows through almost unattenuated: about 99% at 1 m. An ortho layer painted under water is visible, and its own photographed water colour becomes the perceived water colour.\n\n**The texture names are misleading**\n- Earth_Ocean_Color_4096 is a BC1-sRGB equirectangular 4096x2048 image, about 10 km per texel. It is a regional water tint (greenish near the Texas coast) multiplied into a small in-scattered term, not bathymetry.\n- Earth_Ocean_Wind.png is a 2048x1024 greyscale wind-strength map. Land is 0, and Boca Chica is 74/255, or about 5.8 m/s. It drives the one global FFT spectrum (sampled on the CPU at the camera's nadir) and roughness far from the camera.\n- Earth_Surge.ktx2 and Earth_Scattering.ktx2 are BC7 cubemaps, 256 px per face. They hold Hapke lighting parameters (\"opposition surge\"), not water surge.\n- No breaking waves, swash or shoreline foam exist.\n\n**Beaches**\n- Beaches are a global BeachProfile height modifier (Order 100) on all 7 Earth biomes. Within -20 to +12 m it remaps heights to steepen the waterline, e.g. +0.5 m becomes 1.26 m and -0.5 m becomes -1.13 m.\n- The coarse map at Starbase reads about 2 to 16 m on land, and 13.8 m at the pad texel; the real ground is 0 to 5 m.\n- The biome blend there is about 28% Beach and 72% Grass. The offshore seabed is 100% Beach biome.",
+  "findings": [
+   {
+    "claim": "Close-range coastline = per-pixel depth test of a separate ocean sphere against the terrain mesh, no mask. Water appears wherever mesh height < MeanRadius+Level, so a DEM height decal DOES move the waterline (camera below 10 km)",
+    "evidence": "Ocean.vert:25 worldPos += planetNormal*oceanLevel; OceanTessellated.vert same; OceanRenderer creates pipelines with ReverseZDepthStencil.DepthTestWrite + Utils.BlendTransmittance (KSAsource.cs ~325117-325120); BlendColorTransmittance Src=One, Dst=SrcAlpha (KSAsource.cs:322253); Ocean.frag:241 outputs alpha 0 (full replace with own composite); oceanRadius = body.MeanRadius + Level (KSAsource.cs OceanRenderData.Create ~313225); Astronomicals.xml:1917 <Level Km=\"0\"/>",
+    "status": "verified",
+    "importance": "critical"
+   },
+   {
+    "claim": "Above 10 km camera altitude the coastline blends to a binary land mask; above 20 km the mask alone decides it. The mask is the coarse base Earth_Height cubemap (raw heightmap, NOT including procedural modifiers/decals). Ocean is forced opaque where mask=water and removed where mask=land",
+    "evidence": "OceanFunctions.glsl:7 SHORE_FILTER_ALTITUDE 20000; OceanFragmentShaderFunctions.glsl:48-65 (return 0 below 0.5*20 km; landMask = terrainHeight >= oceanLevel); Ocean.frag:191-200, 203-204 (opacity=mix(opacity,1,shoreFilterFadeIn)), 244 (mix to (0,0,0,1) = keep terrain); landMask binding = height view: OceanRenderData.UpdateFrameBindings(_planetRenderer.GetHeightView(...)) KSAsource.cs:325358, GetHeightView returns streamed Height map or RenderData image 0 (KSAsource.cs:188832, 320056)",
+    "status": "verified",
+    "importance": "critical"
+   },
+   {
+    "claim": "Earth_Height is R16_UNORM cube 4096^2/face, 13 mips, range -10930..+8631 m, i.e. ~2.44 km/texel at equator and 0.298 m quantisation. Comment in XML shows the sea-level datum is sensitive to this mapping",
+    "evidence": "KTX2 header read (vkFormat 70, 4096x4096, faces 6); Astronomicals.xml:635-638 Minimum Km=-10.930, Maximum Km=8.631 'Up from 8.627 to prevent launch sites from being slightly flooded'",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "Coarse base heights at Boca Chica are much higher than reality on land and the 0 m contour is ~2 km-scale: pad texel 13.8 m, beach texel 1.9 m (25.99,-97.15), Gulf -10.6 m at -97.10, lagoon texels -0.5/-3.5 m at (26.1,-97.25)/(26.0,-97.2), shelf -5..-26 m out to -96.9",
+    "evidence": "Sampled Earth_Height level 0 via Vulkan cube-face mapping in scratchpad script C:\\Users\\Oliver\\AppData\\Local\\Temp\\claude\\s\\942209554250\\scratchpad\\cube.py (sanity: Everest 7666 m, Mariana -10652 m, Denver 1612 m)",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "Seabed/shallow water look comes from refraction of the terrain colour; water opacity = view-ray water path / TransparencyDepth (100 m), linear, and the refracted background is NOT tinted by water colour. Shallow lagoons (0.3-2 m) show the terrain colour at ~98-99% transmittance plus Fresnel sky reflection and sun specular",
+    "evidence": "OceanFunctions.glsl:138-150 GetWaterScatteringAndTransmittance (waterDepth = terrainDistance - waterSurfaceDistance; opacity = saturate(depth/transparencyDepth)); Ocean.frag:175-178 (scene depth), 227-228, 237-241 (outColor = oceanColor + (1-fresnel)*transmittance*backGroundColor.rgb); Astronomicals.xml:1944 TransparencyDepth M=100; OceanRefraction.glsl (screen-space Newton refraction, sceneColor copy made by PerformScreenCopy KSAsource.cs:325412)",
+    "status": "verified",
+    "importance": "critical"
+   },
+   {
+    "claim": "Earth_Ocean_Color_4096 is a regional water-tint map, not bathymetry: BC1_RGB_SRGB, 4096x2048 equirect (~9.8 km/texel), sampled with lat/lon UV and multiplied into the small in-scatter term only (x0.03*sun). Near Texas it is greenish (e.g. 8,186,74 just offshore), Bahamas bank vs Tongue of the Ocean nearly identical; land filled with flat (16,85,106)",
+    "evidence": "KTX2 header; Ocean.frag:117, 206 (scatteredColor *= gammaToLinear(textureGrad(colorMap, planetUV...))), 227-228; OceanFragmentShaderFunctions.glsl:8-36 equirect UV matching CelestialTerrain.GetUvAtPositionCcf (KSAsource.cs:16016); XML Astronomicals.xml:1940-1942 'This color value and the colormap's content get multiplied'; decoded samples via scratchpad oc.py",
+    "status": "verified",
+    "importance": "medium"
+   },
+   {
+    "claim": "Earth_Ocean_Wind.png is 2048x1024 8-bit greyscale equirect wind strength (land=0, Boca Chica 74/255, N Atlantic 242). CPU samples it at camera nadir to lerp MinWindSpeed 2..MaxWindSpeed 15 m/s and fetch 30..800 km for ONE global FFT spectrum; shader uses it only for far-field roughness",
+    "evidence": "OceanRenderer.Render SampleWindMap(uvAtPositionCcf ...) KSAsource.cs ~325380-325386; Ocean.frag:120-130; Astronomicals.xml:1919-1929; PIL sampling",
+    "status": "verified",
+    "importance": "low"
+   },
+   {
+    "claim": "Earth_Surge.ktx2 and Earth_Scattering.ktx2 are NOT water textures: BC7_UNORM cubemaps 256^2/face with Hapke opposition-surge (CBOE amplitude, h_c, B_s0, h_s) and scattering (hapke-ness, HG b, HG c) parameters for terrain lighting",
+    "evidence": "Common/Lighting.glsl:384-385 parameter comments, 391-404, 508-510, 527, 554; Planet.frag:266-267, 285-286; KTX2 headers",
+    "status": "verified",
+    "importance": "medium"
+   },
+   {
+    "claim": "No shoreline surge/swash/surf system exists. Wave vertex displacement is damped by the coarse land mask: damping = saturate((oceanLevel - coarseHeight - 150)/40), so waves are flat wherever coarse depth < 150 m (all of the Boca Chica shelf). Fragment normals/foam from FFT moments are not damped; foam is whitecap Jacobian only",
+    "evidence": "OceanFunctions.glsl:102-113 GetShoreWaveDamping; OceanTessEvaluation.tese:27 and Ocean.vert:31 multiply displacement by it; OceanRenderer.ShoreDampingBias=150, ShoreDampStart=40 (KSAsource.cs ~324932-324938); ShorelineWindow.DrawWaveDamping tooltip 'The coarse heightmap is what is used for this effect' (KSAsource.cs ~323510); Ocean.frag:109-133 (moments/foam not damped)",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "Planet.frag 'ocean occlusion' outputs black for terrain deeper than oceanLevel - oceanMaxVisibleDepth (= max wave displacement (~10 m FFT estimate/measured + Gerstner 0) + TransparencyDepth 100 m, i.e. ~110 m) when camera is above sea level and below 500 km; a matching culling test drops whole terrain patches. Planet.frag itself has no water/coast logic",
+    "evidence": "Planet.frag:67-79, 94-98; Common/Planet.glsl:80-83 (oceanLevel, oceanMaxVisibleDepth, negative = no ocean); OceanRenderer.GetMaxVisibleDepth KSAsource.cs:325281-325290; Culling/Culling.glsl:64-74; PlanetFrustumCulling.comp:111",
+    "status": "verified",
+    "importance": "medium"
+   },
+   {
+    "claim": "Beaches are a global BeachProfile procedural height modifier (Order 100, all 7 Earth biomes, slope fade 0.25-0.5) that remaps absolute heights in [-20,+12] m through a curve that steepens the waterline (-0.5->-1.13, +0.5->+1.26, 1.5->2.07, 3->2.47, 4->2.80, 8->6.45). Its amplitude curve windows it to current heights ~-148..+160 m (normalized keys 0.5433-0.5748). Modifiers run in ascending Order, so decals at Order 9999 (launch sites) run after it and bypass it",
+    "evidence": "Astronomicals.xml:1189-1318; Modifiers.glsl:1619-1645 Modifier_BeachProfile; ModifiersCommon.glsl:196-209 GetModifierWeight (normalized height between min/max); BeachProfileModifierReference KSAsource.cs:248984; TerrainModifiers.Sort by Order ascending KSAsource.cs:249234; BeachTerrainDebug/ShoreTestPoses dev tools KSAsource.cs:323303-323600",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "There is no water/coast biome. Earth biomes: 0 Beach,1 Desert,2 Snow,3 AlpineMountains,4 Grass,5 GrassMountains,6 DesertMountains; ID decoded as int(v*biomeCount+0.4). At Starbase the blend is ~28% Beach (R) / 72% Grass (B); inland 100% Grass; offshore seabed 100% Beach",
+    "evidence": "Astronomicals.xml:938-950; Common/Planet.glsl:297; sampled Earth_Biome_ID (RGBA8 1024^2/face) and Earth_Biome_Control (RGBA8 1024^2/face) via scratchpad cube.py: (1,0,146,0)/(72,0,183,0) at 26.0,-97.157",
+    "status": "verified",
+    "importance": "medium"
+   },
+   {
+    "claim": "Stock Decal modifier: square local frame but radial feather (dist = 2*|uv-0.5|), so only the inscribed circle of Radius applies; non-additive mode does existingHeight = mix(existing, AltitudeOffset, feather) + (tex.r-0.5)*Amplitude*weight*feather. AltitudeOffset is passed as the raw .Km attribute number (FloatParam9 = AltitudeOffset.Km) into a metre-based height pipeline (Starbase decal has Km=\"65\")",
+    "evidence": "Modifiers.glsl:~500-545 Modifier_Decal; DecalModifierReference KSAsource.cs:247070-247071, 247143, 247274-247282; DistanceReference implicit double = metres (KSAsource.cs DistanceReference); Astronomicals.xml:1386-1406",
+    "status": "inferred",
+    "importance": "medium"
+   },
+   {
+    "claim": "Ground clutter (trees/shrubs) on Grass is gated by an altitude curve: 0 density at <=7 m, 0.7 at 50 m, 1 at 75 m, so a correct 0-5 m Boca Chica DEM suppresses trees there",
+    "evidence": "Astronomicals.xml Ecotype AltitudeDensityCurve keys -8200/7/50/75 (~lines 1744-1775, 1811-1842)",
+    "status": "verified",
+    "importance": "low"
+   },
+   {
+    "claim": "Trajectory impact prediction treats the ocean as a floor at MeanRadius (not MeanRadius+Level) using non-accurate (bilinear) terrain height, so predicted impacts over the Gulf/lagoons land on the sea surface",
+    "evidence": "KSAsource.cs:153617, 154393 floorRadius = OceanReference != null ? MeanRadius : 0; TerrainImpactFinder.Clearance KSAsource.cs:244506-244521 (max(terrain, floorRadius))",
+    "status": "verified",
+    "importance": "medium"
+   },
+   {
+    "claim": "The game already streams Earth_Diffuse/Normal/Height (Stream=\"true\"), and the ocean land mask follows the streamer's published height view",
+    "evidence": "Astronomicals.xml:633-635; TextureStreamer.GetHeightView KSAsource.cs:320056-320067",
+    "status": "verified",
+    "importance": "low"
+   }
+  ],
+  "recommended_design": "How KSA-EarthStream should handle water at Starbase:\n\n1. **Shape the waterline through height.** Ship the Starbase DEM as a non-additive height decal with Order above 100. Order 9999, as the launch-site decals use, means the BeachProfile modifier does not change it. Below 10 km camera altitude the ocean then follows the decal exactly. Bake the stock beach trick into the DEM yourself: steepen the land/sea crossing so no large flat area sits within about \u00b10.3 m of 0. Ocean geometry near Starbase is flat at exactly 0 m because wave displacement is damped there. So if the terrain hugs 0, the waterline will z-fight and flicker at distance.\n\n2. **Use a water mask to carve the DEM, not to mask the shader.** Take a water mask from the ortho (NDWI or a classifier) or a NOAA shoreline.\n   - Water pixels: set height to min(h, -0.3 m), or use real topo-bathymetry (for example CoNED / NOAA CRM).\n   - Land pixels: set height to max(h, +0.15 m).\n   - Replace any hydro-flattened lagoon or river surfaces, which 3DEP typically puts near +0.1 to +0.3 m. Otherwise Laguna Madre, South Bay and the Rio Grande channel render dry.\n   - Water is not connectivity-aware: any DEM pixel below 0 floods, including ditches and borrow pits. Clamp unwanted inland pits above 0.\n   - Resolution is limited by mesh vertex spacing, because modifiers run per vertex. The crossing will be smoother than the ortho shoreline.\n\n3. **Paint the ortho everywhere, including under water, but pre-filter the water pixels.**\n   - Shallow water transmits about 98\u201399% of the terrain colour and the refraction is not tinted. So in lagoons and tidal flats the ortho colour is effectively the water colour, and KSA adds Fresnel reflection, glint and FFT normals on top.\n   - In open Gulf and surf-zone pixels, low-pass or median-filter the ortho, or swap it for a seabed or depth-gradient colour. Otherwise frozen breakers, foam and sun glint read as seabed patterns under moving water.\n   - Feather the edits back to stock beyond the patch. Below about 110 m depth Planet.frag outputs black, so there is no point painting there.\n\n4. **Accept the coarse coastline from orbit in v1.** From 10 to 20 km altitude the game fades to the coarse land mask, and above 20 km only that mask counts. There the ocean is opaque wherever the base Earth_Height is below 0, whatever the decal says, so expect up to about 2 km of mismatch at Boca Chica. Changing this would mean patching the land-mask binding (OceanRenderData.UpdateFrameBindings / GetHeightView) or the runtime-compiled Ocean.frag (with new descriptor bindings) to read an EarthStream water-mask page. That is invasive; defer it.\n\n5. **Don't try to supply shallow-water colour through Earth_Ocean_Color.** It is a single global ~10 km/texel equirectangular image feeding a 3% in-scatter term. Local water colour should come from the terrain/ortho layer under the water, as in point 3.\n\n6. **Datum.** KSA sea level is the MeanRadius sphere (Level 0). Earth_Height is metres relative to that, presumably MSL/geoid from its source DEM.\n   - Convert the DEM: h_KSA = h_NAVD88 \u2212 (MSL \u2212 NAVD88) at NOAA station 8779770 Port Isabel. Use VDatum or the station datum sheet; the offset is a few decimetres.\n   - Decide whether the dry/wet line should be MSL or MHW. The tidal range is small (about 0.4 m).\n   - With Boca Chica at 0\u20135 m, a 0.2\u20130.3 m datum error moves the waterline across tens to hundreds of metres of tidal flat. Validate against the ortho shoreline.\n\n7. **Prefetch.** TerrainImpactFinder clamps impacts to the sea surface (floorRadius = MeanRadius), so impacts over water still give valid tile targets. Keep water tiles in the pyramid because they are visible through the water.",
+  "risks": [
+   "Coastline mismatch between ortho and the rendered ocean above 10 km camera altitude: the coarse 2.4 km land mask overrides decals, and the ocean draws opaque over ortho land where the base height is below 0, or leaves photographed water as 'land'.",
+   "Hydro-flattened DEM water surfaces above 0 m make lagoons and the river mouth render as dry flat land. Any DEM noise below 0 m floods inland pits.",
+   "Waterline z-fighting or flicker if DEM heights hug 0 m, because ocean geometry is flat at 0 there (wave displacement is fully damped on the shelf) and the BeachProfile steepening is bypassed for a decal with Order above 100.",
+   "Frozen surf, foam and sun glint in the ortho look like a seabed pattern under KSA's moving water, which is very clear (100 m linear transparency).",
+   "A decal with Order below 100 gets remapped by BeachProfile: Boca Chica 3\u20134 m dunes are squashed to about 2.5\u20132.8 m, and \u00b10.5 m pushed to about \u00b11.2 m.",
+   "The stock Decal only applies inside the inscribed circle of Radius, with radial feather. The patch footprint and feather must cover the beach, lagoons and offshore carve.",
+   "Shoreline resolution is limited by terrain mesh vertex spacing (modifiers are evaluated per vertex), not by DEM or ortho resolution.",
+   "The AltitudeOffset unit quirk: the raw Km attribute number is fed into a metre pipeline. Misreading it could offset the whole patch by a large amount.",
+   "A game update could change the ocean or beach shaders. ShoreTestPoses and BeachTerrainDebug show the shoreline is under active development."
+  ],
+  "open_questions": [
+   "Exact MSL\u2212NAVD88 offset (and MHW) at Port Isabel 8779770 / Boca Chica: get it from the NOAA datum sheet or VDatum.",
+   "What vertical datum and source DEM was Earth_Height built from (MSL/EGM geoid assumed)?",
+   "Terrain mesh vertex spacing and tessellation at 20 m\u20132 km camera range near Starbase: it sets the achievable waterline sharpness. Not computed from EarthScaleMesh.xml here.",
+   "Is AltitudeOffset Km=\"65\" really 65 m in-game (the Starbase pad elevation)? Checking it needs the in-game altitude readout; I'd ask Oliver before any game run.",
+   "Does the decal HeightMap path accept R16/float textures, or only 8-bit (amplitude/255 quantisation)? SampleHeightMapBilinear format support was not checked.",
+   "Can a mod override the OceanFrag/OceanVert shader assets by Id (DefaultAssets.xml-style Shader entries) without Harmony, if a custom water mask or shore filter is wanted later?",
+   "Is Earth_Ocean_Color double-linearised (an sRGB BC1 view plus gammaToLinear in Ocean.frag:206)? Cosmetic only.",
+   "What does the stock Earth_Diffuse and Beach-biome seabed colour look like in the Gulf off Boca Chica? It shows through about 10\u201320 m of water at 80\u201390% and should be matched where the ortho fades out. BC7 was not decoded here."
+  ]
+ },
+ "research:prior-art-sims": {
+  "summary": "Other simulators have already solved most of what EarthStream needs. Four sources are the most useful. (1) AutoOrtho (ProgrammingDinosaur fork) already predicts aircraft height at closest approach to each tile and picks the zoom level from that. Its prediction plan shows from flight data that 55-90% of blurry near-field reads came from tiles prefetched at too coarse a level, not from tiles missed. The fix is to plan (tile, level, deadline) jobs, run them earliest-deadline-first, and when overloaded cut detail level, not area. (2) XEarthLayer keeps separate \"demand\" and \"prefetch\" lanes under a \"no-harm contract\", so an on-screen request never waits behind prefetch. (3) van Waveren's Software Virtual Textures paper gives the standard GPU page-pool design: 128x128 pages with 120x120 payload and a 4-texel border, a 4096x4096 pool holding 1024 pages, a feedback buffer about 10x smaller than the screen, about 16 pages transcoded per frame (about 15 MT/s), and a detail-level bias that rises and falls with oversubscription. (4) Cesium and the MSFS terrain talk add: rank requests by screen centre and distance, cancel requests for tiles that are no longer needed, preload the flight destination, accept several view positions at once (so predicted future cameras can be fed in), draw with parent data until children arrive, and measure bandwidth to cap the requested level. Orbiter's 2016 tile system is simple: 512px tiles, a 20-entry load queue that drops the finest-level entry when full, a single loader thread, and a packed .tree archive (deflate per node with a table of contents). For compression, BC1 encodes at about 650 Mpx/s on a 6-core CPU. Good-quality BC7 is only about 10-20 Mpx/s on CPU (bc7e), but GPU encoders such as Spark reach tens of Gpx/s. EarthStream should therefore store GPU-ready blocks on disk (BC7 or UASTC in KTX2 with zstd) and only encode at runtime as a fallback.",
+  "findings": [
+   {
+    "claim": "AutoOrtho (ProgrammingDinosaur fork) predicts altitude above ground at closest approach to each tile and maps it to a maximum zoom level. It assumes a straight great-circle path, constant vertical speed, tile = centre point, and a 1-hour cap. Zoom range is 12-19, default 16, with a separate airport zoom per height step.",
+    "evidence": "autoortho/utils/altitude_predictor.py header docstring ('Predicts altitude at closest approach to tiles', MAX_PREDICTION_TIME_SEC = 3600); autoortho/utils/dynamic_zoom.py lines 3-7, 34-63 (QualityStep altitude_ft to zoom_level, MIN 12 / MAX 19). https://github.com/ProgrammingDinosaur/autoortho4xplane (develop branch). Copies: C:\\Users\\Oliver\\AppData\\Local\\Temp\\claude\\s\\942209554250\\scratchpad\\ao\\",
+    "status": "verified",
+    "importance": "critical"
+   },
+   {
+    "claim": "AutoOrtho's own flight data shows that most near-field misses were tiles prefetched at too coarse a level, not tiles never predicted. 'Coarse' was 55-90% of blurry reads, and only 48-71% of near reads were sharp. Their redesign plans, once per second: needed level = sharpest level whose distance ring the tile enters anywhere on the predicted path; deadline = first entry into that ring. Jobs run earliest-deadline-first in Due/Planned/Ahead classes. Under overload they cut by level, not area (every tile gets its coarse levels before any gets its finest). A started job is not abandoned unless the tile is two rings away. A 'reachable set' (speed x t) covers manoeuvres. Eviction never drops a level the plan needs and evicts behind the aircraft first.",
+    "evidence": "docs/developer/prediction-plan.md lines 34-63, 106-130, 212-240, 363-540 (sections 'The ring model', 'Where the aircraft will be', 'The plan', 'Order of work', 'Eviction that knows the plan'). https://github.com/ProgrammingDinosaur/autoortho4xplane/blob/develop/docs/developer/prediction-plan.md",
+    "status": "verified",
+    "importance": "critical"
+   },
+   {
+    "claim": "AutoOrtho pipeline numbers: 256px JPEG chunks, so a ZL16 tile is 16x16 chunks (4096px, about 2.39 m/px at the equator). The native build takes about 260 ms per tile: cache read 50 ms, TurboJPEG decode 100 ms, ISPC BC1 80 ms. Defaults: 512 MB memory tier, 4 GB disk tier, prefetch lookahead 10 min, paging_lead_seconds 90. Wait budgets: far reads 0.5 s, nearby reads 6 s, 60 s while a flight loads. 25% of download slots are reserved for live tiles. Chunks are stored in SQLite, one file per 10-degree square.",
+    "evidence": "https://programmingdinosaur.github.io/autoortho4xplane/performance ; https://programmingdinosaur.github.io/autoortho4xplane/config ; https://programmingdinosaur.github.io/autoortho4xplane/details (aodds.c = ISPC texcomp + OpenMP). Equator resolution: https://docs.tomtom.com/map-display-api/documentation/zoom-levels-and-tile-grid",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "XEarthLayer (Rust, FUSE) runs on-screen requests and prefetch in separate lanes, each with its own executor, pools and HTTP semaphore. The 'no-harm contract' says a demand request is never slower because prefetch exists, measured as p95/max latency. Prefetch admission pauses while any demand job is in flight. In GPU-encode mode (wgpu compute, BC1) a demand tile waits behind at most one prefetch tile, and a demand request queued more than 2 s falls back to CPU encoding. A heading-biased prefetch box sized by ground speed replaced boundary-triggered loading, which fired too late.",
+    "evidence": "https://github.com/samsoir/xearthlayer README and docs/dev/adaptive-prefetch-design.md (sections 'Key Innovation', 'Demand and prefetch lanes', 'Admission pause')",
+    "status": "verified",
+    "importance": "critical"
+   },
+   {
+    "claim": "van Waveren's virtual-texture numbers: 128x128 pages with 120x120 payload and a 4-texel border (matches 4x4 BC blocks and allows anisotropic filtering up to 2x the border). The physical pool is typically 4096x4096 = 1024 pages. Feedback is rendered about 10x smaller and analysed one frame late. Page priority = gap between wanted and resident mip, then sample count. Replacement evicts the finest mips first, then least recently used. The feedback detail bias goes up or down at high/low water marks to avoid thrashing. Theoretical need is about 4x screen resolution in texels. About 8-16 pages are transcoded per frame (about 15 MT/s at 60 Hz). Internet/optical latency of 100+ ms is expected.",
+    "evidence": "J.M.P. van Waveren, 'Software Virtual Textures' (2012): https://www.quaddicted.com/webarchive/mrelusive.com_20170131/publications/papers/Software-Virtual-Textures.pdf ; extracted text C:\\Users\\Oliver\\AppData\\Local\\Temp\\claude\\s\\942209554250\\scratchpad\\svt\\swvt.txt lines 115-120, 358-362, 483, 540-557, 567, 726, 812-817, 832-835",
+    "status": "verified",
+    "importance": "critical"
+   },
+   {
+    "claim": "Gaia Sky, a space sim using sparse virtual textures for planets, uses: 512-1024px tiles; one 12288^2 cache texture (12x12 tiles of 1024); LRU eviction with root tiles never evicted; indirection as a mipmapped RGBA16F texture (cache column, cache row, level, valid); a quarter-width, quarter-height (1/16 area) feedback pass read back with glGetTexImage; a 1px border to fix bilinear seams. Its weakness is a per-fragment walk up the mip chain (up to 'depth' lookups) on unfilled indirection levels. The suggested fix is filling coarser indirection levels when a tile is inserted.",
+    "evidence": "https://tonisagrista.com/blog/2023/sparse-virtual-textures/ ; https://gaia.ari.uni-heidelberg.de/gaiasky/docs/3.7.0/Virtual-textures.html",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "Unreal Engine streaming virtual textures default to 128-texel tiles with a 4-texel border. A zero border causes seams.",
+    "evidence": "https://dev.epicgames.com/documentation/en-us/unreal-engine/virtual-texturing-settings-and-properties-in-unreal-engine",
+    "status": "verified",
+    "importance": "medium"
+   },
+   {
+    "claim": "MSFS terrain system (Asobo, GDC 2022): Bing Mercator quadtree with level = subdivision count. RecurseRequest requests tiles in the view frustum, with the requested level set by estimated tile screen size and estimated network bandwidth. Bandwidth is measured continuously and requested levels are corrected. Tiles around the camera stay in memory. RecurseDraw draws with the best available data, borrowing the parent's aerial texture. Each data item is a marker state machine (REQUESTED/PROCESSING/AVAILABLE/FAILED). Generated textures are compressed to BC2/BC3 on the GPU in real time with YCoCg (Y in green) to avoid colour shift. Empty textures are found via visibility queries and returned to the pool. Coordinates use a camera-relative 'anchor space' with a reversed depth buffer.",
+    "evidence": "Lionel Fuentes, 'Designing the Terrain System of Flight Simulator' slides https://www.asobostudio.com/files/inline-images/Designing_Terrain_System_Fuentes_Lionel.pdf ; extracted text C:\\Users\\Oliver\\AppData\\Local\\Temp\\claude\\s\\942209554250\\scratchpad\\asobo\\talk.txt lines 145-191, 255-271, 524-549, 678-681, 688-700. GDC Vault: https://gdcvault.com/play/1027838/",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "MSFS does not appear to prefetch along the flight plan. The rolling cache is a fixed-size file with oldest-first replacement. Manual cache regions are user-defined pre-downloads. A community feature request asks for flight-plan precaching, implying it does not exist.",
+    "evidence": "https://flyawaysimulation.com/ask/answers/microsoft-flight-simulator-rolling-cache/ ; https://forums.flightsimulator.com/t/how-to-create-and-manage-manual-cache-regions/136740 (community sources, not official)",
+    "status": "inferred",
+    "importance": "medium"
+   },
+   {
+    "claim": "Cesium: loads are prioritised by tree depth, distance to screen centre and distance from camera. Requests for tiles leaving the view, or predicted to leave before they arrive, are cancelled or skipped. Flight destinations are preloaded so flight time hides loading. Screen-edge detail is deferred until the camera is still. Reported gains: up to 10x faster loading in flight and 2-3x in general. cesium-native accepts several ViewStates (culled only if outside all frustums; largest SSE wins), has Preload/Normal/Urgent load groups, and ranks within a group by (1 - dot(tileDir, camDir)) * distance. Defaults: Globe maximumScreenSpaceError 2, tileCacheSize 100, loadingDescendantLimit 20, preloadAncestors true; RequestScheduler 50 total and 18 per-server requests.",
+    "evidence": "https://cesium.com/blog/2019/05/07/faster-3d-tiles/ ; https://cesium.com/learn/cesium-native/ref-doc/selection-algorithm-details.html ; https://cesium.com/learn/cesiumjs/ref-doc/Globe.html ; https://cesium.com/learn/cesiumjs/ref-doc/RequestScheduler.html",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "Orbiter 2016 (D3D9 client): 512px surface tiles. One loader thread with a 20-entry ring queue (MAXQUEUE2 20); when full, a new tile replaces the finest-level queued tile ('load from lowest to highest'). Tiles are preloaded from disk without the lock, then turned into textures under the lock. Level bias is resolutionBias = 4.0 + LODBias. The .tree archive is one file per layer: header, a table of contents of TreeNode{int64 pos, uint32 inflated size, uint32 child[4]}, then per-node deflate-compressed data, with quadtree roots at level 4 (two root tiles) and levels 1-3 stored separately. Max level is 19 for surface/mask and 17 for elevation.",
+    "evidence": "https://github.com/orbitersim/orbiter OVP/D3D9Client/Tilemgr2.h:28 (MAXQUEUE2 20), Tilemgr2.cpp:870-905 (LoadTileAsync replacement policy), :652 (texres = 512), :1067/:1110 (resolutionBias); Src/Orbiter/ZTreeMgr.h (TreeNode, TreeFileHeader). Copies: C:\\Users\\Oliver\\AppData\\Local\\Temp\\claude\\s\\942209554250\\scratchpad\\orb\\ . Level limits: https://www.scribd.com/document/607034468/PlanetTextures",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "Orbiter's high-resolution textures are distributed as .tree archives (7z, split into 4 GB parts) or torrent and HTTP layer packs from Schweiger's site. The regional 'Map picker' did not work with archives, so archive download was all or nothing. I found no evidence of in-sim on-demand tile streaming from orbit.medphys.ucl.ac.uk, and the Orbiter source search found no download code.",
+    "evidence": "https://orbiter-forum.com/goto/post?id=521014 (search snippet; page returned 403 when fetched); https://webmail.orbiter-forum.com/resources/orbiter-2016-high-resolution-texture-packs.5676/ ; gh code search in orbitersim/orbiter for 'medphys' found only docs/scenario files",
+    "status": "inferred",
+    "importance": "medium"
+   },
+   {
+    "claim": "Compression throughput on CPU (6-core i9, 2018): BC1 via ISPCTextureCompressor about 654 Mpx/s on average (near 1000 best case), with rgbcx/icbc slightly better quality at similar speed. Good-quality BC7 (>45 dB) is about 10-20 Mpx/s, and bc7e.ispc is the best BC7 choice (author claims 2-3x ispc_texcomp at equal quality). On GPU, Spark BC7 'High' reaches about 35-42 Gpx/s on an M4 Pro for 1-4K textures but only about 11 Gpx/s at 256^2 because of fixed overhead. Betsy (Godot GPU compressor) has no BC7. Aras's bc7e-on-gpu port was slower than CPU on DX11/Vulkan.",
+    "evidence": "https://aras-p.info/blog/2020/12/08/Texture-Compression-in-2020/ ; https://github.com/richgel999/bc7enc_rdo ; https://www.github.com/richgel999/bc7enc ; https://ludicon.com/castano/blog/2026/03/hardware-image-compression ; https://godotengine.org/article/betsy-gpu-texture-compressor/ ; https://www.github.com/aras-p/bc7e-on-gpu",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "Basis Universal UASTC transcodes to BC7 cheaply, because UASTC is a subset of BC7 so no analytical BC7 encode is needed. KTX2 uses zstd supercompression for UASTC by default, and RDO conditions the data to compress better with LZ. This allows a compact on-disk store with near-free BC7 output at runtime. No published Mpx/s figure was found.",
+    "evidence": "https://skia.googlesource.com/external/github.com/BinomialLLC/basis_universal/+show/HEAD/README.md",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "Outerra streams about 12 GB of global data (90 m elevation, 1 km oceans) on demand, with fractal refinement adding detail. Landing in mountains needs about 30-40 MB of compressed data fetched progressively. SpaceEngine's internal virtual-texture details are not public: it uses a quadtree terrain engine, 256px tiles in the developer's estimates, a cubemap layout by default and cylindrical projection for the base level.",
+    "evidence": "https://www.dsogaming.com/?p=19279 ; https://outerra.blogspot.com/2011/04 ; https://en.wikipedia.com/wiki/Outerra ; https://spaceengine.org/news/blog120322/ ; https://spaceengine.org/news/blog171102/",
+    "status": "inferred",
+    "importance": "low"
+   },
+   {
+    "claim": "FlightGear WS3.0 photoscenery uses per-1-degree-bucket DDS files under an Orthophotos/ scenery directory (e.g. e000n00), enabled with /sim/rendering/photoscenery/enabled=true and /scenery/use-vpb=true. Paging goes through OSG PagedLOD, bounded by /sim/rendering/max-paged-lod. osm2city assigns buildings to rough/detailed LOD ranges by height and area. Since 2020.3.7 osm2city output downloads automatically via TerraSync.",
+    "evidence": "https://github.com/frougon/flightgear-photoscenery ; https://wiki.flightgear.org/Photoscenery_generator ; https://wiki.flightgear.org/Hackathon_Proposal:_Performance_Improvement_for_Ortho_Scenery ; https://osm2city.readthedocs.io/en/latest/using.html ; https://wiki.flightgear.org/WS3.0 (fetch returned 403; claims from search snippets)",
+    "status": "inferred",
+    "importance": "low"
+   },
+   {
+    "claim": "Building-generation data: Overture buildings have height, num_floors, roof_shape and roof_direction, plus building_part min_height/min_floor. Heights partly come from USGS lidar (6M+ buildings initially), and a GHSL derivative reports a 2.89 m MAE with underestimation bias. blosm takes roof:shape from OSM (default gabled) and, without height or levels tags, picks a weighted random level count.",
+    "evidence": "https://docs.overturemaps.org/schema/reference/buildings/building/ ; https://project.linuxfoundation.org/hubfs/Overture%20Maps/Building%20Heights%20Whitepaper_041423.pdf ; https://github.com/vvoovv/blosm/wiki/Documentation ; https://www.github.com/vvoovv/blosm/issues/418",
+    "status": "inferred",
+    "importance": "low"
+   },
+   {
+    "claim": "Back-of-envelope sizing for EarthStream (my arithmetic, not from a source). With a 60 degree vertical field of view at 1440 px, the ground texel needed is about 0.8 x slant range / 1440. That is about 320 m/px from a 400 km orbit, so the 60 m mosaic is already about 5x finer than needed, and sub-metre imagery (0.5 m) only matters within about 600 m slant range. The global 60 m land mosaic is about 149e6 km^2 / 3600 m^2 = about 41 Gpx, i.e. about 21 GB as BC1 or about 41 GB as BC7 before mips (x1.33). A 10x10 km Starbase patch at 0.3 m is about 1.1 Gpx, about 1.1 GB as BC7.",
+    "evidence": "Derived arithmetic: 2*tan(30 deg)=1.155; texel = d*1.155/1440. Earth land area about 1.49e8 km^2.",
+    "status": "inferred",
+    "importance": "high"
+   }
+  ],
+  "recommended_design": "1. On-disk pyramid, adopting Orbiter's .tree idea. Use one packed archive per layer and region (global 60 m, Starbase sub-metre). It holds a header, then a flat table of contents of nodes {offset, compressed size, inflated size, child[4]}, then per-tile zstd-compressed GPU blocks. Store BC7 made by bc7e/bc7enc_rdo with RDO, or UASTC with RDO in KTX2 plus zstd, transcoded to BC7 on load. This removes runtime encoding from the hot path. KSA already uses .ktx2, and UASTC to BC7 needs no analytical encode. Keep a BC1 option for the global mosaic: about half the disk, ISPC/rgbcx encodes at about 650 Mpx/s, and it is good enough for 60 m imagery. Use 256x256 payload tiles, matching the Bing/Ortho4XP/AutoOrtho chunk size. Use a cube-sphere or equirectangular quadtree that matches KSA's planet parameterisation. Avoid Mercator unless the sources force it, since Asobo notes the polar stretch. Keep levels 0 to about 6 of the global layer permanently resident, as Gaia Sky does with roots: no holes, ever.\n\n2. GPU side, following van Waveren and Unreal. Use a fixed physical page pool as a BC7 texture or texture array of 128x128 pages (120 payload plus 4-texel border, block-aligned). Alternatively use 256-total pages (248 payload plus 4) to cut page-table traffic. Size the pool for about 4x screen texels plus prefetch headroom: an 8192^2 BC7 pool is 64 MiB and holds about 4096 pages of 128^2. Store the page table as a mipmapped indirection texture (RGBA8 or RGBA16: page x, page y, level, valid). Fill coarser entries when a page is inserted so the shader does one lookup, avoiding Gaia Sky's mip-walk cost. Upload with a per-frame byte budget (van Waveren managed about 8-16 pages per frame). Add a feedback pass at quarter resolution or smaller, one frame late. It corrects predictions; it does not drive them.\n\n3. Prefetch scheduler: a planner that runs at 1-2 Hz.\n(a) Build candidate view positions from the predicted path: AFC PlannedTrajectories via the AfcBridge reflection path when present, otherwise the vehicle's propagated orbit or patch. Sample it non-uniformly in time, denser near the ground.\n(b) Call TerrainImpactFinder.TryFind (KSAsource.cs ~244461) to get impact time and position.\n(c) For each sample and each tile in its view footprint, compute needed level = ceil(log2(tileTexelSize at level 0 / (slantRange x 2tan(fov/2) / screenPx x sseFactor))). Do this the cesium-native way, with many ViewStates and the largest error winning.\n(d) Each tile gets (needed level, deadline = earliest sample time that needs it).\n(e) Give the impact or landing site a fixed high-priority bubble at the finest level, with its deadline set to impact time minus lead. Sub-metre detail only matters within about 600 m, but the site is known minutes ahead.\n(f) Run jobs earliest-deadline-first in three classes, as in AutoOrtho: Due (shader is already sampling a coarser level), Planned (inside the lead) and Ahead (spare capacity). Under overload cut by level, not area: every tile gets coarse levels before any gets fine ones.\n(g) Add a 'reachable set' fringe (|v| x t, much tighter for ballistic or orbital flight than for aircraft) at lower priority.\n(h) Use two lanes with XEarthLayer's no-harm contract: feedback or demand misses never queue behind prefetch, and prefetch admission pauses while demand jobs are in flight.\n(i) Use cancellation and hysteresis: cancel queued but unstarted jobs whose deadline vanished after a trajectory replan, but finish started ones unless the tile is two levels or rings away.\n(j) Apply van Waveren's oversubscription bias: raise the global level bias when the resident working set exceeds a high-water mark.\n(k) Evict the finest levels first, then least recently used. Never evict anything the plan needs within its horizon, and evict what is behind the vehicle first (AutoOrtho part 9).\n\n4. Rendering fallback, as in MSFS, Cesium and Gaia Sky: always sample the best resident ancestor, with UV scale and offset from the indirection texture. Never block the frame. Fade in a newly resident level over about 0.25-0.5 s to hide pops.\n\n5. Telemetry from day one, copying the AutoOrtho governor idea. Log, per near-field sample, whether it was sharp, coarse, late or never predicted. Their data showed 'coarse' dominates, which is what the per-level deadline model fixes.",
+  "risks": [
+   "Runtime BC7 encoding on CPU is only about 10-20 Mpx/s at good quality. If EarthStream stores JPEG/WebP and encodes at runtime, a single 256^2 BC7 page costs about 3-6 ms per thread-equivalent. Pre-encoded BC7/UASTC on disk, or BC1 at runtime, avoids this.",
+   "Disk footprint: a BC7 global 60 m mosaic is about 41 GB before mips (inferred). It probably needs BC1 for the global layer, or UASTC+RDO+zstd, and possibly land-only coverage with ocean as procedural colour.",
+   "Prediction quality depends on the trajectory source. AFC PlannedTrajectories may be missing, stale or mid-replan. Hysteresis is needed so a replan does not thrash the queue (AutoOrtho finding F5).",
+   "Feedback readback in KSA's Vulkan renderer needs a hook into the planet pass. Harmony-patching the render graph to add a feedback attachment may be the hardest integration step (not investigated here).",
+   "Page-table update cost: a mipmapped indirection texture must fill coarse entries on insert. Gaia Sky shows the alternative (a shader mip walk) is slow on weaker GPUs.",
+   "The Mercator vs cube-sphere choice affects polar distortion and how well the pages line up with KSA's own terrain tiling.",
+   "Several facts come from community or forum sources and are marked inferred: MSFS has no flight-plan prefetch, Orbiter has no on-demand server streaming, and the FlightGear photoscenery details.",
+   "Tile borders: a 4-texel border means 6.25% (128px pages) or about 3% (256px pages) of pool space duplicated, and it needs neighbour tiles at bake time. Bake the borders into the on-disk tiles rather than gathering neighbours at runtime."
+  ],
+  "open_questions": [
+   "What projection and tiling does KSA's planet terrain use (cube-sphere faces, patch levels)? It decides whether the EarthStream pyramid should match it or use its own equirectangular/Mercator grid with UV remap in the shader.",
+   "Can EarthStream add a low-resolution feedback attachment to KSA's planet fragment pass via Harmony, or must it rely only on CPU-side screen-space-error estimation plus trajectory prediction?",
+   "On-disk format: UASTC+zstd (transcoded to BC7), pre-encoded BC7+RDO+zstd, or BC1 for the global layer? This needs a size and quality test on the actual Starbase and 60 m data.",
+   "What field of view and screen resolution should the level calculation assume, and should it use the KSA camera's actual FOV each frame?",
+   "How far ahead is AFC's PlannedTrajectories valid, and does it expose time-stamped states so per-tile deadlines can be computed directly?",
+   "Is there a public Mpx/s figure for UASTC to BC7 transcoding? None was found; it should be benchmarked locally.",
+   "The Orbiter tile priority function beyond the queue policy (resolutionBias use in the per-tile level selection in tilemgr2_imp.hpp) was not read in full."
+  ]
+ },
+ "verify:aero-impact-engine": {
+  "verdicts": [
+   {
+    "claim": "ITerrainTrajectory has exactly three implementations, all drag-free: OrbitTrajectory, ParabolicTrajectory and BurnTrajectory. TryFind does a coarse march, then 24 bisections, with a sea-level floor through floorRadius.",
+    "verdict": "confirmed",
+    "correction": "VERIFIED at KSAsource.cs:244416-244538. grep finds only these three implementers (244420, 244432, 244449) and only three TryFind call sites (30727, 153618, 154453). Clearance uses accurate:false terrain height and floorRadius as a minimum radius (244506-244521)."
+   },
+   {
+    "claim": "The ~30727 caller is TerrainPatch.TryGetTerrainAnchorCcf: a gravity-only ParabolicTrajectory over 2x terrainLeadTime.",
+    "verdict": "confirmed",
+    "correction": "VERIFIED at 30695-30731. The acceleration is -Mu/r^2*dir (30724). The lead time is max(terrainLeadTime,0)*2 (30707). No floorRadius or clearance is passed to TryFind. Its only job is placing the collision terrain patch."
+   },
+   {
+    "claim": "The ~153618 caller is PatchedConic.TryFindBurnArcImpact. FiniteBurnPredictor's derivative is point-mass gravity plus thrust/mass only.",
+    "verdict": "confirmed",
+    "correction": "VERIFIED at 153592-153618 and 57228-57243 (ThrustAndGravity.Evaluate: -Mu r/|r|^3 + Thrust/m(t)*dirCci). There is no atmosphere or rotation term. The coarse dt is 100 m / (max sample speed + omega*R)."
+   },
+   {
+    "claim": "The ~154453 caller is MarchImpactSearch on a Kepler OrbitTrajectory for the flight-plan impact marker. It runs at most 2048 coarse steps unless resolveCompletely, on a rolling horizon, and is vacuum-only.",
+    "verdict": "confirmed",
+    "correction": "VERIFIED at 154307-154470: OrbitTrajectory at 154395, a 2048 budget at 154397, rolling horizon at 154381-154385, coarse dt = 100 m / (v_peri + omega*R) at 154389-154392. One addition: SearchForParentCollision takes an ImpactModel parameter, and the non-Terrain model uses a MaxTerrainRadius/MeanRadius sphere instead of the heightmap (154313-154344)."
+   },
+   {
+    "claim": "Off rails, the osculating orbit is regenerated every physics frame and the flight plan is recomputed in VehicleWorkerPool post-work. The stock in-atmosphere impact marker is therefore a vacuum Kepler impact refreshed each frame.",
+    "verdict": "partly",
+    "correction": "Mostly VERIFIED, but the per-frame refresh is conditional. FullPhysicsEndFrame calls PopulateAnalyticStatesFromKinematicStates only when CurrentStateVectors.StateTime < Origin.Time (160072-160074). That calls SetCurrentOrbit, which creates a fresh plan with only its first orbit set (161911-161924). RunVehiclePostWorkInner then calls RecalculateFlightPlan only when the plan is incomplete or unresolved, or the vehicle has no cached points and no contact, or TickPlanVerification fires (159055-159062). In practice this happens about every frame in atmospheric flight, because a new first orbit makes the plan incomplete. The post-work runs inside the async vehicle-solver job through VehicleWorkerPool.ParallelBatch (159029-159041), not on the main thread."
+   },
+   {
+    "claim": "Stock aero is CPU per substep in PhysicsStates.ComputeDerivatives: LocalInclinationLaw plus SkinFrictionLaw over AeroSurfaceFlow, with a box CdA fallback. The GPU voxelizer is render/debug only, with no readback.",
+    "verdict": "confirmed",
+    "correction": "VERIFIED at 157421-157555 and ComputeAerodynamicLoads 157593-157625. Two missed gates: panel loads only run when environment.InPhysicsRadius is set AND props.AerodynamicCdABody.ComputeCdA(dir) > 0 (157463, 157469). ComputeDerivatives (and so parts.AwaitAerodynamics()) runs on the vehicle-solver worker, not the main thread. The voxelizer is only constructed by AerodynamicEffectsRenderer (174400) and used for Voxelize and the debug view (174459-174478, menu 171657). The only Map in 174657-175530 is an upload Unmap; nothing is read back. The shader dir holds only the Voxelization *.comp/*.glsl/view shaders."
+   },
+   {
+    "claim": "A cheap, side-effect-free coefficient query exists: new AeroSurfaceFlow(mesh.Surface, privatePool), Update(dir), then LocalInclinationLaw(mach, gamma).ComputeLoads(...). It returns SurfaceLoads with force/q and moment/q.",
+    "verdict": "partly",
+    "correction": "The API is VERIFIED public: AeroSurfaceFlow is a public sealed class with a public ctor (424485, 424521); LocalInclinationLaw, ComputeLoads and the SkinFrictionLaw ctor are public (425893, 425919, 440101); SurfaceLoads is at 425796. The recommended design also claims it 'reproduces ... KSAero's current flap deflection'. That is REFUTED for a cached private flow. The AeroSurfaceFlow ctor snapshots per-face _centroids from the surface at construction (424536-424544). KSAero's FinPanelSet.Pose rewrites sheet corners, normals and centroids in place, then patches the LIVE flow's private _centroids and nulls its _lastFlowDirection by reflection (KSAero\\KSAero\\FinPanelSet.cs:109-138; SurfaceAeroPanels.cs:82-114). It does not touch a mod's private flow, so that flow keeps rest-pose centroids for running lengths. Its 1-degree Update cache (424550-424565) also skips the recompute after a flap moves. Keying on mesh identity plus Source.Hash cannot catch this, because KSAero deliberately keeps the hash unchanged under deflection (SurfaceAeroPanels.cs:9-20). Fix: build a fresh private flow per sample, or refresh _centroids from Surface.Sheets.Centroids and null _lastFlowDirection the way KSAero does."
+   },
+   {
+    "claim": "Do not probe the live flow (GetSurfaceFlow returns the solver's flow, and Update changes its cache). AwaitAerodynamics blocks on a build. Use PartTree.Aerodynamics (Volatile read) plus IsRebuildingAerodynamics.",
+    "verdict": "confirmed",
+    "correction": "VERIFIED at 417902-417909, 148866-148874 and 148330-148334. Nuance: Aerodynamics is null for the whole rebuild (Interlocked.Exchange to null at 148859). It also stays null after the build finishes (state Finished, IsRebuilding false) until the next solver step calls AwaitAerodynamics/TryTakeFinished to republish it. So the null check, not IsRebuildingAerodynamics, is the gate that matters."
+   },
+   {
+    "claim": "The aero mesh native buffers can be freed under a reader (rebuild reuses the Aerodynamics as a shell; Clear runs _pool.Clear()). KSAero rotates panels in place on the solver thread. Never cache the surface across frames.",
+    "verdict": "confirmed",
+    "correction": "VERIFIED at 148856-148863, 417911-417927 and 417971-418001. Also note that the same Aerodynamics object is reused across builds, so key on aero.Mesh reference (new per build) or Source.Hash, never on the Aerodynamics instance. KSAero posing is VERIFIED in SurfaceAeroPanels.cs:17-20 and 82-114, done under lock(map)."
+   },
+   {
+    "claim": "Frame order gives a safe window: VehicleSolver.Wait -> ApplyVehicleSolvers -> input/UI -> FlushDirtyDerived -> ExecuteNextVehicleSolvers. AFC documents this hook.",
+    "verdict": "confirmed",
+    "correction": "VERIFIED at 169789, 169798, 169851 and 169854; ExecuteNextVehicleSolvers is at 276103-276116. AFC's ExternalContact.cs:24 and GameReflection.cs:196-197 match. Caveats: aero mesh builds already posted to VehicleWorkerPool can still be running in this window (they write the unpublished shell, so the window is safe while you read only a non-null published Aerodynamics). Universe.ApplyClothSolvers and NearestOrbitAndPerformanceWorker also run or are kicked inside the window, but neither touches the aero mesh (INFERRED)."
+   },
+   {
+    "claim": "Atmosphere is a layered standard atmosphere from an XML profile (Earth is USSA 1976 at 1 atm), a pure function of altitude above MeanRadius. rho = p/(R T), a = Mixture.ComputeSpeedOfSound(T), and there is no wind.",
+    "verdict": "confirmed",
+    "correction": "VERIFIED: ComputeConditionsAtAltitude at 155388-155407; RecomputePositionalValues at 156321-156344 (altitude = max(|r_ccf| - MeanRadius, 0), cut off above physicalAtmosphere.Height); Astronomicals.xml:1883-1900. The 'WindSpeed' symbols in the source (22579, 51990, 142623) belong to stellar/solar wind (weather.WindSpeedKilometersPerSecond), not atmospheric wind."
+   },
+   {
+    "claim": "The atmosphere co-rotates, with no wind. Gravity is point-mass of the closest parent only (no J2). The CCF bubble adds centrifugal and Coriolis terms.",
+    "verdict": "confirmed",
+    "correction": "VERIFIED at 157440-157461 (Coriolis is dropped when there is contact; centrifugal is kept). ComputeGravitationBub is ClosestParent.Mu only (156296-156312). grep for J2|Oblateness|ZonalHarmonic finds 0 hits. There are no third-body perturbations in vehicle physics."
+   },
+   {
+    "claim": "Force per q depends on flow direction, Mach, gamma(T) and Reynolds. Mach is clamped to at least 1.3 in LocalInclinationLaw, so pressure loads are Mach-independent below M 1.3 and a 1-D Mach row is enough.",
+    "verdict": "partly",
+    "correction": "VERIFIED for the clamp: mach is floored at 1.3 and gamma clamped to [1.1, 1.667] (425895-425896). However, SkinFrictionLaw uses the UNCLAMPED Mach as well as Reynolds: stagnation heating 0.5(gamma-1)M^2 sets the reference temperature, and the laminar-turbulent transition Reynolds is 10^(6.421*exp(1.209e-4*M^2.641)) (440101-440110). So shear still varies with Mach below 1.3 and with rho, V and T. Over a long entry, a row sampled at one rho/T state will drift in its friction component. The ComputeLoads damping term also takes bodyRates/V (157611), which the design sets to 0."
+   },
+   {
+    "claim": "Vehicle state accessors exist (GetPhysicsStates, GetStatesCcf, ComputeAirVelocityBody, GetBodyRates, Helm2Body, etc.). The game has no AoA or bank accessor.",
+    "verdict": "confirmed",
+    "correction": "VERIFIED at 279771, 157823-157830, 157859, 279175/279227/279231/279249/281788/283032/283098. ComputeAirVelocityBody returns float3 vehicle-relative-to-air velocity in body axes (156644-156647); the flow direction is its negative. grep for AngleOfAttack|bank finds nothing, and the only 'AoA' text is the 'Sun AoA' UI label (122845)."
+   },
+   {
+    "claim": "AFC's ImpactPredictor/DragCoastSystem and KsaAeroSweep are internal to AFC, and only PlannedTrajectories is exposed.",
+    "verdict": "partly",
+    "correction": "The C# types are declared public, not internal: DragCoastSystem, ImpactOptions, ImpactPrediction and static class ImpactPredictor (ImpactPredictor.cs:49, 228, 274, 346). EarthStream could reach them by reflection, but they are not part of AFC's designated Api surface, which has ContactBook, ExternalContact, PlannedTrajectories and PlannedTrajectoryLayout, so there is no stability promise. PlannedTrajectories only publishes the touchdown planner and G-FOLD plans, not the entry glide (PlannedTrajectories.cs:15)."
+   }
+  ],
+  "missed": [
+   "KSAero flap deflection invalidates a private AeroSurfaceFlow. AeroSurfaceFlow caches per-face centroids at construction (KSAsource.cs:424536-424544) and skips its recompute within 1 degree (424550-424565). KSAero's FinPanelSet.Pose moves the sheet geometry in place and then fixes only the live flow, through reflection on _centroids and _lastFlowDirection (C:\\Users\\Oliver\\Code\\KSAero\\KSAero\\FinPanelSet.cs:26-30,109-138). The mesh hash is unchanged by deflection (SurfaceAeroPanels.cs:9-20). EarthStream must therefore build a fresh private flow per sample, or refresh the flow's centroids and null _lastFlowDirection, whenever flap angles change. Otherwise it gets rest-pose running lengths with deflected normals.",
+   "Panel aero is gated by environment.InPhysicsRadius AND props.AerodynamicCdABody.ComputeCdA(flowDir) > 0 (KSAsource.cs:157463,157469). A predictor that mirrors the game should apply the same gates; outside the physics radius the game applies no aero at all.",
+   "FreestreamShielding reads surface corners at compute time; its constructor caches only the panel count and target cell size from areas (KSAsource.cs:425451-425470). INFERRED: shielding itself does not go stale under KSAero posing, only the flow's _centroids do.",
+   "The flight-plan recompute and the stock impact search run inside the async vehicle-solver job via VehicleWorkerPool (KSAsource.cs:159029-159041), which overlaps the main thread from ExecuteNextVehicleSolvers until the next VehicleSolver.Wait. A predictor reading CurrentFlightPlan as a fallback should do so in the same ApplyVehicleSolvers window.",
+   "Aerodynamics stays null between build completion and the next solver step's AwaitAerodynamics/TryTakeFinished (KSAsource.cs:148856-148874, 418003+). Expect one or more frames with no sample after any part change, with IsRebuildingAerodynamics already false.",
+   "SearchForParentCollision's ImpactModel parameter (KSAsource.cs:154307-154344) selects between a heightmap march and a sphere test at MaxTerrainRadius/MeanRadius. This matters when reading which stock impact the fallback is using."
+  ]
+ },
+ "research:prior-art-ksp": {
+  "summary": "I looked at KSP prior art in four areas: imagery and terrain streaming, real-Earth data, static buildings, and impact prediction that accounts for aerodynamics. Most of it is backed by the mods' GitHub source and issue trackers.\n\n1. **Stock KSP Earth colour cannot be sharper than its mesh.** RSS colours Earth per terrain vertex from one 8k/16k texture (VertexColorMapBlend). All the close-up detail comes from tiled, repeating detail textures, both in stock and in Parallax. A per-pixel virtual texture in KSA would be a real step up.\n\n2. **Kopernicus \"OnDemand\" loads whole planets, not tiles.** Each planet's maps load when its terrain is active and unload 10 s and 30 frames after it stops being used, and they stay loaded while map view is open. Its history is mostly hitches and leaks: loading everything at once froze the game for about 4.5 s, a read from an unloaded map triggers a synchronous load, and some textures were never unloaded.\n\n3. **SolSat (October 2026, GPL-3.0) is the only real-imagery streamer I found.** It is the closest relative to EarthStream. It uses a 16-level clipmap centred on the camera, around a flat plane touching the planet, with 2048 texels per level. It keeps tiles that are being looked at, caches them on disk with oldest-first deletion, and stops downloading when it moves too fast for downloads to arrive. Two cautions: it fetches Google tiles against Google's terms of service, and it has no trajectory prefetch.\n\n4. **Trajectories (GPL-3.0) is the standard aero-aware impact predictor.** It integrates with fixed-step RK4 at 2 s. Forces come from a lazily filled 32x33x32 grid over speed, angle of attack and altitude. The work is time-sliced to 2 ms per frame, and the ground is only checked every 10 s (every 1 s below 10 km). Its issues show three problems: the cache is inaccurate, high-altitude forces are about 20% off, and the impact point is wrong on rough terrain.\n\n5. **MechJeb runs its prediction on a worker thread.** It uses an adaptive Bogacki-Shampine 3(2) integrator and copies all game state on the main thread before starting. Because the worker cannot read terrain, it lands the simulation on the previous prediction's ground height.\n\n6. **Principia's changelog lists the bugs to expect from terrain-collision code.** These include NaN terrain heights, a stack overflow at terrain discontinuities, a threading race in its terrain-height calls, and ill-conditioned collision maths. It does not predict atmosphere at all.\n\n7. **RSS-CanaveralHD shows how KSP does a sharp launch-site patch.** It combines a local colour and height overlay (55 km radius), a flattening circle under the site, and a static mesh with an 8k texture. It needed a hand-tuned latitude shift because its imagery didn't line up with RSS Earth.\n\n8. **Kerbal Konstructs (MIT) places buildings in groups.** Each group is anchored at a latitude, longitude and height offset and turned on or off together by distance.\n\n9. **Licences limit what can be copied.** Parallax Continued is All Rights Reserved. Trajectories, MechJeb, Scatterer and SolSat are GPL-3.0. Kopernicus is LGPL-3.0. Kerbal Konstructs, Principia and KSPTextureLoader are MIT. The RSS and KSRSS textures are CC-BY-NC-SA or All Rights Reserved.\n\nAll source I fetched is in C:\\Users\\Oliver\\AppData\\Local\\Temp\\claude\\s\\942209554250\\scratchpad.",
+  "findings": [
+   {
+    "claim": "Trajectories mod: aero forces come from a lazily filled 3D cache (speed 0-10 km/s \u00d7 angle of attack \u00b1180\u00b0 \u00d7 altitude, 32x33x32), trilinearly interpolated. It stores only a 2D force (drag along the airflow plus lift in the vertical plane); side force and bank are dropped. PackForces/UnpackForces (meant to divide out rho\u00b7v\u00b2) are identity by default. The cache is invalidated when a reference drag sample changes by more than 20% (at most every 10 s) or the part count changes.",
+    "evidence": "https://github.com/neuoy/KSPTrajectories src/Plugin/AeroDynamicModels/AeroForceCache.cs:41-125; AeroDynamicModel.cs:80-96 (resolution 32/33/32, maxV 10000, maxAoA pi), :103-121 (20% ratio, 10 s), :159-163 (forward*x + up*y only), :248-253 (Pack/Unpack identity). Licence GPL-3.0-or-later (README, file headers).",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "Trajectories integration: fixed-step RK4 with dt = 2.0 s (user setting), up to 1 hour of simulated flight. It adds an empirical term to imitate KSP's Euler physics error. Work is a coroutine time-sliced to 2 ms per frame (MAX_INCREMENT_TIME). Terrain is checked only every 10 s of trajectory (1 s below 10 km) using PQS GetSurfaceHeight with ocean clamped to 0, then a linear interpolation between the two points. The angle-of-attack plan is a 4-node descent profile blended by altitude fraction of atmosphere depth (entry >50%, high 25-50%, low 5-25%, final).",
+    "evidence": "Trajectory.cs:104-107, 764-768, 902-919 (RK4 + Euler LTE fudge), 931-950 (10 s / 1 s ground check), 453-466 (GetGroundAltitude); Settings.cs:71-81 (IntegrationStepSize 2.0, MaxFramesPerPatch 15, UseCache true); DescentProfile.cs:282-315.",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "Trajectories performance and accuracy history: replacing Verlet at 0.1 s with RK4 at 2 s gave about a 5x speedup at similar accuracy, and made the force cache largely unnecessary. A maintainer said the cache 'should be disabled by default'. Known accuracy bugs: high-altitude forces about 20% off, giving 35-40 km impact error on shallow entries (#103, open); the impact point is wrong on rough terrain (Minmus highlands, #173, open), consistent with sparse ground sampling and the analytic PQS height not matching the collider; FAR support is fragile; parachutes and future stages are not simulated.",
+    "evidence": "https://github.com/neuoy/KSPTrajectories/issues/121, /issues/160, /issues/103, /issues/173, /issues/126; README FAQ. Last release v2.4.3 (2021-10-27).",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "MechJeb landing predictor (GPL-3) runs on a ThreadPool worker. It integrates with adaptive Bogacki-Shampine 3(2) (BS34Step) with an error tolerance, forced small steps within the first 1-10 km and before parachute deployment, and at most 50000 steps. All game state (orbit, curves, transforms, atmosphere temperatures) is copied on the main thread because 'the simulation thread can't touch Transforms'. Landing is detected against a constant 'probable landing site ASL' taken from the previous result's terrain altitude, which is computed on the main thread. Optional dispersion runs ('error simulations') perturb inputs to estimate scatter.",
+    "evidence": "https://github.com/MuMech/MechJeb2 MechJeb2/ReentrySimulation.cs:51-55, 131, 305-312, 446-560, 374 (Landed() uses _probableLandingSiteRadius); MechJebModuleLandingPredictions.cs:176-181, 363, 405, 612. Header: GNU GPL v3.",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "Principia (MIT) does not predict atmospheric effects. It reports collisions only with a mean-surface 'impact' marker plus later terrain-collision work. Its changelog lists the bugs to expect: KSP terrain altitude returning NaN (Klein), a stack overflow when the trajectory flies into terrain discontinuities (Leibniz), a race condition in the cross-thread C#-to-C++ terrain altitude call (Krylov), ill-conditioning in collision computation near the ground (Karatheodori), and a latitude/longitude swap in the terrain query (Julia). Predictions are computed asynchronously. Low tolerance 'may end up consuming lots of CPU'.",
+    "evidence": "https://github.com/mockingbirdnest/Principia/wiki/Concepts ; https://github.com/mockingbirdnest/Principia/wiki/Change-Log (read via summarising fetch, first 100k chars only). Repo licence MIT (GitHub API).",
+    "status": "verified",
+    "importance": "medium"
+   },
+   {
+    "claim": "Kopernicus OnDemand works at planet granularity, not tiles. PQSMod_OnDemandHandler loads all of a planet's MapSOs and textures when its terrain is active. It unloads after OnDemandUnloadDelay (default 10 s) plus a 30-frame floor, and does not unload while map view uses the surface, to avoid thrashing. A MapSO read while unloaded logs an error and loads synchronously (OnDemandLoadOnMissing = true). Textures now go through KSPTextureLoader with Unreadable=true and the BatchAsynchronous hint.",
+    "evidence": "https://github.com/Kopernicus/Kopernicus src/Kopernicus/OnDemand/PQSMod_OnDemandHandler.cs (UnloadFrameDelay=30, UnloadDelay 60 s poll, SurfaceInUse, DoUnloadTextures); OnDemandStorage.cs:59-65 (OnDemandUnloadDelay=10, OnDemandLoadOnMissing=true), :263-285; MapSODemand.cs:180-193 (EnsureLoaded autoload). Licence LGPL-3.0.",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "Kopernicus OnDemand pitfalls: loading every planet's biome maps on entering map view froze the game (about 4.5 s, #323/#382); textures were never actually unloaded because callbacks targeted the prefab PQS rather than the live one (#804); destroyed handlers kept event subscriptions, i.e. leaked (#861); terrain vanished near the ground, though it turned out not to be OnDemand (#579). OnDemand only became default once missing textures were made a clear error with a popup (#743, #714, #801).",
+    "evidence": "https://github.com/Kopernicus/Kopernicus/issues/323, /382, /804, /861, /579, /743",
+    "status": "verified",
+    "importance": "medium"
+   },
+   {
+    "claim": "KSPTextureLoader (Phantomical, MIT) is a shared KSP library for low-overhead async texture loading (BC7 and asset bundles). Kopernicus uses it; Parallax Continued support is in progress. It is the KSP community's answer to slow main-thread texture uploads.",
+    "evidence": "https://github.com/Phantomical/KSPTextureLoader README; Kopernicus OnDemandStorage.cs uses TextureLoader.LoadTexture with TextureLoadHint.BatchAsynchronous.",
+    "status": "verified",
+    "importance": "low"
+   },
+   {
+    "claim": "RSS Earth colours the planet per vertex from one equirectangular texture: VertexColorMapBlend with EarthSurface.dds, with the height map from EarthHeight.dds as VertexHeightMap (deformity 19606, offset -10921). Ground-level detail comes from tiled low/mid/high/steep detail textures (gravel/rock). So imagery resolution is capped by the PQS vertex density and the 8k/16k source. At 16k x 8k that is about 2.4 km per pixel at the equator (INFERRED arithmetic: 40075 km / 16384).",
+    "evidence": "https://github.com/KSP-RO/RealSolarSystem GameData/RealSolarSystem/RSSKopernicus/Earth/Earth.cfg lines ~380-403 (detail textures), 439-444 (VertexHeightMap), 506-509 (VertexColorMapBlend EarthSurface.dds). RSS-Textures README: 8k and 16k packs, CC-BY-NC-SA, 16k from VaNnadin.",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "RSS-CanaveralHD is the closest KSP analogue to the Starbase patch. It uses (a) a Kopernicus MapDecal with local colour and height maps (radius 55 km, removeScatter, absolute offset -17 m), (b) a 700 m flattening decal under the launch site, (c) a PQSCity2 static mesh (KSCmap.mu) textured with an 8192\u00b2 DDS (67,108,992 bytes, which suggests DXT5 with no mipmaps; INFERRED from the size), visible to 300 km, and (d) a raised maximum terrain subdivision (maxSubdivision 14). The authors had to shift the patch by hand ('move down .03 lat') because the real-world features didn't line up with RSS Earth. Heightmap from USGS (public domain); licence CC-BY-NC-SA-4.0.",
+    "evidence": "https://github.com/KSP-RO/RSS-CanaveralHD GameData/RSS-CanaveralHD/Decals.cfg, TerrainDetailPresetEdit.cfg, LaunchSitesPatch.cfg, README.md; tree sizes from GitHub API.",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "SolSat (Falcon-9FT, GPL-3.0, created 2026-10-18) streams real imagery into KSP's Sol Earth. Design: 16-level toroidal clipmap on a reanchored flat plane touching the planet, 2048 texels per level, level 0 about 70 game metres wide at zoom 20, reaching about 2300 km. Only newly exposed strips are redrawn, with at most 48 tile draws per frame. The shader falls back to coarser levels and then an orbital cube. Requests are served most-recent-first and dropped once no longer covered; textures idle for 30 s are freed. The disk cache uses oldest-first deletion with a 20 GB limit, and tiles at zoom 10 and below are never evicted. Load centres (camera and vessel) are kept as latitude/longitude/altitude so they survive KSP's world-origin shifts. When a level is crossed in under 2 s it loads from cache only. Default source is Google tiles in breach of their terms (6 requests/s, auto-backoff); there is an EOX Sentinel-2 alternative at about 10 m. It has no trajectory prefetch: tiles follow the camera and vessel only.",
+    "evidence": "https://github.com/Falcon-9FT/SolSat README.md; src/Clipmap.cs:13-54 design comment and constants; src/TileStreamer.cs:14-46,120-122,272-274; src/Cache.cs:13-18; src/Focus.cs. Depends on Parallax Continued shaders (ARR) and KSPTextureLoader.",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "Parallax / Parallax Continued improves the look of ground terrain without real imagery. It uses four tiled texture slots (low/mid/high/steep) blended by altitude and slope, plus displacement, with CPU subdivision near the camera via jobs. Scatter (grass, rocks, trees) is GPU compute-generated and instanced. Colliders for scatter are built from positions read back from the GPU, near vessels. Textures load and unload per planet when the current main body changes (async coroutine). Licence: All Rights Reserved, so the code and shaders must not be copied.",
+    "evidence": "https://github.com/Gameslinx/Parallax-Continued README (License: All Rights Reserved), Mod Source/Parallax/EventHandler.cs (RequestLoad/RequestUnload on currentMainBody change), PQS Mods/TerrainShaderQuadData.cs:99-124 (per-quad subdivision in range), Collision System/CollisionManager.cs; wiki Terrain-System-Config-Setup (_MainTexLow/Mid/High/Steep, blend altitudes, _Tiling).",
+    "status": "verified",
+    "importance": "medium"
+   },
+   {
+    "claim": "Kerbal Konstructs (MIT) places statics in groups. Each GroupCenter is a PQSCity anchor at latitude/longitude + RadiusOffset with reorientToSphere; its own LOD update is disabled (frameDelta=10000). Whole groups are switched on or off when the player is within packRange + 1.5\u00d7localGroupRange. MapDecal instances flatten or recolour terrain under bases. It has an in-game instance, group and terrain editor. Placement pitfall: absolute height offsets break when the terrain or scale changes (e.g. KSC floating 71 m under Sigma Dimensions with KSRSS 2.5x).",
+    "evidence": "https://github.com/GER-Space/Kerbal-Konstructs README (MIT); src/Core/StaticGroup/GroupCenter.cs:109-156, 241-281; src/Core/StaticObjects/StaticDatabase.cs:263-306; MapDecals/MapDecalInstance.cs; https://github.com/neuoy/KSPTrajectories/issues/180 (repositionRadiusOffset fix).",
+    "status": "verified",
+    "importance": "medium"
+   },
+   {
+    "claim": "KSRSS / KSRSS-Textures: Earth colour and height at 4k/8k (8k EarthColor.dds about 44.7 MB) with an optional 16k pack (VaNnadin). Licence: config CC-BY-NC-SA-4.0, textures All Rights Reserved, plugin LGPLv3. The Parallax Continued README lists KSRSS Reborn configs as 'Removed, as they are broken'.",
+    "evidence": "https://github.com/KerbalFrench/KSRSS README; https://github.com/KerbalFrench/KSRSS-Textures README and tree sizes; Parallax-Continued README support table.",
+    "status": "verified",
+    "importance": "low"
+   },
+   {
+    "claim": "Scatterer (GPL-3) renders atmosphere and ocean as a separate surface layered over the planet. Its shoreline and contact foam come from depth-buffer proximity, which causes coastline artefacts where depth precision is poor (DX11/OpenGL at grazing angles), and its depth-buffer mode disables MSAA. EVE (clouds and city lights; the LGhassen fork is reportedly MIT) is used with RSSVE for Earth clouds and city lights at HR/LR resolutions. EarthStream should treat coast and water as a separate concern from colour imagery.",
+    "evidence": "Scatterer license.md (GPL-3, LGhassen/Scatterer); forum https://forum.kerbalspaceprogram.com/topic/103963-wip19x-112x-scatterer-atmospheric-scattering-00838-14082022-scattering-improvements-in-game-atmo-generation-and-multi-sun-support/ (foam via depth buffer per search summary); RSSVE README (EVE Redux + Scatterer dependencies).",
+    "status": "inferred",
+    "importance": "low"
+   },
+   {
+    "claim": "KSA's TerrainImpactFinder.TryFind marches at a fixed coarseDt and evaluates clearance with GetTerrainHeightFromDirCcf(accurate:false), i.e. bilinear sampling of the height map. Once clearance goes negative it bisects 24 times. It accepts any ITerrainTrajectory (PositionCcf(time)), so a predicted aero trajectory can be passed in as a sampled struct. It shares Trajectories' weakness: a coarse step can tunnel through a ridge (cf. KSPTrajectories #173).",
+    "evidence": "C:\\Users\\Oliver\\Code\\KSAsource.cs:244416-244419 (ITerrainTrajectory), 244461-244539 (TryFind/Clearance/Bisect), 13344-13347 and 15567-15576 (GetTerrainHeight accurate flag: bicubic vs bilinear).",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "No released KSP mod builds Boca Chica/Starbase in detail: javijmgdev/Starbase-Boca-Chica-KSP (Kerbal Konstructs) is an empty repo. Aelfhe1m/RSS-Launch-Sites (GPL-3, KK) has no Boca Chica entry.",
+    "evidence": "GitHub API: repos/javijmgdev/Starbase-Boca-Chica-KSP returns 'Git Repository is empty' (409); RSS-Launch-Sites tree search for boca/starbase/texas returned nothing.",
+    "status": "verified",
+    "importance": "low"
+   }
+  ],
+  "recommended_design": "1. **Prediction source.** Use a layered approach.\n   - (a) First choice: AFC's PlannedTrajectories, read by reflection the way AfcBridge.cs does. The guidance already knows its angle-of-attack and bank plan, which is better than anything a passive predictor can guess.\n   - (b) Fallback: EarthStream's own predictor.\n     - Run it on a worker thread as MechJeb does, not time-sliced on the main thread as Trajectories does.\n     - Copy an immutable snapshot on the main thread: state vectors, mass, the aero coefficient table, the atmosphere model and the planet rotation.\n     - Integrate with an adaptive embedded RK method (Bogacki-Shampine 3(2) or Dormand-Prince 5(4)), with a maximum step of 2 s in atmosphere and larger steps in vacuum. Accuracy needs are loose: tile pages cover tens of metres to kilometres.\n     - Build the aero model like Trajectories' cache: a lazily filled grid over (Mach, AoA, and bank if available), normalised by dynamic pressure. Actually implement the q-normalisation Trajectories left as identity, and keep the side-force component Trajectories drops.\n     - Build the table by calling KSA's stock aero (or KSAero's patched AeroAssembly) at sample states.\n     - Rebuild when the part count changes or the reference drag drifts by more than 20%, rate-limited.\n   - (c) Last resort: TerrainImpactFinder on a plain orbit. KSA already does this in vacuum.\n\n2. **Impact point.** Store the predicted samples (time, CCF position, velocity) and wrap them in a `readonly struct SampledTrajectory : ITerrainTrajectory` with cubic Hermite interpolation. Pass it to TerrainImpactFinder.TryFind.\n   - Choose coarseDt so that horizontal speed \u00d7 coarseDt stays under the terrain relief length (a few hundred metres near the ground). This avoids the ridge tunnelling seen in KSPTrajectories #173.\n   - If GetTerrainHeight is not safe to call off the main thread, use MechJeb's trick: integrate on the worker against a fixed floor radius from the last impact height, then run TryFind on the main thread for the final impact point.\n   - Guard against NaN terrain heights and degenerate bisection, which are the bugs on Principia's changelog.\n\n3. **Requesting tiles.** For each predicted sample (time t, ground point, height above ground h), compute the needed mip level from the projected size of a screen pixel at the expected camera distance (roughly h, or the impact approach geometry). Emit page requests along the ground track and around the impact point.\n   - Widen the requested area over time: use an uncertainty ellipse growing along and across track (MechJeb-style dispersion runs, or a simple heuristic of about 1-3% of remaining range). Request coarse pages for the whole ellipse and fine pages only for its core. Tighten as time-to-impact shrinks.\n   - Rank requests by deadline (time until needed minus estimated load time) and level, coarse first. Do not use SolSat's most-recent-first ordering. Cancel requests that drop out of the newest prediction, as SolSat does.\n   - Always also request a camera-centred working set, so map view and free camera still work.\n\n4. **Streaming and residency.** Use a sparse virtual texture (page pool + page table), not SolSat's camera-centred clipmap. A clipmap cannot hold a sharp patch 500 km downrange at the impact point; a page table can.\n   - Borrow SolSat's mechanics:\n     - Keep focus points in latitude/longitude/altitude so they survive floating-origin shifts.\n     - Do all positioning maths in double precision on the CPU and pass the shader float offsets relative to the camera.\n     - Cap uploads per frame.\n     - Let the shader fall back to coarser levels down to a permanently resident global base.\n     - Pin the coarsest levels and never evict them.\n     - Use an oldest-first disk cache.\n     - Only read from the disk cache when the vehicle is moving too fast for a fetch to arrive.\n   - Borrow Kopernicus's eviction hysteresis (a time delay plus a frame floor, and no eviction while map view needs the pages).\n   - Never load synchronously on a miss (Kopernicus LoadOnMissing hitches) and never mass-load on a view switch (Kopernicus #323/#382).\n   - Upload asynchronously without keeping a CPU-readable copy, as KSPTextureLoader does with Unreadable + BatchAsynchronous. Keep BCn-compressed KTX2 pages so upload is a copy.\n\n5. **Shading.** Sample imagery per fragment and blend it over KSA's own biome or procedural detail at close range. Per-vertex colour is RSS's limit, and tiled detail is Parallax's approach. Handle coast, water and the Rio Grande mouth with a land/water mask in the page data, not by relying on the ocean renderer.\n\n6. **Starbase patch.** Follow RSS-CanaveralHD's layout: a local high-res colour (and later height) patch registered precisely to KSA's Earth, and a flattened pad area. But fix the registration problem at source: georeference in KSA's actual CCF/lat-lon convention (sphere vs ellipsoid) and test against known features such as beach and jetty coordinates.\n   - Use public-domain or open data (NAIP 0.6 m, USGS, Sentinel-2) rather than Google or Bing tiles; SolSat shows the terms-of-service problem.\n\n7. **Static buildings, later.** Use Kerbal Konstructs' structure: group anchors at lat/lon with heights relative to a stated reference (terrain at anchor or mean radius, stored explicitly), whole groups switched by distance with hysteresis, and a terrain-flatten decal under each group.\n\n8. **Licences.** Copy freely, with attribution, only from MIT code: Kerbal Konstructs, Principia, KSPTextureLoader. Treat Trajectories, MechJeb, Scatterer and SolSat (GPL-3) as references to re-implement from, unless EarthStream itself is GPL. Kopernicus is LGPL. Do not look at Parallax's shaders for copying; they are All Rights Reserved.",
+  "risks": [
+   "The predicted angle of attack and bank are the main source of impact error: Trajectories' biggest accuracy complaints come from a wrong descent profile. Without AFC guidance data, a passive prediction of a Starship belly-flop or flip will be poor, so prefetch needs generous uncertainty areas.",
+   "Trajectories issue #103 shows systematic force errors at the edge of the atmosphere giving 35-40 km impact error on shallow entries. EarthStream's coarse-level areas must be wide early and tighten later, or fine pages will be fetched for the wrong place.",
+   "Calling KSA terrain-height or aero code from a worker thread may be unsafe (Principia's C#-to-C++ race, MechJeb's main-thread-only constraints). GetTerrainHeight samples texture assets and biome maps whose thread safety is not established.",
+   "Coarse-step marching in TerrainImpactFinder can tunnel through ridges and dunes when coarseDt \u00d7 speed exceeds the relief length (KSPTrajectories #173 analogue).",
+   "Using a camera clipmap (SolSat) instead of a sparse virtual texture would make impact-point prefetch impossible beyond the clipmap's reach. Conversely, a sparse virtual texture adds page-table indirection cost and edge-filtering seams between pages.",
+   "Upload hitches: the KSP lessons (Kopernicus map-view freezes, synchronous load on miss) show that any synchronous upload or bulk load on a view switch will cause visible stutter. GPU memory pressure during time warp or re-entry can thrash the page pool unless eviction has hysteresis.",
+   "Georeferencing errors: RSS-CanaveralHD needed a hand-tuned 0.03\u00b0 latitude shift. At sub-metre resolution any datum or ellipsoid mismatch with KSA's Earth will misalign the coastline against KSA's own coast and height map.",
+   "Data licensing: Google/Bing tiles breach their terms of service (SolSat warns of IP blocks). Sentinel-2 cloudless (EOX) is non-commercial with attribution; RSS/KSRSS textures are CC-BY-NC-SA or All Rights Reserved and cannot be redistributed freely.",
+   "Code licensing: copying Trajectories, MechJeb, SolSat or Scatterer code forces GPL-3 on EarthStream; Parallax Continued is All Rights Reserved.",
+   "The Principia changelog findings were read through a summarising fetch of only the first 100k characters of a 287k-character page; the wording of individual entries is reliable only to that degree."
+  ],
+  "open_questions": [
+   "Is Celestial.GetTerrainHeightFromDirCcf / Terrain.GetTerrainHeight (KSAsource.cs:13344, 15567) safe to call from a worker thread, or must impact refinement stay on the main thread (the MechJeb pattern)?",
+   "Does AFC's PlannedTrajectories API expose the planned AoA/bank or only position samples, and how far ahead (to touchdown?) for entry and landing-burn phases? This decides whether EarthStream needs its own aero predictor at all.",
+   "What integrator and step does KSA's own flight physics use? Trajectories found it necessary to imitate KSP's Euler error, so KSA's scheme matters for predictions to match flight.",
+   "What Earth geodesy does KSA use (sphere at MeanRadius vs ellipsoid; CCF axis conventions; prime meridian)? This is needed to register the Boca Chica patch without RSS-CanaveralHD-style hand offsets.",
+   "How large is the KSA planet shader's terrain-quad and vertex budget near the ground, i.e. how much do per-fragment imagery and normals gain over the existing heightmap and normal-map detail at the Starbase patch?",
+   "Which imagery sources are acceptable for distribution (NAIP public domain for Texas, Sentinel-2/EOX non-commercial, Copernicus DEM)? Or should EarthStream ship a tool that users run to build their own tile pyramid, as SolSat's solsat utility does?",
+   "Should prefetch uncertainty come from simple heuristics or from parallel dispersion runs (MechJeb error simulations), given CPU budget alongside AFC guidance?"
+  ]
+ },
+ "verify:coastal-ocean": {
+  "verdicts": [
+   {
+    "claim": "Close-range coastline is a per-pixel depth test of a separate ocean sphere (MeanRadius+Level, Level=0) against the terrain mesh, with no mask, so a DEM height decal moves the waterline below 10 km camera altitude",
+    "verdict": "confirmed",
+    "correction": "VERIFIED. Ocean.vert:25 adds oceanLevel along the normal. OceanRenderData.Create sets oceanRadius = MeanRadius + Level (KSAsource.cs:313232). The pipeline uses ReverseZ DepthTestWrite with compare GreaterOrEqual (KSAsource.cs:192624-192629), so the ocean draws only where it is in front of the terrain depth. The blend is Src=One, Dst=SrcAlpha (KSAsource.cs:322253-322258) and Ocean.frag:241 writes alpha 0, which replaces the pixel. The ocean is rendered after the opaque scene pass and scene copy (KSAsource.cs:172690-172726). Planet.frag has no coast or wetness logic (grep: wetness exists only in Mesh/MeshIndirect for vessels)."
+   },
+   {
+    "claim": "Above 10 km the coastline blends to a binary land mask built from coarse Earth_Height; above 20 km the mask alone decides it, and the ocean is opaque over the terrain wherever base height < 0 whatever the decal says",
+    "verdict": "partly",
+    "correction": "VERIFIED: the mask is the base height view (KSAsource.cs:325358, 188832-188834, 320056-320067). It is thresholded at oceanLevel (OceanFragmentShaderFunctions.glsl:53-64) and fades in from 10 to 20 km (line 62). Where the mask says water, opacity is forced to 1 (OceanFunctions.glsl:146). Where it says land, the ocean is removed (Ocean.frag:244 outputs (0,0,0,1), which keeps the terrain colour). REFUTED for one direction: 'the mask alone decides' is wrong. Ocean.frag only runs where the ocean sphere passes the depth test (GreaterOrEqual), so the mask can only REMOVE ocean, never add it. Where the EarthStream decal raises mesh vertices above 0 m but the coarse mask says water, the terrain occludes the ocean and the ortho land still shows. The coarse mask overrides the decal only (a) where the decal carves below 0 but the coarse map is land (water is removed, so the ortho's photographed water shows, unlit by ocean shading), and (b) where both are water but shallow (opacity forced to 1, so the lagoon goes opaque and dark from orbit). The orbit-view mismatch is therefore one-sided, plus coarse-LOD undersampling of the decal. Also note the exception at Ocean.frag:197-200: no shore fade when the terrain or object is more than 10 km up and less than 200 km away."
+   },
+   {
+    "claim": "Earth_Height is R16_UNORM cube, 4096^2 per face, 13 mips, range -10930..+8631 m: about 2.44 km per texel and 0.298 m quantisation",
+    "verdict": "confirmed",
+    "correction": "VERIFIED. KTX2 header: vkFormat 70, 4096x4096, 6 faces, 13 levels, no supercompression. Astronomicals.xml:635-637. 19561/65535 = 0.2985 m. MISSED IMPLICATION: the XML comment says Maximum was raised from 8.627 to 8.631 km, apparently without re-encoding. That lifts every texel by 4*v m, which is about +2.24 m at sea level (v \u2248 0.5589). So the stock coarse coast is about 2.2 m higher than its source DEM (INFERRED, assuming the texture was encoded with 8.627). This explains why the Boca Chica beach and land read about 2 to 16 m."
+   },
+   {
+    "claim": "Coarse base heights at Boca Chica: pad 13.8 m, beach 1.9 m, Gulf -10.6 m, lagoons -0.5/-3.5 m, shelf -5 to -26 m",
+    "verdict": "confirmed",
+    "correction": "VERIFIED with an independent sampler (scratchpad vv/h.py, standard Vulkan cube face mapping, CCF z = north, y = east): Everest 7666, Mariana -10652, Denver 1612, pad 13.83, beach 1.89, Gulf (-97.10) -10.64, (26.1,-97.25) -0.49, (26.0,-97.2) -3.48, (26.0,-96.9) -20.79, Brownsville area 20.4 m. The alternative longitude sign gives nonsense (Everest -2850), so the convention is right. Part of the land excess is the ~+2.24 m Maximum-tweak bias noted above."
+   },
+   {
+    "claim": "Shallow water: opacity = view-ray water path / 100 m, linear and untinted, so shallow lagoons show the terrain colour at ~98-99% transmittance",
+    "verdict": "partly",
+    "correction": "VERIFIED formula: OceanFunctions.glsl:138-150, Ocean.frag:175-178, 203-204, 241, TransparencyDepth M=100 (Astronomicals.xml:1944). But the '~99% at 1 m' figure holds only for near-nadir views. waterDepth is terrainDistance - oceanDistance, measured from the camera along the unrefracted view ray (line 175 uses screenUV, not refractionUV), so the path is about depth / sin(elevation angle). At a 3 degree grazing angle, 1 m of water gives a ~19 m path (19% opaque). From a pad-level camera looking at lagoons a few km away, the water becomes nearly opaque. Opaque water is dark, because scatteredColor carries a 0.03*sun factor (Ocean.frag:227-228). So the ortho under water dominates only in steep or near views; low-angle views of Laguna Madre will look like dark generic ocean. Fresnel also rises toward grazing angles."
+   },
+   {
+    "claim": "No shoreline surge/swash; wave vertex displacement damped by coarse map with bias 150 m and ramp 40 m, so the Boca Chica shelf has flat ocean geometry; FFT normals and foam are not damped",
+    "verdict": "confirmed",
+    "correction": "VERIFIED: OceanFunctions.glsl:102-113. Ocean.vert:31 and OceanTessEvaluation.tese:27 multiply displacement by the damping. ShoreDampingBias = 150, ShoreDampStart = 40 (KSAsource.cs:324934-324938, 325377-325378, slider tooltips at 323522-323523). Ocean.frag:109-133 computes moments and foam with no damping. Since the coarse shelf depth here is <30 m, which is under the 150 m bias, the geometry is flat at exactly 0 m."
+   },
+   {
+    "claim": "Beaches are a global BeachProfile modifier (Order 100, all 7 Earth biomes) remapping heights in [-20,+12] m; launch-site decals at Order 9999 run after it",
+    "verdict": "confirmed",
+    "correction": "VERIFIED: Astronomicals.xml:1189-1318, with curve values matching (-0.5\u2192-1.1344, 0.5\u21921.2556, 3\u21922.4742, 4\u21922.8028, 8\u21926.45). Modifiers.glsl:1625-1644 applies only strictly inside the key range, with slope fade 0.25-0.5. Sort is ascending by Order (KSAsource.cs:249234). Launch-site decals are Order 9999 (Astronomicals.xml:1327 etc.). Minor precision: with GetModifierWeight normalising between the planet min/max (ModifiersCommon.glsl:204), the amplitude window gives full weight from -148 to +160 m and ramps to zero at -302 and +314 m. It is irrelevant in practice because the HeightCurve range [-20,12] gates first."
+   },
+   {
+    "claim": "Earth_Ocean_Color_4096 is a BC1 sRGB equirect 4096x2048 regional tint feeding only the small in-scatter term",
+    "verdict": "confirmed",
+    "correction": "VERIFIED: header vkFormat 132 (BC1_RGB_SRGB), 4096x2048, 13 mips, zstd. Ocean.frag:206 and 227-228 (\u00d70.03\u00d7sun)."
+   },
+   {
+    "claim": "Earth_Surge/Earth_Scattering are BC7 256^2 cubemaps of Hapke lighting parameters, not water",
+    "verdict": "confirmed",
+    "correction": "VERIFIED headers: vkFormat 145 BC7_UNORM, 256x256, 6 faces, 9 levels. The shader usage was not re-read."
+   },
+   {
+    "claim": "Earth_Ocean_Wind.png is 2048x1024 8-bit greyscale",
+    "verdict": "partly",
+    "correction": "The PNG IHDR gives 2048x1024 at bit depth 8, but colour type 2 (RGB), not greyscale. The shader and CPU read only .r / byte 0 (Ocean.frag:120; SampleWindMap default branch at KSAsource.cs ~325330), so this is cosmetic."
+   },
+   {
+    "claim": "Planet.frag ocean occlusion outputs black below oceanLevel - (maxDisplacement + 100 m) when the camera is between sea level and 500 km",
+    "verdict": "confirmed",
+    "correction": "VERIFIED: Planet.frag:67-79, 94-98; GetMaxVisibleDepth at KSAsource.cs:325281-325290."
+   },
+   {
+    "claim": "Trajectory impact prediction floors at MeanRadius (sea surface) using non-accurate terrain height",
+    "verdict": "confirmed",
+    "correction": "VERIFIED: KSAsource.cs:153617, 154393, and Clearance at 244506-244521. Also note that clearanceMargin = 50 m + user margin, so the 'impact' is where the path comes within 50 m or more of max(terrain, sea). For shallow re-entry or glide paths the predicted point is offset uprange of the true touchdown. Prefetch should extrapolate past it."
+   }
+  ],
+  "missed": [
+   "The ~2.24 m bias in the stock coarse height (INFERRED). Astronomicals.xml:637 raised Earth_Height Maximum from 8.627 to 8.631 km 'to prevent launch sites from being slightly flooded'. With h = min + v*(max-min), every texel near sea level moves up by about 4*0.559 = 2.24 m, so stock coastal terrain sits about 2.2 m above its source datum. For EarthStream: (a) a DEM in true MSL metres will meet stock terrain at its feather edge with a ~2 m step, so ramp it in; (b) the coarse land mask and shore wave damping effectively use a sea level about 2.2 m below source MSL; (c) do not 'calibrate' the DEM datum against stock KSA coastal heights.",
+   "The orbit-view shore filter is one-sided. Ocean.frag runs only where the ocean passes the depth test (VkCompareOp.GreaterOrEqual, KSAsource.cs:192628), and shoreFilterFade can only replace ocean with the terrain colour (Ocean.frag:244). So above 20 km a decal that raises land above 0 still shows land. The coarse mask cannot flood it, and the mismatch is limited to decal-water that the coarse map calls land (removed) and coarse-water shallows (forced opaque at OceanFunctions.glsl:146). This weakens the researcher's risk statement and the 'up to ~2 km mismatch' claim, which applies only to carved water.",
+   "Shallow-water transparency depends on view angle: path length is measured along the unrefracted view ray (Ocean.frag:175-180, OceanFunctions.glsl:142). At low grazing angles, such as a pad-level or landing camera looking across Laguna Madre or the Rio Grande mouth, 1-2 m deep water reaches 100 m of path and renders opaque and dark (0.03*sun in-scatter, Ocean.frag:227-228). The ortho water colour under it is invisible at those angles, so the 'ortho colour becomes the water colour' plan holds only for steep or near views.",
+   "At 10-20 km camera altitude, in the shore-filter fade band, opacity is blended toward 1 (OceanFunctions.glsl:146). Lagoon ortho colour therefore fades out progressively during descent through 20 to 10 km before shallow-water transparency fully returns below 10 km. Expect visible popping of lagoon colour in that band.",
+   "The researcher's '~-148..+160 m' amplitude window for BeachProfile is only the full-weight band. The actual nonzero range is -302 to +314 m (keys 0.5433 and 0.5748 normalised over -10930..8631). This is harmless because the HeightCurve key range [-20,12] gates first (Modifiers.glsl:1629)."
+  ]
+ },
+ "verify:prior-art-sims": {
+  "verdicts": [
+   {
+    "claim": "AutoOrtho (ProgrammingDinosaur fork) predicts AGL at closest approach to each tile and maps it to a max zoom level: straight great-circle path, constant vertical speed, tile as its centre point, 1 h cap. Zoom range 12-19, default 16, separate airport zoom per step.",
+    "verdict": "confirmed",
+    "correction": "VERIFIED in the scratchpad copies: altitude_predictor.py docstring lines 1-27 and MAX_PREDICTION_TIME_SEC = 3600; dynamic_zoom.py DEFAULT_ZOOM_LEVEL=16, MIN 12, MAX 19, QualityStep.zoom_level_airports (default 18)."
+   },
+   {
+    "claim": "AutoOrtho flight data: 'coarse' (prefetched at too coarse a level) was 55-90% of blurry near reads, and only 48-71% of near reads were sharp. The redesign plans (level, deadline) per texture every second, runs earliest-deadline-first in Due/Planned/Ahead classes, trims by level not area, keeps a started job unless the tile is two rings away, uses a reachable set (speed x t), and evicts behind the aircraft first.",
+    "verdict": "partly",
+    "correction": "The numbers and the design text are VERIFIED (prediction-plan.md lines 112-130: the ratios work out to 79/80/66/90/69/55/66%; design parts 2-9 at lines 410-540). Two caveats. (1) The EDF planner (parts 1, 3, 4 and 6) was NEVER BUILT. Line 365: '2026-12-06: Gate 0 passed, so the planner of parts 1, 3, 4 and 6 is not built'. What shipped was a PATCHED version of the existing prefetcher (stage PF, line 672). It covers every texture within a radius of the path, not just the centre line (F1). It re-evaluates each texture's level every cycle so the level rises on approach (F2). It orders work by the time each texture crosses the ring of the level it needs (F4). It follows the true track (F8), keeps a floor share of slots for prefetch (F6), runs from about 5 m/s, and uses a lead of at most about 120 s. In AutoOrtho's own replay simulator this reached 97.6% ready in flight on ref1 and 99% on heli1 (header, lines 3-17). So the proven result is 'per-texture level re-evaluated continuously, ordered by ring-crossing time'. The full EDF class planner is an untested fallback design and should be presented that way. (2) The 'rings' are X-Plane's own fixed-distance LOD read model. EarthStream controls its own sampling, so it computes the needed level directly rather than fitting a ring model. The document is also days old, from a single developer, and its numbers come from the developer's own simulator."
+   },
+   {
+    "claim": "AutoOrtho pipeline numbers: 256px chunks, ZL16 tile = 16x16 chunks; native build about 260 ms (cache read 50, decode 100, BC1 80); defaults 512 MB memory and 4 GB disk; lookahead 10 min; paging_lead_seconds 90; waits 0.5 s far / 6 s near / 60 s load; 25% of slots reserved for live tiles; SQLite chunk store per 10-degree square.",
+    "verdict": "partly",
+    "correction": "VERIFIED on the performance and config pages: 16x16 chunks; the 50/100/80 ms stages (the page says '~260ms' although the stages sum to 230 ms, and labels the step 'DDS compression', not BC1); lookahead 10 (auto-tune up to 20); paging_lead_seconds 90 (range 30-120); far_wait 0.5 s, band_max_wait 6 s, near_wait 60 s; SQLite per 10-degree square (config page). CONFLICTING: the config page says cache_mem_limit auto-scales to a quarter of RAM, 2-8 GB, packaged default 4 GB. Only the performance page says 512 MB. The 4 GB disk figure is a temp cache deleted on exit. The 25% share is also described two ways. The performance page says 25% of provider_max_in_flight is held for live tiles. The config page says prefetch_live_share = 0.25 is the share PREFETCH keeps while X-Plane's own downloads run, which is a floor for prefetch, not a reserve for live tiles. Cite both pages and do not treat 512 MB as the default."
+   },
+   {
+    "claim": "XEarthLayer runs demand (FUSE) and prefetch in separate lanes with their own executor, pools and HTTP semaphore under a 'no-harm contract' (p95/max latency). Prefetch admission pauses while any demand job is in flight. In GPU (wgpu, BC1) mode a demand tile waits behind at most one prefetch tile, with a 2 s CPU fallback. A heading-biased box sized by ground speed replaced boundary-triggered loading.",
+    "verdict": "confirmed",
+    "correction": "VERIFIED in docs/dev/adaptive-prefetch-design.md and the README (wgpu compute shaders and BC1 DDS appear in the README, not the design doc). Extra numbers worth adopting: a 32-core machine with prefetch share 0.35 gets demand/prefetch CPU pools of 40/14, network 60/21 and disk 64/23. The 2 s deadline applies to the demand channel only. The box scales from 3.5 to 7.0 degrees as ground speed goes from 40 to 450 kt, with a maximum forward bias of 0.8. It replaced the boundary monitor after issue #86. Prefetch is not pre-empted mid-encode."
+   },
+   {
+    "claim": "van Waveren SVT: 128x128 pages with 120 payload and a 4-texel border (matches 4x4 BC blocks, anisotropy up to 2x the border); 4096^2 pool = 1024 pages; feedback about 10x smaller, one frame late; priority = mip gap then sample count; replacement finest mips first then LRU; LOD bias moved at high/low water marks; about 4x screen texels; 8-16 pages/frame, about 15 MT/s; 100+ ms latency.",
+    "verdict": "confirmed",
+    "correction": "VERIFIED in swvt.txt at lines 115-120, 357-363, 483, 537-557, 567, 725-727 and 812-835. One wording fix: the paper says the 4-texel border allows anisotropic filtering 'with a maximum anisotropy up to 8', not '2x the border'. Context: this is a PS3/X360-era DXT transcode from JPEG-like or HD-Photo formats."
+   },
+   {
+    "claim": "Gaia Sky SVT: 512-1024 tiles; one 12288^2 cache (12x12 tiles of 1024); LRU with roots never evicted; mipmapped RGBA16F indirection; quarter-width and quarter-height feedback read with glGetTexImage; 1px border; per-fragment mip walk; fix is to fill coarser indirection levels.",
+    "verdict": "confirmed",
+    "correction": "VERIFIED in the tonisagrista.com blog post. Precision: tile size is any power of two in [4, 1024], not specifically 512-1024. The feedback attachment is a 32-bit float format. glGetTexImage is a synchronous readback; in Vulkan, EarthStream should use an async buffer copy plus a fence, read N frames later."
+   },
+   {
+    "claim": "Unreal SVT defaults to 128-texel tiles with a 4-texel border, and a zero border causes seams.",
+    "verdict": "partly",
+    "correction": "The cited Epic page gives NO default values. It says only that larger borders allow more anisotropy at the cost of memory. The 'a value of 0 will cause shading seams from bilinear sampling' statement is about Runtime Virtual Texture border padding, not streaming VT. 128/4 are the well-known project-setting defaults, but they are INFERRED from this source."
+   },
+   {
+    "claim": "MSFS terrain (Asobo GDC 2022): Bing Mercator quadtree; RecurseRequest by estimated screen size and measured bandwidth; tiles around the camera kept; RecurseDraw uses parent aerial; marker state machine; GPU BC2/BC3 compression with YCoCg; empty textures detected; anchor space and reversed depth.",
+    "verdict": "partly",
+    "correction": "VERIFIED in talk.txt at lines 145-191, 255-271, 524-549 and 678-700. Corrections: the real-time GPU BC2/BC3 compression with Co/Y/Cg channel packing applies to the generated GameRender marker (runways, taxiways, material/normal data, LoD 15 only). It does not apply to the streamed Bing aerial imagery. The slides do not state the YCoCg rationale ('avoid colour shift'), and the 'visibility queries' detail was not found in the cited lines; the slides say only 'Detect and avoid storing empty textures'. Useful extra: the slides say MSFS has '2+ petabytes of aerial images' and that Mercator 'stretches at the poles'."
+   },
+   {
+    "claim": "MSFS does not prefetch along the flight plan (rolling cache is a fixed-size FIFO; manual cache regions are user pre-downloads).",
+    "verdict": "unverifiable",
+    "correction": "There is no official source, only community and forum material, as the researcher noted. Keep it as INFERRED and do not base design arguments on it."
+   },
+   {
+    "claim": "Cesium prioritises by depth, distance to screen centre and distance from camera; cancels or skips requests for tiles leaving view; preloads flight destinations; defers screen-edge detail; up to 10x faster in flight and 2-3x in general. cesium-native multi-ViewState (largest SSE wins), Preload/Normal/Urgent groups, priority (1-dot)*distance. Defaults: Globe SSE 2, tileCacheSize 100, loadingDescendantLimit 20, preloadAncestors true; RequestScheduler 50/18.",
+    "verdict": "confirmed",
+    "correction": "All VERIFIED on the cited pages. Caveat: the 2019 speed-ups are for 3D Tiles, not globe imagery. In-flight gains were 10.0x photogrammetry, 7.1x point clouds and 5.5x buildings; general gains 2.0x, 2.8x and 2.3x. preloadSiblings defaults to false. In cesium-native the Urgent group means tiles whose absence forces extra (ancestor or descendant) detail to be rendered, which matches EarthStream's 'Due' class."
+   },
+   {
+    "claim": "Orbiter 2016 D3D9: 512px surface tiles; one loader thread with a 20-entry queue that, when full, replaces the finest-level queued tile; resolutionBias = 4.0 + LODBias; .tree = header + TOC of TreeNode{int64 pos, uint32 inflated size, uint32 child[4]} + per-node deflate; level-4 roots (two) and levels 1-3 separate; max level 19 surface and 17 elevation.",
+    "verdict": "partly",
+    "correction": "VERIFIED: MAXQUEUE2 20 (Tilemgr2.h:28), resolutionBias (Tilemgr2.cpp:1067/1110), TreeNode and TreeFileHeader (ZTreeMgr.h), zlib uncompress (ZTreeMgr.cpp:207), archive path Archive\\<layer>.tree (ZTreeMgr.cpp:126). Corrections: (a) The queue policy is not simply 'replace the finest'. When the queue is full, the new tile replaces the finest queued tile ONLY IF the new tile is coarser. Otherwise the NEW tile is dropped (state Invalid) and re-requested on a later frame (Tilemgr2.cpp:883-895). The source comment says 'the queue should probably be sorted according to tile level', so it is a crude policy, not a model to copy. (b) The TOC stores only the inflated size; the deflated size is derived from the next node's pos (TreeTOC::NodeSizeDeflated). (c) texres = 512 at Tilemgr2.cpp:652 is in CreateMesh_hemisphere; TILE_FILERES 256 is the elevation grid. 512px surface tiles is INFERRED from Orbiter docs, not proven by the cited line. (d) Levels 19/17 come only from a Scribd copy: INFERRED."
+   },
+   {
+    "claim": "Orbiter has no in-sim on-demand tile streaming from orbit.medphys.ucl.ac.uk; hi-res textures ship as .tree archive packs (7z or torrent).",
+    "verdict": "partly",
+    "correction": "Consistent with source and forums: no download code; tile sources are a loose directory tree and/or a compressed archive selected by tileLoadFlags 0x1/0x2 (Tilemgr2.h:291-293), and the Launchpad offers 'Cache & archive' or cache-only. Still INFERRED, since absence cannot be fully proven. The Orbiter forum thread was not fetchable (403)."
+   },
+   {
+    "claim": "CPU compression: ISPC BC1 about 654 Mpx/s average (near 1000 best case) on a 6-core i9; good BC7 (>45 dB) 10-20 Mpx/s, with bc7e best. Spark BC7 High 35-42 Gpx/s on M4 Pro for 1-4K, about 11 Gpx/s at 256^2. Betsy has no BC7. bc7e-on-gpu was slower than CPU.",
+    "verdict": "partly",
+    "correction": "VERIFIED: 654 Mpx/s average and 'approaching 1000' (medium-quality DXTC); 10-20 Mpx/s for >45 dB BC7; bc7e 'clear winner'; Spark M4 Pro figures 10,985 / 34,224 / 37,082 / 42,230 / 35,563 MPix/s for 256 / 512 / 1K / 2K / 4K. Corrections: (a) Aras's timings are MULTI-THREADED across the 6-core/12-thread i9, so all figures are whole-CPU rates. (b) The '2-3x ispc_texcomp' claim for bc7e is the bc7enc_rdo author's own claim; Aras's post gives no per-encoder BC7 speeds. (c) Spark is proprietary (Ludicon EULA). It is free only below a revenue threshold or via the spark.js/Unity distributions, and is not a drop-in open library for a .NET Vulkan mod (https://ludicon.com/spark/eula.html). (d) Spark has no published Vulkan desktop-GPU BC7 numbers in the cited post; M4 Pro is the only BC7 data point."
+   },
+   {
+    "claim": "Basis Universal UASTC transcodes cheaply to BC7 because UASTC is a subset of BC7; KTX2 uses zstd for UASTC by default; RDO conditions data for LZ; no Mpx/s figure published.",
+    "verdict": "partly",
+    "correction": "VERIFIED (README v2.5): 'UASTC LDR is a common subset of both BC7 and ASTC', so transcoding is 'particularly fast and simple'. RDO via -uastc_rdo_l, default 1.0, suggested range 0.2-3.0. No throughput figures. The README does NOT confirm that zstd is the KTX2 default for UASTC; it only states zstd defaults for XUASTC/XUBC7. v2.5 also adds XUBC7 (supercompressed BC7, lossless or lossy) and XUASTC LDR, both relevant on-disk options, though KTX2 embedding of XUASTC was still being finalised with Khronos as of March 2026."
+   },
+   {
+    "claim": "Back-of-envelope sizing: texel needed is about 0.8 x slant range / 1440 (60 deg vertical FOV, 1440 px), about 320 m/px from 400 km; 0.5 m only matters within about 600 m; global 60 m land is about 41 Gpx, about 21 GB BC1 / 41 GB BC7 before mips; 10x10 km at 0.3 m is about 1.1 Gpx, about 1.1 GB BC7.",
+    "verdict": "partly",
+    "correction": "The arithmetic results are correct: 1.155 x 400 km / 1440 = 321 m; 0.5 m / 8.02e-4 = 623 m; 1.49e14 / 3600 = 41.4 Gpx; 1e8 / 0.09 = 1.11 Gpx. The stated formula is mis-written: the texel size is about 1.155 x d / 1440, i.e. about 0.0008 x d, not '0.8 x d / 1440'. With mips add x1.33. This is INFERRED (derived) and assumes nadir viewing and KSA's FOV and resolution."
+   },
+   {
+    "claim": "Risk: runtime BC7 on CPU at 10-20 Mpx/s means a 256^2 page costs about 3-6 ms per thread-equivalent.",
+    "verdict": "refuted",
+    "correction": "Aras's 10-20 Mpx/s was measured multi-threaded on 6 cores / 12 threads. So 3-6 ms is the cost of a 256^2 page using the WHOLE CPU; a single thread takes roughly 40-80 ms per page. That makes the case for pre-encoded BC7/UASTC on disk even stronger."
+   },
+   {
+    "claim": "Outerra about 12 GB global dataset, 30-40 MB to land in mountains; SpaceEngine 256px tiles and cubemap layout.",
+    "verdict": "unverifiable",
+    "correction": "Not re-checked (low importance; secondary and blog sources). Keep as INFERRED."
+   },
+   {
+    "claim": "FlightGear WS3.0 photoscenery and osm2city details; Overture, blosm building data.",
+    "verdict": "unverifiable",
+    "correction": "Not re-checked (low importance; mostly from search snippets, with WS3.0 wiki returning 403). Keep as INFERRED."
+   }
+  ],
+  "missed": [
+   "KSA already ships libktx with Basis transcoding and zstd. Game install C:\\Program Files\\Ahwoo\\Games\\Kitten Space Agency\\Ktx.dll (1.89 MB) contains ktxTexture2_TranscodeBasis, and the managed Brutal.Ktx binding (scratchpad copy bktx\\Brutal.KtxApi\\KtxTexture2.cs) P/Invokes ktxTexture2_TranscodeBasis1, CompressBasis1/CompressBasisEx1, DeflateZstd1, DeflateZLIB1, NeedsTranscoding1 and CreateFromMemory1. KtxSupercmpScheme has BasisLz=1, Zstd=2. EarthStream can therefore load UASTC+zstd KTX2 tiles and transcode them to BC7 in-process with the game's own native library, with no new native dependency. VERIFIED that the binding and export string exist; INFERRED that they work at runtime and how fast (benchmark offline).",
+   "AutoOrtho's proven result is the PATCHED PREFETCHER, not the EDF planner. Gate 0 (prediction-plan.md lines 3-17, 365-370, 670-673) skipped the planner because a patched prefetcher reached 97.6% (ref1) and 99% (heli1) ready in flight in AutoOrtho's own replay simulator. The patches: a radius corridor around the predicted path, not just the centre line (F1); each texture's level re-evaluated every cycle so it sharpens on approach (F2); ordering by the time the path crosses the needed level's ring (F4); a prefetch floor share of slots (F6); lead of at most about 120 s; works from about 5 m/s. EarthStream's MVP should copy this simpler design first and keep the full Due/Planned/Ahead planner as a fallback.",
+   "Orbiter supports two tile sources at once: loose per-tile files in a directory tree and the packed .tree archive (Tilemgr2.h:291-293, tileLoadFlags 0x0001 / 0x0002; Launchpad 'Cache & archive'). Archive payloads are DDS bytes loaded with D3DXCreateTextureFromFileInMemoryEx (Tilemgr2.cpp:93-100), i.e. pre-compressed GPU blocks on disk. A loose-file overlay over a base archive suits EarthStream's 'global 60 m archive plus Starbase patch' split. Node lookup (ZTreeMgr::Idx, ZTreeMgr.cpp:155-165) walks parent indices recursively from roots in the in-memory TOC.",
+   "GPU BC7 options other than the proprietary Spark were not covered. Microsoft DirectXTex/texconv has a DirectCompute BC6H/BC7 encoder (D3D11 only), AMD Compressonator has GPU-based BC7 paths, and NVIDIA Texture Tools 3 uses CUDA. None is a ready Vulkan/.NET drop-in; INFERRED, not fetched in this pass. Combined with Spark's licence terms (https://ludicon.com/spark/eula.html), this supports offline pre-encoding over runtime GPU BC7.",
+   "Basis Universal v2.5 XUBC7 (supercompressed BC7, lossless or lossy) and XUASTC LDR (https://skia.googlesource.com/external/github.com/BinomialLLC/basis_universal/+show/HEAD/README.md) are new on-disk candidates to test against UASTC+RDO+zstd. The libktx version in KSA's Ktx.dll may predate them, so check before relying on them.",
+   "XEarthLayer concrete numbers to reuse (adaptive-prefetch-design.md): prefetch share 0.35 of resources; a 32-core example gives demand/prefetch pools of CPU 40/14, network 60/21 and disk 64/23; 1,024-permit HTTP semaphore per lane; prefetch box 3.5-7.0 degrees scaled over 40-450 kt with a maximum forward bias of 0.8. https://github.com/samsoir/xearthlayer",
+   "Cesium-native's 'Urgent' load group is defined as tiles whose absence forces extra detail to be rendered (https://cesium.com/learn/cesium-native/ref-doc/selection-algorithm-details.html). Together with Cesium's preloadSiblings=false and preloadAncestors=true defaults, this is a tested rule for which ancestors to keep resident, matching the recommendation to keep coarse global levels always resident."
+  ]
+ },
+ "verify:prior-art-ksp": {
+  "verdicts": [
+   {
+    "claim": "Trajectories aero cache: lazily filled 32x33x32 grid over speed 0-10 km/s, AoA \u00b1180\u00b0, altitude, trilinear; only a 2D force kept (drag + lift in vertical plane, no side force); PackForces/UnpackForces are identity by default; invalidated on >20% reference-drag change (\u2264 every 10 s) or part-count change.",
+    "verdict": "partly",
+    "correction": "VERIFIED (I fetched the files from GitHub and they match the scratchpad copies): the grid, the lazy NaN fill, trilinear sampling, forward*x + up*y with no side force, the 1.2 ratio, the 10 s limit and the part-count trigger. REFUTED: the q-normalisation is NOT identity in practice. Only the abstract base AeroDynamicModel.cs:248-253 is identity. Both concrete models override it: src/Plugin/AeroDynamicModels/Models/StockModel.cs:39-55 and FARModel.cs:59-76 divide by rho\u00b7max(1,v\u00b2) when packing and multiply by rho\u00b7v\u00b2 when unpacking. So the design step 'Actually implement the q-normalisation Trajectories left as identity' rests on a misreading: Trajectories already does it, and its cache error (#160) happens anyway. Also, the 10 s rate limit applies only to the drag-ratio trigger. A part-count change invalidates at once (AeroDynamicModel.cs:110), which matches the #126 cache-rebuild spam."
+   },
+   {
+    "claim": "Trajectories integration: fixed-step RK4 at dt=2.0 s (setting), up to 1 h; Euler-error fudge; coroutine time-sliced to 2 ms/frame; terrain checked every 10 s (1 s below 10 km) via PQS GetSurfaceHeight with ocean clamped to 0, then linear interpolation; 4-node AoA descent profile blended by altitude fraction.",
+    "verdict": "partly",
+    "correction": "VERIFIED from src/Plugin/Predictor/Trajectory.cs. The path is Predictor/, not the root the researcher cited, but the line numbers match: :764 dt=Settings.IntegrationStepSize, :768 maxIterations=3600/dt, :774 trajectoryInterval=10, :905 RK4Step, :916-917 Euler LTE fudge, :935-951 ground check with linear interpolation, :453-466 GetGroundAltitude. Settings.cs defaults: 2.0 / 15 / UseCache true. DescentProfile.cs:282-315. CORRECTION: 2 ms is not a hard per-frame cap. Trajectory.cs:796/833 only yields after minIterationsPerIncrement = maxIterations/MaxFramesPerPatch, which is 1800/15 = 120 RK4 steps (480 force evaluations) per frame minimum, so a frame can run well over 2 ms. Also, the impact interpolation runs on float Vector3 (rayOrigin/rayEnd, :942-950), which loses metre-level precision at planet radius. EarthStream should do this in double."
+   },
+   {
+    "claim": "Trajectories perf/accuracy history: Verlet 0.1 s -> RK4 2 s gave ~5x speedup at similar accuracy and made the cache largely unnecessary ('should be disabled by default'); #103 ~20% high-alt force error -> 35-40 km impact error (open); #173 rough-terrain impact wrong (open); FAR fragile; last release v2.4.3 2021-10-27.",
+    "verdict": "partly",
+    "correction": "The quotes, issue states and release date are VERIFIED via the GitHub API. Corrections: (1) The 5x is arithmetic in the #121 PR text (2.0/0.1/4), compared with Verlet WITHOUT cache. The same PR says 'RK4 without Cache is about 1.5x slower than using Verlet *with* Cache'. So RK4 was faster only against Verlet without the cache. (2) #103 is titled 'Imprecise prediction in high altitudes WITHOUT cache' and dates from 2017-06, before RK4 (#121, Dec 2017/Jan 2018). The 20% figure is from that Verlet era (a comment changes dt 0.1->0.05), so it may not describe the current integrator. (3) #173's cause is not diagnosed. The reporter suspects 'two levels of ground surfaces' in highland biomes and sees '27 s to impact' at actual touchdown. 'Sparse sampling / PQS vs collider mismatch' is the researcher's INFERENCE, not established."
+   },
+   {
+    "claim": "MechJeb landing predictor (GPL-3): ThreadPool worker, adaptive Bogacki-Shampine 3(2), forced small steps in first 1-10 km and before chute deploy, \u226450000 steps; all game state copied on main thread; landing vs constant probable-landing-site radius from previous result; optional dispersion 'error simulations' perturb inputs.",
+    "verdict": "partly",
+    "correction": "VERIFIED (dev branch, identical to the scratchpad copy): ThreadPool.QueueUserWorkItem (MechJebModuleLandingPredictions.cs:405,462), BS34Step with TOL 0.01, dt capped at 10 s, and 0.02/0.5/1 s caps within 1/5/10 km of the START POSITION (ReentrySimulation.cs:526-536, distance from start, not altitude), the 50000-step limit (:305), and Landed() against _probableLandingSiteRadius (:374). Licence GPL-3 per LICENSE.md (the GitHub API says NOASSERTION). CORRECTIONS: (a) 'All game state copied' is overstated. ReentrySimulation.cs:51-53 has the comment 'we're not actually allowed to call any functions on this from our separate thread ... FIXME: that's a lie, its used all over the place'. The worker reads _mainBody fields and calls _mainBody.GetSpeedOfSound off-thread (:498, 652, 776, 802-923). Only Transforms and curves are snapshotted. (b) The error simulations perturb only the parachute drag multiplier ('deliberate error introduced into the parachute multiplier', LP.cs:181). They are not a general dispersion method, so they do not carry over to a chute-less Starship."
+   },
+   {
+    "claim": "Kopernicus OnDemand is planet-granular: loads all MapSOs+textures when terrain active; unloads after OnDemandUnloadDelay 10 s + 30-frame floor; not while map view uses surface; MapSO read while unloaded logs and loads synchronously; textures via KSPTextureLoader Unreadable=true BatchAsynchronous.",
+    "verdict": "partly",
+    "correction": "VERIFIED against master (identical to the scratchpad copies): OnDemandStorage.cs:59-63, PQSMod_OnDemandHandler.cs:60,64,82-83,180-232,411-422, MapSODemand.cs:180-193, OnDemandStorage.cs:263-285. Licence LGPL-3.0. UseOnDemandLoader=true is now the shipped default (build/.../01_DefaultConfig.cfg:81). CORRECTION: there are two different timers. MapSOs (CPU height/colour maps) unload after 10 s + 30 frames, and never while the active vessel's mainBody is this body (:197-201, an extra condition the claim leaves out). Shader TEXTURES (DoUnloadTextures) wait in 60 s realtime polls (UnloadDelay = 60 s) plus the 30-frame floor and SurfaceInUse. Also, MapSOs are loaded CPU-readable (MapSODemand.cs:100-121, LoadCPUTexture, Unreadable=false), because terrain generation samples them on the CPU. Only the shader textures are Unreadable. EarthStream's height data will likewise need a CPU copy if it feeds impact finding."
+   },
+   {
+    "claim": "Kopernicus OnDemand pitfalls: map-view mass load froze ~4.5 s (#323/#382); textures never unloaded because callbacks hit prefab PQS (#804); destroyed handlers leaked subscriptions (#861); #579 not OnDemand; OnDemand default only after missing textures became error+popup (#743,#714,#801).",
+    "verdict": "partly",
+    "correction": "VERIFIED: #323 and #382 (the 4.5 s figure is from a #382 comment by scott4dges, not from #323), #804 (a PR), #861 (ScaledSpaceOnDemand), and #579 (a 2023-05 comment says it still happens with OnDemand off and blames VertexHeightNoise; it reopened in 2026 without a diagnosis). CORRECTION on ordering: #743 'Enable OnDemand textures by default' was closed 2026-03-06 WITHOUT being merged (merged_at null). The popup PR #801 merged 2026-03-12, AFTER that. The default is now true in the config, but the causal sequence the claim gives is not established."
+   },
+   {
+    "claim": "RSS Earth colours per vertex via VertexColorMapBlend EarthSurface.dds; VertexHeightMap EarthHeight.dds deformity 19606 offset -10921; detail from tiled gravel/rock; 16k \u2248 2.4 km/px.",
+    "verdict": "confirmed",
+    "correction": "VERIFIED against the live Earth.cfg (547 lines, identical): :380-403 detail textures, :439-444 VertexHeightMap, :506-511 VertexColorMapBlend with blend = 0.9 (not pure vertex colour; it blends over the material's own colour). The RSS-Textures README confirms CC-BY-NC-SA, a 16k pack 'based on @Vannadin's work', and that the large 16k files are only in releases. The 2.4 km/px figure is correct arithmetic (INFERRED)."
+   },
+   {
+    "claim": "RSS-CanaveralHD: MapDecal local colour+height (55 km, removeScatter, absoluteOffset -17), 700 m flatten decal, PQSCity2 KSCmap.mu with 8192\u00b2 DDS (DXT5 no mips), visible 300 km, maxSubdivision 14; hand shift 'move down .03 lat'; USGS heightmap; CC-BY-NC-SA-4.0.",
+    "verdict": "partly",
+    "correction": "VERIFIED config values (Decals.cfg, TerrainDetailPresetEdit.cfg). The DDS header of KSCmap.dds reads 8192x8192, DXT5, mipcount 1, and there is also an 8k KSCmap_NRM.dds normal map. Missed and important: the 'local colour' decal is NOT high-res. The PluginData/CapeColour.dds header is 1024x1024 DXT1, about 107 m/px over the 110 km decal. CapeHeight.dds is 1024\u00b2 8-bit (deformity 80 m gives about 0.31 m steps). All the sharpness comes from the static mesh's 8k texture. The georegistration comment is worse than a shift: 'Shiloh beach: 28.792 real, 28.821 KSP; Port Canaveral canal: 28.411 real, 28.385 KSP'. The northern feature is about 0.029\u00b0 too far north and the southern one about 0.026\u00b0 too far south, which is a roughly 14% N-S scale/projection error. A 0.03\u00b0 shift fixes one end and doubles the error at the other. Licence: the repo has no LICENSE (GitHub license=null) and is a fork of Katniss218/KatnisssCapeCanaveral (GPL-3.0). The README gives CC-BY-NC-SA-4.0 only for 'additional work added by KSP-RO team'."
+   },
+   {
+    "claim": "SolSat (GPL-3.0, created 2026-10-18): 16-level toroidal clipmap on reanchored tangent plane, 2048 texels/level, level0 ~70 game m at z20, ~2300 km; \u226448 tile draws/frame; fallback coarser/orbital cube; most-recent-first, dropped when uncovered, 30 s idle textures freed; oldest-first disk cache 20 GB, z\u226410 pinned; lat/lon/alt focus; <2 s crossing = cache-only; Google default ToS breach, EOX alt; no trajectory prefetch.",
+    "verdict": "partly",
+    "correction": "VERIFIED against GitHub (created 2026-10-18, GPL-3.0; Clipmap.cs:13-54 constants, TileStreamer.cs:14-46, Focus.cs, Cache.cs:13-18; identical to the scratchpad copies). Corrections: (1) The figures are for Sol's QUARTER-scale Earth (Clipmap.cs:17-23): ~70 game m is ~280 real m and ~2300 km is game km. Level 0 is sized for real-metre zoom 20 on a quarter planet. (2) The disk cache is LRU, not oldest-first: 'files used longest ago go first ... every read marks a file as used' (Cache.cs:13-16). (3) 'No trajectory prefetch' is true, but SolSat has a background download-only area prefetch (TileStreamer.cs:52,103-118,305-315). Focus.Follow also predicts where the camera returns after map view. (4) Large omission: SolSat also streams real DEM terrain near camera and vessel (Mapterhorn: Copernicus GLO-30 plus national lidar, src/Dem.cs, HeightField.cs, TerrainPatches.cs), and builds OSM/Overture buildings, roads, lamps and scatter masks (Buildings.cs, Osm.cs, Overture.cs, Road3DMesher.cs, ScatterMask.cs). It is prior art for the 'static buildings' and 'terrain' parts of the scope, not only imagery. (5) It redistributes modified Parallax Continued shaders, which are All Rights Reserved (README third-party table), inside a GPL mod. That is a licence hazard; do not follow it."
+   },
+   {
+    "claim": "KSA TerrainImpactFinder.TryFind marches at fixed coarseDt with GetTerrainHeightFromDirCcf(accurate:false) (bilinear), then 24 bisections; accepts any ITerrainTrajectory; can tunnel through ridges.",
+    "verdict": "confirmed",
+    "correction": "VERIFIED at KSAsource.cs:244416-244539 (ITerrainTrajectory, OrbitTrajectory, ParabolicTrajectory, BurnTrajectory, TryFind/Clearance/Bisect) and :13344-13347 / :15567-15576 (accurate selects bicubic vs bilinear). Extra detail: Clearance uses body.MeanRadius + terrain height (:244520), so KSA terrain heights are relative to a MeanRadius sphere. That partly answers the open geodesy question. The initial check at startTime returns at once if already below. Tunnelling is INFERRED from the fixed step, but it follows directly from the code."
+   },
+   {
+    "claim": "Principia (MIT): no atmospheric prediction; changelog bugs: NaN terrain (Klein), stack overflow at discontinuities (Leibniz), C#<->C++ terrain race (Krylov), ill-conditioning near ground (Karatheodori), lat/lon swap (Julia); async predictions.",
+    "verdict": "confirmed",
+    "correction": "Re-VERIFIED against the full raw wiki changelog (208 kB, raw.githubusercontent.com/wiki/mockingbirdnest/Principia/Change-Log.md): lines 127 (Leibniz, #4545: fixed by detecting the discontinuity and returning a less precise collision point), 322 (\u041a\u0440\u044b\u043b\u043e\u0432, #4136), 364 (Klein, #4025), 414 (\u039a\u03b1\u03c1\u03b1\u03b8\u03b5\u03bf\u03b4\u03c9\u03c1\u03ae, #3925), 450 (Julia, #3826). Also :320 (Kummer/Kleene, #4135): faulty terrain mods throwing exceptions on altitude evaluation. Licence MIT per the GitHub API."
+   },
+   {
+    "claim": "Parallax Continued: 4 tiled texture slots blended by altitude/slope, CPU subdivision, GPU scatter, per-body async load/unload on currentMainBody change; All Rights Reserved.",
+    "verdict": "confirmed",
+    "correction": "VERIFIED: README 'License: All Rights Reserved' and the KSRSS Reborn row 'Removed, as they are broken'. EventHandler.cs:30-90 (live copy identical) does RequestLoad/RequestUnload on a FlightGlobals.currentMainBody change and calls StartCoroutine(body.LoadAsync()). I did not re-check the subdivision or scatter internals."
+   },
+   {
+    "claim": "Kerbal Konstructs (MIT): GroupCenter PQSCity anchor, frameDelta=10000, reorientToSphere, groups toggled within packRange + 1.5\u00d7localGroupRange; MapDecals; pitfall: KSC floating 71 m under Sigma/KSRSS 2.5x (KSPTrajectories #180).",
+    "verdict": "partly",
+    "correction": "VERIFIED: GroupCenter.cs:118,143,145 and StaticDatabase.cs:265-271. The licence is MIT 'when not stated otherwise in the class-file' (README; the GitHub API reports no licence). REFUTED pitfall evidence: #180 is in the Trajectories repo (probably misfiled), titled 'Not using Kerbal Konstructs, KSC floats off the ground by 71 meters'. It is a KSRSS/Sigma SpaceCenter repositionRadiusOffset config issue, and the KSC floats ABOVE the ground rather than sitting under it. It is not a KK placement bug. The general lesson (absolute height offsets break when terrain or scale changes) stands, but the evidence for it is RSS-CanaveralHD's absoluteOffset, not KK."
+   },
+   {
+    "claim": "KSRSS: Earth 4k/8k with optional 16k VaNnadin pack; configs CC-BY-NC-SA-4.0, textures ARR, plugin LGPLv3; Parallax lists KSRSS Reborn as removed/broken.",
+    "verdict": "partly",
+    "correction": "The KSRSS README (master) says 'Cfg files CC-BY-NC-SA 4.0, textures All Rights Reserved unless otherwise stated, plugin LGPLv3'. But the KSRSS-Textures README line 3 says 'License: CC-BY-NC-SA 4.0 International', and its 16K pack is from VaNnadin (CC-BY-NC-SA 4.0). The texture licence is therefore stated inconsistently, so treat it as non-commercial at best. The Parallax row is VERIFIED. I did not re-check file sizes."
+   },
+   {
+    "claim": "KSPTextureLoader (Phantomical, MIT) low-overhead async texture loader used by Kopernicus.",
+    "verdict": "confirmed",
+    "correction": "GitHub API: MIT, 'A library for loading textures in KSP with as little overhead as possible'. Kopernicus uses it (OnDemandStorage.cs:263-285)."
+   },
+   {
+    "claim": "Scatterer GPL-3 separate ocean layer with depth-buffer foam artefacts; EVE/RSSVE for clouds/city lights.",
+    "verdict": "unverifiable",
+    "correction": "Not re-checked. The researcher marked it INFERRED from a search summary. Low importance."
+   },
+   {
+    "claim": "No released KSP mod builds Boca Chica/Starbase in detail (javijmgdev repo empty; RSS-Launch-Sites has none).",
+    "verdict": "unverifiable",
+    "correction": "Not re-checked (GitHub API rate limit). It is an absence claim and only low confidence is possible."
+   }
+  ],
+  "missed": [
+   "AFC PlannedTrajectories does not cover entry. The class doc (C:\\Users\\Oliver\\Code\\KSA-AdvancedFlightComputer\\AdvancedFlightComputer\\Api\\PlannedTrajectories.cs:21) says 'Published today: the touchdown planner's plan (6-DOF) and the G-FOLD descent's. The entry glide and burn (3-DOF) are not.' Design step 1(a), 'AFC first', therefore covers only the terminal landing phase. Entry, where impact uncertainty is largest, still needs EarthStream's own predictor. VERIFIED.",
+   "AFC's buffer gives the landing site directly. PlannedTrajectoryLayout.cs:58-72 has HSiteLatDeg/HSiteLonDeg, HOriginCcf, HAimEnu and HValidUntil in a site-anchored ENU frame with CCF axes. When a plan is published, the fine-page prefetch target is known exactly and needs no impact search. Plans go stale after 0.5 s sim time (StaleAfterS), so the reader must handle them vanishing. VERIFIED.",
+   "SolSat also streams real terrain (Mapterhorn tiles: Copernicus DEM GLO-30 plus national lidar such as US 3DEP) and procedurally builds OSM/Overture buildings, roads and lamps (src/Dem.cs, HeightField.cs, TerrainPatches.cs, Buildings.cs, Osm.cs, Overture.cs). It is the closest prior art for EarthStream's later height and buildings work, and Mapterhorn is a candidate open DEM source for the Boca Chica patch. https://github.com/Falcon-9FT/SolSat README 'Services and data used'. VERIFIED.",
+   "SolSat's numbers are for Sol's Quarter-scale Earth (Clipmap.cs:17-23). Its clipmap reach and texel sizes in real metres are 4x the game-metre figures, so do not carry them over 1:1 to KSA's full-scale Earth. VERIFIED.",
+   "RSS-CanaveralHD's colour decal is only 1024\u00b2 DXT1 over a 110 km diameter (about 107 m/px; DDS header read), with a 1024\u00b2 8-bit height map. The visible sharpness is a static mesh with 8k DXT5 colour plus an 8k normal map. Its registration notes show features displaced in opposite directions (+0.029\u00b0 and -0.026\u00b0), i.e. a scale/projection error that a lat shift cannot fix. EarthStream should validate against two or more widely separated control points (e.g. the north and south ends of the Boca Chica beach), not one. https://github.com/KSP-RO/RSS-CanaveralHD GameData/RSS-CanaveralHD/Decals.cfg. VERIFIED.",
+   "Trajectories already normalises the cache by rho\u00b7v\u00b2 (StockModel.cs:39-55, FARModel.cs:59-76) and its cache is still inaccurate (#160). That suggests the accuracy problem is grid resolution, or altitude standing in for Mach/density, not a missing q-normalisation. If EarthStream builds a table, it should index on Mach (and maybe Reynolds/density), not raw speed plus altitude. INFERRED from the code.",
+   "Trajectories' time slicing has a minimum work floor (Trajectory.cs:796,833: at least maxIterations/MaxFramesPerPatch = 120 RK4 steps per frame before yielding), so its '2 ms' budget is soft. This supports moving prediction off the main thread. VERIFIED.",
+   "MechJeb's own FIXME (ReentrySimulation.cs:51-52) admits the worker calls CelestialBody members off-thread. The 'snapshot everything' pattern was not fully achieved even there. EarthStream should snapshot the KSA atmosphere and body parameters into its own immutable structs and not call KSA objects from the worker. VERIFIED.",
+   "Principia's Kleene/Kummer entries (changelog :320, #4135): third-party terrain mods can make altitude evaluation throw exceptions. EarthStream's impact finder should catch these and degrade gracefully, especially if KSAero or another mod patches terrain/aero. VERIFIED.",
+   "Kopernicus loads MapSOs CPU-readable (MapSODemand.cs:100-121) and only shader textures Unreadable. EarthStream's height pages used for impact finding will need a CPU-side copy separate from the GPU page pool. VERIFIED."
+  ]
+ }
+}
