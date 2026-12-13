@@ -183,6 +183,57 @@ def filtered_smoothstep(e0: float, e1: float, x, texel):
     return np.clip((_smoothstep_integral(b) - _smoothstep_integral(a)) * w / texel, 0.0, 1.0)
 
 
+# ---- ground noise --------------------------------------------------------------------
+
+def _lattice_hash(ix, iy, seed: int) -> np.ndarray:
+    """A value in [-1, 1] per integer lattice point (integer mixing hash; deterministic everywhere)."""
+    h = (ix.astype(np.int64) * 0x27D4EB2D + iy.astype(np.int64) * 0x165667B1 + seed * 0x3C6EF372) & 0xFFFFFFFF
+    h = ((h ^ (h >> 15)) * 0x2C1B3C6D) & 0xFFFFFFFF
+    h = ((h ^ (h >> 12)) * 0x297A2D39) & 0xFFFFFFFF
+    h ^= h >> 15
+    return (h & 0xFFFFFF).astype(np.float64) / float(0x7FFFFF) - 1.0
+
+
+def value_noise(x, y, seed: int = 0) -> np.ndarray:
+    """Smooth value noise on a unit lattice (quintic interpolation, C2), about [-1, 1]."""
+    x = np.asarray(x, np.float64)
+    y = np.asarray(y, np.float64)
+    ix, iy = np.floor(x), np.floor(y)
+    fx, fy = x - ix, y - iy
+    ux = fx * fx * fx * (fx * (fx * 6.0 - 15.0) + 10.0)
+    uy = fy * fy * fy * (fy * (fy * 6.0 - 15.0) + 10.0)
+    a = _lattice_hash(ix, iy, seed)
+    b = _lattice_hash(ix + 1, iy, seed)
+    c = _lattice_hash(ix, iy + 1, seed)
+    d = _lattice_hash(ix + 1, iy + 1, seed)
+    return (a * (1 - ux) + b * ux) * (1 - uy) + (c * (1 - ux) + d * ux) * uy
+
+
+def ground_noise(x_m, y_m, wavelengths_m, seed: int = 0, gain: float = 0.6, texel_m: float = 0.0) -> np.ndarray:
+    """Band-limited fractal noise of ground position (metres in some projected CRS), roughly in [-1, 1].
+
+    A sum of value-noise octaves at `wavelengths_m` with amplitudes 1, gain, gain^2 ... Each octave fades out
+    as its wavelength drops from 4 to 2 texels (texel_m > 0), so a coarse level gets the same noise without the
+    detail it cannot hold instead of an aliased version of it: the value at a point is level-consistent down
+    to what each level can represent. Normalised so that about 95 % of values fall in [-1, 1].
+    """
+    x_m = np.asarray(x_m, np.float64)
+    y_m = np.asarray(y_m, np.float64)
+    out = np.zeros(np.broadcast(x_m, y_m).shape, np.float64)
+    amp, norm = 1.0, 0.0
+    for i, lam in enumerate(wavelengths_m):
+        lam = float(lam)
+        w = amp * (smoothstep(2.0, 4.0, lam / texel_m) if texel_m > 0 else 1.0)
+        if np.any(w > 0):
+            # Each octave gets its own offset and seed, so lattice points of different octaves never line up.
+            out += w * value_noise(x_m / lam + 0.371 * (i + 1), y_m / lam - 0.613 * (i + 1), seed + 101 * i)
+        norm += amp
+        amp *= gain
+    # One octave of value noise has a standard deviation of about 0.29; a sum of n octaves a bit less than that
+    # times sqrt(sum amp^2). 0.55 * sum(amp) puts the 2-sigma band near +-1 for the usual 4-6 octaves.
+    return out / (0.55 * norm) if norm > 0 else out
+
+
 # ---- distance transforms -------------------------------------------------------------
 
 def inside_distance(mask: np.ndarray, cell_m) -> np.ndarray:

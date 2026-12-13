@@ -39,8 +39,9 @@ streaming = true
 # Nothing is opened or allocated until the camera is within this many km of the body's surface (and the shader
 # swap is in place). Above about 26,000 km the imagery has faded out anyway.
 activationAltitudeKm = 30000.0
-# Folder with one sub-folder per layer (layer.json + f<face>/L<level>.pack). Empty = <dataRoot>\pyramid.
-pyramid = ''
+# Folder with one sub-folder per layer (layer.json + f<face>/L<level>.pack). Empty = <dataRoot>\pyramid (the 12 Dec
+# bake, no blending). pyramid_blend3 is the one checked in game on 13 Dec (blending, tone, sea fill, clutter masks).
+pyramid = 'D:\KSAData\pyramid_blend3'
 # Page pool size in 256x256 pages (about 350 KiB each with mips): 1024 = ~350 MiB VRAM. 64..8192.
 poolPages = 1024
 # Most pages uploaded per frame (each is 256 KiB of copies plus three blits).
@@ -106,9 +107,9 @@ clutterOther = [0.30, 0.70, 1.0]
 # The merged Starbase set from tools\buildings\merge_buildings.py: OSM footprints, with the fitted LoD2 roofs where
 # they passed. Each building stands on the game's own terrain (sampled under its footprint, with an 8 m plinth
 # below), so it sits where KSA's ground is. Buildings over the launch pads and KSAStarship's structures are left out.
-# Off until the first windowed starbase-buildings run has passed: the meshes join the game's shared mesh buffer at
-# boot, where a failure is outside the mod's fail-soft. Turn on for that run with deploy-test.ps1 -Set buildings=true.
-buildings = false
+# The meshes and the atlas join the game's shared buffers at boot, where a failure is outside the mod's fail-soft.
+# On since 13 Dec: eight windowed boots with buildings and the M7b atlas, all clean. Set false if boot ever fails.
+buildings = true
 # Folder with manifest.json and tiles\, relative to dataRoot unless rooted.
 buildingsSet = 'buildings\starbase_merged'
 # "partmodel" (casts cascaded shadows; default) or "staticobject" (lit like the launch pads, no shadows).

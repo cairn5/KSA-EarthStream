@@ -225,20 +225,29 @@ def test_borrowed_shore_cuts_coarse_layer_only_inside_the_field(tmp_path):
 
 # ---- open-sea sand fill and the Landsat <- aerials pull --------------------------------------
 
-def _shore_layer(cfg_extra=None, edge=True):
-    """A synthetic aerial with a north-south waterline through OLM-A (sea east), 1 km of shore field each side."""
+BEACH = np.array([0.55, 0.52, 0.42], np.float32)
+STOCK = np.array([0.17, 0.155, 0.07], np.float32)
+
+
+def _fill_layer(cfg_extra=None, edge=True, along=None):
+    """A layer with a synthetic sea-fill field: a north-south waterline through OLM-A (sea east), 4 km of grid
+    each side, constant beach and stock colours, along-shore weight 1 (or `along(row)`)."""
     from esbaker.datum import Georef
     g = Georef(UTM14)
     cx, cy = g.forward(OLM_A[1], OLM_A[0])
-    n, cell = 1000, 2.0
-    t = Affine(cell, 0, float(cx) - n, 0, -cell, float(cy) + n)
-    x = (np.arange(n) + 0.5) * cell - n                     # metres east of the waterline
-    sd = np.clip(np.tile(-x.astype(np.float32), (n, 1)), -500.0, 500.0)
-    cfg = {"sea_fill": {"width_m": 400.0}, "feather_m": 250.0, "water_feather_m": 10.0}
-    cfg.update(cfg_extra or {})
+    n, cell = 400, 20.0
+    t = Affine(cell, 0, float(cx) - n * cell / 2, 0, -cell, float(cy) + n * cell / 2)
+    x = (np.arange(n) + 0.5) * cell - n * cell / 2            # metres east of the waterline
+    arr = np.zeros((n, n, 8), np.float32)
+    arr[..., 0] = -x[None, :]
+    arr[..., 1:4] = BEACH
+    arr[..., 4:7] = STOCK
+    arr[..., 7] = 1.0 if along is None else along(np.arange(n))[:, None]
+    cfg = {"sea_fill": {"alpha_noise_m": 0.0, "colour_noise_m": 0.0, "alpha_m": [300.0, 1200.0],
+                        "colour_m": [0.0, 800.0], **(cfg_extra or {})}, "feather_m": 250.0}
     layer = Layer("synthetic", cfg, {})
-    layer.shore = GroundField("shore", sd, UTM14, t, outside=500.0)
-    layer.shores = [layer.shore]
+    layer.fill_field = GroundField("sea_fill", arr, UTM14, t,
+                                   outside=np.array([500.0, *BEACH, *STOCK, 0.0], np.float32))
     if edge:
         layer.edge = GroundField("edge", np.full((4, 4), 1e6, np.float32), UTM14,
                                  Affine(4000.0, 0, float(cx) - 8000, 0, -4000.0, float(cy) + 8000), outside=0.0)
@@ -251,32 +260,82 @@ def _east_of(g, c, metres):
 
 
 def test_sea_fill_ramps_out_to_sea_and_never_inland():
-    layer, g, c = _shore_layer()
-    lat, lon = _east_of(g, c, [-800.0, -100.0, -30.0, 0.0, 200.0, 399.0, 450.0])
+    layer, g, c = _fill_layer()
+    lat, lon = _east_of(g, c, [-2500.0, -100.0, -60.0, 0.0, 300.0, 750.0, 1199.0, 1500.0, 5000.0])
     f = layer.sea_fill_alpha(lat, lon, 1.0)
-    assert f[0] == pytest.approx(0.0)                       # 800 m inland: outside the field (+500): no fill
-    assert f[1] == pytest.approx(0.0)                       # 100 m inland: past the 60 m inland stop
-    assert f[2] > 0.3                                       # 30 m inland: under the photo, inside the stop ramp
-    assert f[3] == pytest.approx(1.0, abs=1e-3)             # at the waterline
-    assert f[4] == pytest.approx(0.5, abs=1e-3)             # halfway out
-    assert f[5] < 1e-4 and f[6] == 0.0                      # past width_m
+    assert f[0] == 0.0                                      # far inland and past the grid (+500): no fill
+    assert f[1] == pytest.approx(0.0)                       # 100 m inland: past the 80 m inland stop
+    assert 0.3 < f[2] < 0.7                                 # 60 m inland: inside the stop ramp, under the photo
+    assert f[3] == pytest.approx(1.0) and f[4] == pytest.approx(1.0)
+    assert f[5] == pytest.approx(0.5, abs=1e-3)             # halfway down the smoothstep
+    assert f[6] < 1e-4 and f[7] < 1e-9 and f[8] == 0.0      # past alpha_m[1], and past the grid
     # The fill lives inside the footprint feather: outside the edge field it is 0.
     layer.edge = GroundField("edge", np.zeros((4, 4), np.float32), UTM14, layer.edge.transform, outside=0.0)
     assert layer.sea_fill_alpha(lat, lon, 1.0).max() < 1e-5
-    # No sea_fill key or no shore: nothing.
+    # No sea_fill key or no field: nothing.
     assert Layer("x", {}, {}).sea_fill_alpha(lat, lon, 1.0) is None
+    assert Layer("x", {"sea_fill": True}, {}).sea_fill_alpha(lat, lon, 1.0) is None
 
 
-def test_sea_fill_fades_out_towards_the_end_of_the_shore_grid():
-    # A borrowed shore field ends somewhere along the coast: the fill must fade over width_m, not stop dead.
-    layer, g, c = _shore_layer(edge=False)
-    north = np.array([-1000.0, -900.0, -600.0, -400.0, -200.0, 0.0])         # metres from the grid's north edge
-    lon, lat = g.inverse(np.full(len(north), c[0]), c[1] + 1000.0 + north)
+def test_sea_fill_follows_the_along_shore_weight():
+    # Towards the ends of the coastline the field's channel 7 fades; the fill goes with it, never stopping dead.
+    ramp = lambda rows: np.clip((rows - 20) / 100.0, 0.0, 1.0)   # 0 north of row 20, 1 from row 120 (1.6 km in)
+    layer, g, c = _fill_layer(edge=False, along=ramp)
+    north = np.array([3900.0, 2000.0, 1000.0, 0.0])
+    lon, lat = g.inverse(np.full(4, c[0] + 100.0), c[1] + north)
     f = layer.sea_fill_alpha(lat, lon, 1.0)
-    assert f[-1] == pytest.approx(0.0, abs=1e-3)            # at the grid edge
-    assert np.all(np.diff(f) <= 1e-9)                       # rising away from it
-    assert f[0] == pytest.approx(1.0, abs=1e-3)             # far inside, at the waterline
-    assert f[3] == pytest.approx(1.0, abs=1e-3) and f[4] == pytest.approx(0.5, abs=1e-2)
+    assert f[0] == pytest.approx(0.0, abs=1e-3) and f[-1] == pytest.approx(1.0)
+    assert np.all(np.diff(f) >= 0)
+
+
+def test_sea_fill_noise_bends_the_ramp_but_not_the_waterline():
+    layer, g, c = _fill_layer({"alpha_noise_m": 400.0})
+    ys = np.linspace(-3000, 3000, 301)
+    for east, check in ((0.0, "one"), (750.0, "varies")):
+        lon, lat = g.inverse(np.full(ys.size, c[0] + east), c[1] + ys)
+        f = layer.sea_fill_alpha(lat, lon, 1.0)
+        if check == "one":
+            assert np.allclose(f, 1.0)                      # the noise is faded out at the waterline
+        else:
+            assert f.max() - f.min() > 0.3                  # along the beach the iso-lines wander
+
+
+def test_sea_fill_colour_modes():
+    for mode in ("beach", "stock_luma"):
+        layer, g, c = _fill_layer({"colour_mode": mode, "luma_strength": 1.0})
+        lat, lon = _east_of(g, c, [0.0, 400.0, 900.0])
+        col = layer.sea_fill_colour(lat, lon, 1.0)
+        assert np.allclose(col[2], STOCK, atol=1e-5)        # past colour_m: the stock colour exactly
+        luma = np.array([0.2126, 0.7152, 0.0722])
+        if mode == "beach":
+            assert np.allclose(col[0], BEACH, atol=1e-5)
+        else:                                               # stock hue at the beach's luminance
+            assert col[0] @ luma == pytest.approx(BEACH @ luma, rel=1e-4)
+            assert np.allclose(col[0] / col[0].sum(), STOCK / STOCK.sum(), atol=1e-5)
+        assert np.all((col[1] - np.minimum(col[0], col[2]) >= -1e-6) & (col[1] - np.maximum(col[0], col[2]) <= 1e-6))
+
+
+def test_ground_noise_is_bounded_deterministic_and_band_limited():
+    x, y = np.meshgrid(np.arange(0, 20000, 23.0) + 6.3e5, np.arange(0, 20000, 23.0) + 2.87e6)
+    wl = [3000.0, 1500.0, 750.0, 375.0, 190.0]
+    n = fields.ground_noise(x, y, wl, seed=1)
+    assert np.array_equal(n, fields.ground_noise(x, y, wl, seed=1))
+    assert np.abs(n).max() < 2.0 and np.mean(np.abs(n) < 1.0) > 0.9 and 0.2 < n.std() < 0.6
+    assert np.corrcoef(n.ravel(), fields.ground_noise(x, y, wl, seed=2).ravel())[0, 1] < 0.2
+    # A 1 km texel drops the octaves under 2 km: what is left is smooth at that scale.
+    coarse = fields.ground_noise(x, y, wl, seed=1, texel_m=1000.0)
+    assert np.abs(np.diff(coarse, axis=1)).max() < np.abs(np.diff(n, axis=1)).max()
+
+
+def test_open_sea_from_coverage_keeps_inland_water():
+    alpha = np.ones((50, 100), np.float32)
+    alpha[:, 70:] = 0.0                                     # the sea, reaching the east edge
+    alpha[20:30, 20:30] = 0.0                               # an inland lagoon
+    alpha[10:12, 80:85] = 1.0                               # a sand bar offshore
+    region = np.zeros_like(alpha, bool)
+    region[:, 60:] = True
+    sea = water.open_sea_from_coverage(alpha, region)
+    assert sea[:, 70:].all() and not sea[:, :70].any()
 
 
 def test_over_fill_keeps_the_photo_and_fills_under_it():
@@ -305,3 +364,21 @@ def test_aerial_match_gain_pulls_landsat_inside_and_fades_out():
     mid = gain[100, 135]                                             # 2.5 km out: partway
     assert np.all(mid > [0.5, 0.6, 0.9]) and np.all(mid < 1.0)
     assert np.all(np.diff(gain[100, 110:160, 0]) >= -1e-6)           # monotone back to 1
+
+
+def test_aerial_match_limits_chroma_but_matches_luminance():
+    from esbaker.colourfit import LUMA, aerial_match_gain
+    n, cell = 120, 100.0
+    x = np.full((n, n, 3), 0.4, np.float32)
+    ref = x * np.array([0.47, 0.53, 0.79], np.float32)           # blend2's median: blue relatively 1.5x
+    union = np.zeros((n, n), bool)
+    union[50:70, 50:70] = True
+    gain, _ = aerial_match_gain(ref, x, union.copy(), union, cell, 400.0, 3000.0, 5000.0, (0.3, 3.0), 0.35, 0.08)
+    g = gain[60, 60]
+    assert (x[60, 60] * g) @ LUMA == pytest.approx(ref[60, 60] @ LUMA, rel=0.02)   # luminance matched
+    hue = g / (ref[60, 60] @ LUMA / (x[60, 60] @ LUMA))                          # over the luminance ratio
+    assert np.all(hue <= 1.08 + 1e-4) and np.all(hue >= 0.92 - 1e-4)                # chroma within the clamp
+    full, _ = aerial_match_gain(ref, x, union.copy(), union, cell, 400.0, 3000.0, 5000.0)
+    assert np.allclose(full[60, 60], [0.47, 0.53, 0.79], atol=2e-3)               # chroma 1: the old full match
+    lum, _ = aerial_match_gain(ref, x, union.copy(), union, cell, 400.0, 3000.0, 5000.0, (0.3, 3.0), 0.0)
+    assert np.allclose(lum[60, 60], lum[60, 60].mean(), atol=1e-5)               # chroma 0: grey gain

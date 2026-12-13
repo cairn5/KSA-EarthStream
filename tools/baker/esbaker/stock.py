@@ -3,9 +3,11 @@
 Earth_Diffuse.ktx2 is BC7 sRGB, 4096^2 x 6 faces, zstd-supercompressed. The venv has no zstd
 module, so the file is opened through the game's own libktx build (Ktx.dll, read only), whose
 exports carry a "1" suffix (ktxTexture2_CreateFromNamedFile1 ...). Loading with the image-data
-flag inflates the levels; one mip is then decoded with Pillow's BC7 decoder and written out as
-sRGB PNGs under the work folder. Nothing from the game is shipped: only a low-pass gain field
-derived from it ends up in the Landsat pages.
+flag inflates the levels; the wanted mips are then decoded with Pillow's BC7 decoder and written out
+as sRGB PNGs under the work folder (mip 0, about 2.4 km texels, is the level the game samples at
+low altitude: the open-sea fill fades to it; mips 2 and 3 feed the Landsat <- stock gain). Nothing
+from the game is shipped: only fields derived from it (a low-pass gain field, the fill's target
+colour along the Starbase coast) end up in the pages.
 
 The dump is indexed like format.md's faces: image column = u, image row = v (row 0 = smallest v).
 `orientation_scores` checks that against Landsat's land mask (stock_test / pytest), because KTX
@@ -34,7 +36,7 @@ def face_path(work_root: str, mip: int, face: int) -> str:
     return os.path.join(stock_dir(work_root), f"earth_diffuse_m{mip}_f{face}.png")
 
 
-def dump(work_root: str, mips=(2, 3), game_dir: str = GAME_DIR) -> list[str]:
+def dump(work_root: str, mips=(0, 2, 3), game_dir: str = GAME_DIR) -> list[str]:
     from PIL import Image
     dll = C.CDLL(os.path.join(game_dir, "Ktx.dll"))
     create = dll.ktxTexture2_CreateFromNamedFile1

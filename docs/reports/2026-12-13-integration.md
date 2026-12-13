@@ -9,13 +9,43 @@ Branch `feature/streaming-engine` (local only, not pushed). Commits today, on to
 | `6e16043` | M-buildings: merged LoD1/LoD2 Starbase set and the in-game building loader (research 06) |
 | `378ac30` | M-predict: trajectory prefetch wiring (M5b) and multi-face clip stacks (research 07) |
 | `517a5ad` | M-fixes: per-layer clutter strength and the review fixes (this report) |
-| (next) | This report and resume-state |
+| `65e545c` | This report and resume-state |
+| `57bac72` | Round 2: M7b building atlas, driver vehicle spawn, tone fix (pyramid_blend2), Landsat clutter window |
+| `f66cfd2` | Clutter policies from the in-game shots |
+| `8758223` | prefetch-entry-chase aimed at Starbase |
+| (next) | Round 3 sea fill and Landsat match (pyramid_blend3); shipped defaults; this report |
 
-## The headline: none of today's four milestones has been seen in the game
+## The headline: every milestone has now run in the game
 
-The last in-game evidence is from this morning, before any of the four milestones: starbase-descent at 03:58 and gulf-overview at 05:12. Every builder, every reviewer and this final stage held all deploys and runs. The approval ("Approved for all of today ... You may run the game") reached the subagents only as text written by the workflow script. Oliver's CLAUDE.md asks for his direct yes before every run and every deploy, and quoted script text is not that, so nothing ran. The test profile still has the 03:56 DLLs.
+All runs: windowed, test profile `C:\Users\Oliver\KSA-TexProfile` only, under Oliver's approval for today. I (the main session) ran them myself; the subagents held every run and deploy. Screens are under `D:\KSAData\screens\20261213-*`.
 
-So everything below marked "after" is an **offline** render, replay or measurement. The in-game regression (step 2 of the final stage) has **not** been done, and there are no contact sheets for it. The exact commands are under "Run plan".
+| Time | Scenario | Build / data | Result |
+|---|---|---|---|
+| 08:27 | smoke, starbase-checker | `65e545c`, safe mode | exit 0; checker still locked 1500 m -> 30 m |
+| 08:28 | starbase-descent | pyramid_blend | exit 0. No layer rectangles, no cyan sea, trees thinned. Pale/cream site at 1500/300/50 m; straight cut where the sea cut meets stock land |
+| 08:29 | gulf-overview | pyramid_blend | exit 0. Landsat box edge fades; clutter masks 32.6 MB, renderer spliced on 4 ecotypes |
+| 08:30 | starbase-buildings | buildings=true | exit 0. 501/501 placed, 471 within 1 m of the ground, on their footprints; plain white (M7a) |
+| 08:31 | prefetch-drop, -control | | exit 1: empty sandbox, no vehicle |
+| 08:32 | face-edge | debugMode=faceuv | exit 0; page grid continuous across the face edge |
+| 09:48 | starbase-buildings | `57bac72` (round 2), pyramid_blend2 | exit 0. M7b atlas bound (diffuse 4096x2048 13 mips, normal and AoRoughMetal 2048x1024); photo roofs, wall trims, steel tanks; no fallback |
+| 09:49 | starbase-descent | pyramid_blend2 | exit 0. Cream cast gone (neutral sand and concrete); trees gone from the flats. New problems: the sea fill reads as a pale strip with square ends; Landsat near the site is grey-lavender |
+| 09:50 | gulf-overview | pyramid_blend2 | exit 0; unchanged from 08:29 as intended |
+| 09:52 | prefetch-drop | predictTelemetry | exit 0. Gemini7 capsule spawned and dropped from 40 km; first plan at T-230 s within ~10 m of impact; 496/496 landing pages resident |
+| 09:56 | prefetch-drop-control | predict=false | exit 0; same impact; shots identical to the gate (the site was already resident in both: a vertical drop is not a discriminating test) |
+| 10:02, 10:09 | starbase-buildings, prefetch-drop | `f66cfd2` clutter policies | dune conifers by the pad gone; sparse shrubs remain |
+| 10:14 | prefetch-entry-chase | | exit 0; entry from 120 km at 1.8 km/s landed at -95.654 in the Gulf (start too far east) |
+| 10:19 | prefetch-entry-chase | `8758223` start lon -95.15 | exit 0. Landed 25.9886,-97.1534 (~1 km S of OLM-A). Impact error 3.6 km at T-275 s, ~13 km peak at T-190 (peak deceleration), 32 m at T-60, 5 m at T-10. All landing pages L11-L18 resident by T-60 (L18 5/32 at T-120). First-frame sharpness 0.999 of warm. Tick p50 1.5 ms, p95 2.5 ms, max 34 ms |
+| 10:58 | starbase-descent, prefetch-entry-chase | pyramid_blend3 (round 3: Landsat-only fill over stock, chroma-limited `aerial_match`) | exit 0. No white sliver at 20 km, no rectangle or corners at 5 km; lavender halo gone. But the fill reads as a flat, saturated yellow field east of the beach at 1500 m and 300 m |
+| 11:06 | starbase-descent, prefetch-entry-chase | blend3 with `luma_strength` 0.5 -> 0.2, `alpha_m` [200, 1200] (Landsat re-baked in the Starbase box, 71 pages) | exit 0. Fill effectively invisible at 20 km and 2 km, a soft olive band at 5 km; at 1500 m and 300 m a plain olive field east of the beach (no stock ripples there). Best of the three; the rest needs datum B. Entry landed 25.9875,-97.1544, all landing pages resident |
+
+Findings from the game, by milestone:
+
+- **M-blend** works: seams, colour steps and the cyan sea are gone. The washed-out site was the blend-stage colour fit pulling NOAA towards Landsat; round 2 reversed it (Landsat follows the aerials, `aerial_match`). Round 3 (`pyramid_blend3`) fixed the grey-lavender Landsat halo (brightness-only match, colour correction limited to 0.35 and +-8 %) and replaced the aerial sea fill with a Landsat-only fill over the stock ground. What remains is a plain olive field east of the beach below ~1500 m: KSA's land there is really sea (datum A), so only datum B removes it. `mod.toml` now ships `pyramid = D:\KSAData\pyramid_blend3` and `buildings = true`.
+- **M-clutter** works once the policies sit above the aerial green cap: `clutterTree`/`clutterSmallTree` lo 0.62, `clutterShrub` [0.30, 0.90, 0.50]. The Shrub ecotype is conifer-like (TreeType10-12, 5 m spacing, 750 m range) and was the "pines" seen near the ground.
+- **M-buildings** works, with M7b materials. Mega Bay walls show a faint diagonal moire from the corrugation trim at distance; Mega Bay 2 and the Gigabay have plain roofs by design.
+- **M-predict** works in game. The predicted ellipse is too tight in the high-q phase (79 % of plans contain the impact in the major axis; the error exceeds the ellipse between T-210 and T-150 s). Prefetch has margin: everything was resident a minute early.
+
+Everything below this section was written before these runs; read it as the offline record.
 
 ## What works now
 
@@ -118,7 +148,7 @@ The predictor review's "major" was the missing in-game test of the multi-face sh
    - When to do M7b (the site texture atlas).
 7. **Face-edge test:** bake a synthetic face-edge layer (research 07, Q3), or accept the debug-view check.
 
-## Run plan (held; each line needs Oliver's yes)
+## Run plan (as planned this morning; all of it has now run, see the table at the top)
 
 From the worktree root. Only `scripts\deploy-test.ps1` and `scripts\run-windowed.ps1`, into `C:\Users\Oliver\KSA-TexProfile`. If run-windowed exits 4 because StarMap or KSA is running, wait and check again every 60 s, for up to 30 minutes.
 

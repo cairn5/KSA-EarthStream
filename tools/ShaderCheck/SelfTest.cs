@@ -426,7 +426,7 @@ internal static class SelfTest
             "bad config values keep defaults and are reported (unknown mode, unknown key; opacity clamped)");
 
         bool shipped = config.Variant == ShaderVariant.Streaming && config.Streaming
-                       && config.PyramidPath == Path.Combine(@"D:\KSAData", "pyramid") && config.PoolPages == 1024;
+                       && config.PyramidPath == Path.Combine(@"D:\KSAData", "pyramid_blend3") && config.PoolPages == 1024;
         Check(shipped, $"mod.toml presets the vt variant with streaming on for after safe mode (variant {config.Variant}, pyramid {config.PyramidPath}, pool {config.PoolPages})");
 
         // First in-game launch: safe mode on, so what actually runs is the swap with the checker and no streaming.
@@ -467,9 +467,9 @@ internal static class SelfTest
               && EarthStreamConfig.ParseDebugMode("level") == DebugMode.LevelHeat,
             "streaming keys: vt variant, residency/level modes, pool clamped to 8192 with a warning, integer bias, pyramid path");
 
-        Check(!config.Buildings && !effective.Buildings && config.BuildingsRenderer == BuildingsRenderer.PartModel
+        Check(config.Buildings && !effective.Buildings && config.BuildingsRenderer == BuildingsRenderer.PartModel
               && config.BuildingsSetPath == Path.Combine(@"D:\KSAData", "buildings", "starbase_merged"),
-            $"mod.toml ships buildings off until the first in-game buildings run (and off in safe mode), PartModel renderer, set {config.BuildingsSetPath}");
+            $"mod.toml ships buildings on (checked in game 13 Dec) and off in safe mode, PartModel renderer, set {config.BuildingsSetPath}");
         warnings.Clear();
         EarthStreamConfig b = EarthStreamConfig.Parse(
             "[EarthStream]\nbuildings = true\nbuildingsRenderer = \"static\"\nbuildingsMaxKm = 900\nbuildingsSet = 'E:\\b'\n", warnings);

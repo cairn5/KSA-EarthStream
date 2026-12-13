@@ -70,3 +70,10 @@ It logs to `D:\KSAData\raw\fetch_phase1.log` and records status per file in `D:\
 - **Still NO in-game run or deploy of any of today's milestones.** Every stage, including the final one, held them: the approval reached the subagents only as workflow-computed text, and CLAUDE.md asks for Oliver's direct yes. The test profile still has the 03:56 DLLs. Newest screens: 05:12.
 - Next: Oliver's direct yes -> run plan in the integration report (deploy safe -> smoke, starbase-checker; deploy -SafeMode false -Set pyramid=D:\KSAData\pyramid_blend -> starbase-descent, gulf-overview, clutter A/B, starbase-buildings with buildings=true, prefetch-drop + control, face-edge; ~50-60 min). If the multi-face shader regresses the 05:15 imagery, the last known-good state is 079d803.
 - Shipped mod.toml still points at <dataRoot>\pyramid (old bake); switch to pyramid_blend only after the in-game pass.
+
+## 2026-12-13 late morning: every milestone run in game (main session ran them)
+- Test profile only (C:\Users\Oliver\KSA-TexProfile), windowed, under today's approval. From tomorrow ask before every run/deploy again.
+- Commits: 57bac72 round 2 (M7b atlas, driver spawn, tone fix, Landsat clutter window), f66cfd2 clutter policies (Tree/SmallTree lo 0.62, Shrub [0.30,0.90,0.50]), 8758223 entry-chase start lon -95.15, then the round-3 commit (pyramid_blend3, shipped defaults).
+- In game: blending, tone, clutter, buildings with materials, prefetch (drop + entry chase, all landing pages resident by T-60) and face edge all pass. See docs/reports/2026-12-13-integration.md table.
+- Shipped mod.toml: pyramid = D:\KSAData\pyramid_blend3, buildings = true. ShaderCheck self-test updated to match.
+- Open: olive field east of the beach below 1500 m (datum B); predictor ellipse too tight in the high-q phase (79 % containment); Mega Bay wall moire; Raptor Nest roof; Starfactory roof; L0..L4 bake; Oliver's decisions (datum B timing, CDSE/Earthdata accounts, AFC API PR, GEE author message).

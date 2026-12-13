@@ -316,6 +316,8 @@ def fit_landsat_to_aerials(noaa, naip, landsat, cell=100.0, preview_dir: str | N
     far_sigma_m = float(cf.get("far_sigma_m", 3000.0))
     taper_m = float(cf.get("taper_m", 20000.0))
     lo, hi = (float(x) for x in cf.get("clamp", (0.3, 3.0)))
+    chroma = float(cf.get("chroma", 1.0))
+    chroma_clamp = cf.get("chroma_clamp")
     bn = layer_utm_bounds(noaa)
     bp = layer_utm_bounds(naip)
     pad = taper_m + 2000.0
@@ -331,10 +333,11 @@ def fit_landsat_to_aerials(noaa, naip, landsat, cell=100.0, preview_dir: str | N
         raise RuntimeError(f"aerials and Landsat overlap on only {int(m.sum())} land cells")
     _, rawN = sample_layer(noaa, lat, lon, cell, factors=False, colour_fit=False)
     _, rawP = sample_layer(naip, lat, lon, cell, factors=False, colour_fit=False)
-    gain, w = aerial_match_gain(A, Lc, m, (rawN > 0.5) | (rawP > 0.5), cell, sigma_m, far_sigma_m, taper_m, (lo, hi))
+    gain, w = aerial_match_gain(A, Lc, m, (rawN > 0.5) | (rawP > 0.5), cell, sigma_m, far_sigma_m, taper_m, (lo, hi),
+                                chroma, None if chroma_clamp is None else float(chroma_clamp))
     gf = GroundField(f"{landsat.name}_gain_aerials", gain, UTM14, t, outside=np.ones(3, np.float32),
                      meta={"reference": [noaa.name, naip.name], "sigma_m": sigma_m, "far_sigma_m": far_sigma_m,
-                           "taper_m": taper_m})
+                           "taper_m": taper_m, "chroma": chroma, "chroma_clamp": chroma_clamp})
     fn = "gain_aerials.npz"
     gf.save(os.path.join(landsat.fields_dir, fn))
     inside = m & (w >= 1.0)
@@ -356,20 +359,41 @@ def fit_landsat_to_aerials(noaa, naip, landsat, cell=100.0, preview_dir: str | N
     return stats
 
 
-def aerial_match_gain(ref, x, mask, union, cell, sigma_m, far_sigma_m, taper_m, clamp=(0.3, 3.0)):
-    """Gain field pulling x (Landsat) to ref (the aerials) on a grid, and its weight.
+LUMA = np.array([0.2126, 0.7152, 0.0722], np.float32)
 
-    Inside `union` (the aerial footprint) the gain is the sigma_m low-pass ratio LP[ref m] / LP[x m];
-    where that has too little support (sea cut, gaps) it falls back to the far_sigma_m ratio and then to
-    the ratio over all support. Outside the union the same extrapolated ratio is faded to 1 over taper_m.
-    Returns (gain (H, W, 3), weight (H, W)).
-    """
+
+def _support_ratio(ref, x, mask, cell, sigma_m, far_sigma_m):
+    """LP[ref m] / LP[x m] at sigma_m, falling back to far_sigma_m and then to the ratio over all support."""
     r_near, c_near = fields.masked_lowpass_ratio(ref, x, mask, sigma_m / cell)
     r_far, c_far = fields.masked_lowpass_ratio(ref, x, mask, far_sigma_m / cell, min_support=0.02)
     r_all = ref[mask].sum(axis=0) / np.maximum(x[mask].sum(axis=0), 1e-6)
-    ratio = (c_near[..., None] * r_near
-             + (1 - c_near[..., None]) * (c_far[..., None] * r_far + (1 - c_far[..., None]) * r_all))
-    ratio = np.clip(ratio, *clamp)
+    far = c_far[..., None] * r_far + (1 - c_far[..., None]) * r_all
+    return c_near[..., None] * r_near + (1 - c_near[..., None]) * far, far
+
+
+def aerial_match_gain(ref, x, mask, union, cell, sigma_m, far_sigma_m, taper_m, clamp=(0.3, 3.0),
+                      chroma: float = 1.0, chroma_clamp: float | None = None):
+    """Gain field pulling x (Landsat) to ref (the aerials) on a grid, and its weight.
+
+    The gain is a luminance ratio times a limited chroma ratio:
+      - luminance: LP[Y_ref m] / LP[Y_x m] at sigma_m inside `union` (the aerial footprint); where that has too
+        little support (sea cut, gaps) it falls back to the far_sigma_m ratio and then to the ratio over all
+        support;
+      - chroma: the per-channel ratio over the luminance ratio, from the smooth far_sigma_m fit, raised to
+        `chroma` (0 = luminance only, 1 = full per-channel match) and clamped to 1 +- chroma_clamp. A full
+        per-channel pull made Landsat around the site grey-lavender (median gain 0.47, 0.53, 0.79: blue
+        relatively 1.5x) with blotches where the 400 m ratio varied.
+    Outside the union the same extrapolated gain fades to 1 over taper_m. Returns (gain (H, W, 3), weight (H, W)).
+    """
+    ry = ref @ LUMA
+    xy = x @ LUMA
+    g_lum, g_lum_far = _support_ratio(ry[..., None], xy[..., None], mask, cell, sigma_m, far_sigma_m)
+    _, r_far = _support_ratio(ref, x, mask, cell, sigma_m, far_sigma_m)
+    hue = r_far / np.maximum(g_lum_far, 1e-6)
+    hue = np.exp(float(chroma) * np.log(np.maximum(hue, 1e-6)))
+    if chroma_clamp is not None:
+        hue = np.clip(hue, 1.0 - float(chroma_clamp), 1.0 + float(chroma_clamp))
+    ratio = np.clip(g_lum * hue, *clamp)
     d = fields.signed_distance(union, cell)
     w = np.where(d >= 0, 1.0, smoothstep(taper_m, 0.0, -d)).astype(np.float32)
     return (1.0 + (ratio - 1.0) * w[..., None]).astype(np.float32), w
@@ -422,20 +446,20 @@ def run_all(config, work_root: str, preview_dir: str | None = None):
     res = {"stock": fit_landsat_to_stock(landsat, work_root, preview_dir=preview_dir)}
     res["naip_noaa"] = fit_naip_to_noaa(naip, noaa, preview_dir=preview_dir).tolist()
     res["landsat_aerials"] = fit_landsat_to_aerials(noaa, naip, landsat, preview_dir=preview_dir)
-    res["sea_fill"] = write_sea_fill_field(config, [noaa, naip], [noaa, naip, landsat])
+    res["sea_fill"] = write_sea_fill_field(config, work_root, [noaa, naip], landsat, [noaa, naip, landsat])
     return res
 
 
-def write_sea_fill_field(config, by_priority, targets):
-    """The open-sea fill colour (water.beach_colour_field) into the fields folder of every layer with sea_fill."""
+def write_sea_fill_field(config, work_root, aerials, landsat, targets):
+    """The open-sea fill field (water.sea_fill_field) into the fields folder of every layer with sea_fill."""
     from .layers import SEA_FILL_FIELD
-    from .water import beach_colour_field
+    from .water import sea_fill_field
     users = [l for l in targets if l.cfg.get("sea_fill")]
     if not users:
         return None
-    f = beach_colour_field(by_priority)
+    f = sea_fill_field(aerials, landsat, work_root, config.get("sea_fill", {}))
     for l in users:
         f.save(os.path.join(l.fields_dir, SEA_FILL_FIELD))
         l.load_fields()
-    log(f"sea fill colour field {f.shape} for {[l.name for l in users]}, median beach {f.meta['median']}")
+    log(f"sea fill field {f.shape} for {[l.name for l in users]}, median beach {f.meta['median_beach']}")
     return f.meta

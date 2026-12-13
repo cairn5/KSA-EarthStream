@@ -310,50 +310,168 @@ def _preview(layer, srcs, transform, w, h, sea, region, preview_dir):
     Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)).save(os.path.join(preview_dir, f"{layer.name}_seacut.jpg"), quality=88)
 
 
+# ---- the open-sea sand fill field (research 04 section 5, datum A) ---------------------------------------
 
-def beach_colour_field(layers_by_priority, band_m=(5.0, 40.0), cell_m: float = 10.0, sigma_m: float = 150.0):
-    """Colour of the sea fill: the photographed beach just landward of the waterline, carried out to sea.
+# Channels of fields/sea_fill.npz (one field, the same file in every layer with sea_fill).
+FILL_D, FILL_BEACH, FILL_STOCK, FILL_W = 0, slice(1, 4), slice(4, 7), 7
 
-    For each aerial (highest priority first) the texels `band_m` landward of its own open-sea waterline are
-    averaged with a Gaussian of `sigma_m` (normalised convolution), which also extends the mean seaward:
-    every point gets the colour of the nearest stretch of beach, so the fill starts at the waterline in the
-    photo's own (wet) sand colour and there is no bright or dark stripe where the photo ends. The higher
-    priority layer wins where it has beach nearby (its weight ramps up with its support), like the page
-    composite. Display-linear RGB with the layers' colour fits, on an EPSG:32614 grid over all shore fields.
-    Returns a fields.GroundField (outside = the median beach colour).
+
+def coast_chains_xy(polygons: dict, georef):
+    """The coastline part of each sea polygon ring (the ring minus its offshore closure), projected."""
+    out = []
+    for p in polygons["polygons"]:
+        ring = np.asarray(p["ring_lonlat"], np.float64)
+        chain = ring[:-3] if len(ring) > 4 else ring          # sea_polygon_from_coastline adds 2 corners + the close
+        x, y = georef.forward(chain[:, 0], chain[:, 1])
+        out.append(np.stack([x, y], -1))
+    return out
+
+
+def open_sea_from_coverage(alpha: np.ndarray, region: np.ndarray) -> np.ndarray:
+    """Open sea on an east-facing coast from a coverage raster (alpha < 0.5 = water): inside `region`,
+    connected to the grid's east (offshore) column, and every cell east of a row's first sea cell."""
+    from scipy import ndimage
+    water = (alpha < 0.5) & region
+    lab, n = ndimage.label(water)
+    if n == 0:
+        return np.zeros_like(region)
+    keep = np.unique(lab[:, -1])
+    sea = np.isin(lab, keep[keep > 0])
+    has = sea.any(axis=1)
+    first = np.argmax(sea, axis=1)
+    cols = np.arange(sea.shape[1])[None, :]
+    return (cols >= first[:, None]) & has[:, None] & region
+
+
+def _band_mean(rgb, weight_mask, sigma_cells):
+    """Normalised-convolution mean of rgb over the mask, and its support (1 within reach, fading beyond)."""
+    from scipy import ndimage
+    m = weight_mask.astype(np.float32)
+    lm = ndimage.gaussian_filter(m, sigma_cells, mode="nearest")
+    mean = np.stack([ndimage.gaussian_filter(rgb[..., c] * m, sigma_cells, mode="nearest") for c in range(3)], -1)
+    mean = mean / np.maximum(lm, 1e-9)[..., None]
+    # Support: 1 wherever the Gaussian still carries 1 % of its peak, fading to 0 a little further on.
+    conf = np.clip(lm / max(float(lm.max()) * 0.01, 1e-9), 0.0, 1.0)
+    return mean, conf
+
+
+def sea_fill_field(aerials, landsat, work_root: str, cfg: dict | None = None, polygons: dict | None = None):
+    """The ground field behind the open-sea sand fill: where the waterline is, what the beach looks like there,
+    what the stock ground looks like, and how far along the coast the fill reaches.
+
+    One EPSG:32614 grid along the whole open-sea coastline of config/sea_polygons.json (the Boca Chica beach
+    from the Brazos Santiago pass south past the Rio Grande mouth), `cell_m` cells, with channels
+      0     signed distance to the open-sea waterline (m, land positive): the aerials' own 1 m fields where they
+            exist (NOAA first), otherwise Landsat's waterline (its nodata, which is water, inside the sea region),
+            so the fill reaches past the aerials' footprint along the beach;
+      1-3   beach colour, display-linear with the layers' colour fits: the photographed sand just landward of the
+            waterline (aerials 5-40 m, NOAA first; Landsat 30-90 m where there are no aerials), averaged along the
+            shore (Gaussian, sigma_m) and carried out to sea;
+      4-6   the stock colour map (Earth_Diffuse mip 0, display-linear), which the fill's colour fades to: the
+            colour the game draws there without imagery, under the same biome detail;
+      7     along-shore weight: 1, fading to 0 over end_taper_m towards the ends of the coastline chain.
+    Layer.sea_fill_alpha / sea_fill_colour turn it into the fill (layers.toml [sea_fill]).
     """
     from scipy import ndimage
-    from .colourfit import UTM14, layer_utm_bounds, sample_layer, utm_grid
-    shored = [l for l in layers_by_priority if l.shore is not None]
-    if not shored:
-        raise RuntimeError("no layer with a shore field; run `bake.py fields` first")
-    bounds = [layer_utm_bounds(l, margin=600.0) for l in shored]
-    b = (min(x[0] for x in bounds), min(x[1] for x in bounds), max(x[2] for x in bounds), max(x[3] for x in bounds))
-    t, lat, lon = utm_grid(*b, cell_m)
-    sig = sigma_m / cell_m
-    out = None
-    taken = np.zeros(lat.shape, np.float32)
-    medians = []
-    for layer in shored:
-        rgb, a = sample_layer(layer, lat, lon, cell_m, factors=False, colour_fit=True)
+    from .colourfit import UTM14, sample_layer, utm_grid
+    from .datum import Georef
+    from .stock import StockMap
+    cfg = dict(cfg or {})
+    cell = float(cfg.get("cell_m", 20.0))
+    landward = float(cfg.get("grid_landward_m", 1500.0))
+    seaward = float(cfg.get("grid_seaward_m", 3500.0))
+    taper = float(cfg.get("end_taper_m", 4000.0))
+    sigma_cells = float(cfg.get("beach_sigma_m", 150.0)) / cell
+    polygons = polygons or load_sea_polygons()
+    g = Georef(UTM14)
+    chains = coast_chains_xy(polygons, g)
+    cx = np.concatenate([c[:, 0] for c in chains])
+    cy = np.concatenate([c[:, 1] for c in chains])
+    x0 = math.floor((cx.min() - landward) / cell) * cell
+    x1 = math.ceil((cx.max() + seaward) / cell) * cell
+    y0 = math.floor(cy.min() / cell) * cell
+    y1 = math.ceil(cy.max() / cell) * cell
+    t, lat, lon = utm_grid(x0, y0, x1, y1, cell)
+    h, w = lat.shape
+    xx = x0 + (np.arange(w) + 0.5) * cell
+    yy = y1 - (np.arange(h) + 0.5) * cell
+
+    # Where sea may be (the checked-in polygons), grown landward like the aerials' cut.
+    region = rasterize_rings([np.column_stack([*g.forward(*np.asarray(p["ring_lonlat"], np.float64).T)])
+                              for p in polygons["polygons"]], t, w, h)
+    buf = float(polygons.get("landward_buffer_m", 60.0))
+    if buf > 0:
+        region = ndimage.binary_dilation(region, structure=fields.disk(buf / cell))
+
+    # Landsat's waterline: its nodata is water.
+    rgbL, aL = sample_layer(landsat, lat, lon, cell, factors=False, colour_fit=True)
+    sea_l = open_sea_from_coverage(aL, region)
+
+    # The aerials' waterlines where their shore fields reach (each reads +500 outside its grid).
+    d_a = np.full((h, w), np.inf, np.float32)
+    inset = np.full((h, w), -np.inf, np.float32)
+    for layer in aerials:
+        if layer.shore is None:
+            continue
+        ins = layer.shore.inset_m(lat, lon)
         d = layer.shore.sample(lat, lon)
-        m = ((d >= band_m[0]) & (d <= band_m[1]) & (a > 0.99)).astype(np.float32)
+        d_a = np.where(ins > 0, np.minimum(d_a, d), d_a)
+        inset = np.maximum(inset, ins)
+    w_a = fields.smoothstep(0.0, 200.0, inset)
+    sea = np.where(w_a >= 0.5, d_a < 0, sea_l)
+    d_edt = fields.signed_distance(~sea, cell)
+    # The aerial fields are exact to a metre but clipped at +-500 m; past that the transform of the same mask.
+    dist = np.where((w_a >= 0.999) & (np.abs(d_a) < 450.0), d_a, d_edt).astype(np.float32)
+
+    # Beach colour: aerials first (their own 1 m waterlines), then Landsat beyond them.
+    beach = np.zeros((h, w, 3), np.float32)
+    taken = np.zeros((h, w), np.float32)
+    medians = []
+    for layer in aerials:
+        if layer.shore is None:
+            continue
+        rgb, a = sample_layer(layer, lat, lon, cell, factors=False, colour_fit=True)
+        d = layer.shore.sample(lat, lon)
+        lo, hi = cfg.get("aerial_band_m", (5.0, 40.0))
+        # A cell's colour spans the cell, so the band is widened to hold at least one cell centre per row.
+        m = (d >= lo) & (d <= max(hi, lo + 1.5 * cell)) & (a > 0.99)
         if m.sum() < 10:
             continue
-        medians.append(np.median(rgb[m > 0], axis=0))
-        lm = ndimage.gaussian_filter(m, sig, mode="nearest")
-        mean = np.stack([ndimage.gaussian_filter(rgb[..., c] * m, sig, mode="nearest") for c in range(3)], -1)
-        mean = mean / np.maximum(lm, 1e-9)[..., None]
-        # Support: 1 wherever the Gaussian still carries 1 % of its peak (about 500 m from a 35 m band at
-        # sigma 150 m, beyond the fill's 400 m), fading to 0 a few hundred metres further on.
-        conf = np.clip(lm / max(float(lm.max()) * 0.01, 1e-9), 0.0, 1.0)
-        w = conf * (1.0 - taken)
-        out = mean * w[..., None] if out is None else out + mean * w[..., None]
-        taken = taken + w
-    if out is None:
+        medians.append(np.median(rgb[m], axis=0))
+        mean, conf = _band_mean(rgb, m, sigma_cells)
+        wt = conf * (1.0 - taken)
+        beach += mean * wt[..., None]
+        taken += wt
+    lo, hi = cfg.get("landsat_band_m", (30.0, 90.0))
+    m = (dist >= lo) & (dist <= hi) & (aL > 0.99)
+    if m.sum() >= 10:
+        medians.append(np.median(rgbL[m], axis=0))
+        mean, conf = _band_mean(rgbL, m, sigma_cells)
+        wt = conf * (1.0 - taken)
+        beach += mean * wt[..., None]
+        taken += wt
+    if not medians:
         raise RuntimeError("no beach texels found next to any waterline")
     fallback = np.median(np.stack(medians), axis=0).astype(np.float32)
-    out = out + fallback[None, None, :] * (1.0 - taken)[..., None]
-    return GroundField("sea_fill_colour", out.astype(np.float32), UTM14, t, outside=fallback,
-                       meta={"band_m": list(band_m), "cell_m": cell_m, "sigma_m": sigma_m,
-                             "layers": [l.name for l in shored], "median": fallback.round(4).tolist()})
+    beach += fallback[None, None, :] * (1.0 - taken)[..., None]
+
+    stock = StockMap(work_root, 0).sample_linear(lat, lon).astype(np.float32)
+    # Where KSA's own coast is near (north of about 26.02 N it is only 1-2 km out), the 2.4 km stock texels blend
+    # in the dark sea colour, but the game draws land there (its biome sand material, not the colour map). So the
+    # fill's target colour is the stock colour where that is land-like, and the nearby land colour elsewhere.
+    luma = stock @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+    land = fields.smoothstep(0.05, 0.12, luma).astype(np.float32)
+    if land.max() > 0:
+        land_mean, _ = _band_mean(stock, land > 0.99, float(cfg.get("stock_sigma_m", 1500.0)) / cell)
+        stock = stock * land[..., None] + land_mean * (1.0 - land[..., None])
+
+    # Along the coast: fade over end_taper_m towards both ends of the chain (it runs roughly north-south).
+    along = (fields.smoothstep(cy.min(), cy.min() + taper, yy) * fields.smoothstep(cy.max(), cy.max() - taper, yy))
+    along = np.repeat(along[:, None], w, axis=1).astype(np.float32)
+
+    arr = np.concatenate([dist[..., None], beach, stock, along[..., None]], -1).astype(np.float32)
+    outside = np.concatenate([[500.0], fallback, fallback, [0.0]]).astype(np.float32)
+    meta = {"cell_m": cell, "end_taper_m": taper, "chain_y": [float(cy.min()), float(cy.max())],
+            "layers": [l.name for l in aerials] + [landsat.name], "median_beach": fallback.round(4).tolist(),
+            "channels": "d, beach rgb, stock rgb, along-shore weight", "aerial_cells": int((w_a >= 0.5).sum())}
+    return GroundField("sea_fill", arr, UTM14, t, outside=outside, meta=meta)

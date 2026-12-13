@@ -14,10 +14,23 @@ import numpy as np
 from . import colour, geom
 from .sources import GibsTileSource, ReflectanceSource, RGB8Source, Source
 
-# The sand fill under the open-sea cut stops this far landward of the waterline (m, ramp), where the photo
-# already covers the ground (Layer.sea_fill_alpha).
-SEA_FILL_INLAND_M = (20.0, 60.0)
-SEA_FILL_FIELD = "sea_fill.npz"   # per layer, under fields/: the fill colour (water.beach_colour_field)
+SEA_FILL_FIELD = "sea_fill.npz"   # per layer, under fields/: water.sea_fill_field (same file in every layer)
+
+# Profile of the open-sea sand fill (layers.toml [sea_fill] overrides these; a layer's own `sea_fill` table
+# overrides that). Distances in metres, seaward of the waterline unless said otherwise.
+SEA_FILL_DEFAULTS = {
+    "inland_m": [40.0, 80.0],        # the fill stops this far landward (ramp), under the photo
+    "alpha_m": [500.0, 1600.0],      # coverage 1 -> 0 (smoothstep) ...
+    "alpha_noise_m": 400.0,          # ... with the ramp shifted by up to this much by ground noise
+    "colour_mode": "stock_luma",     # "stock_luma": stock hue brightened towards the beach; "beach": beach colour
+    "luma_strength": 0.5,            # stock_luma: how far towards the beach's luminance at the waterline
+    "luma_gain_max": 4.0,
+    "colour_m": [0.0, 1100.0],       # colour -> plain stock (smoothstep) ...
+    "colour_noise_m": 350.0,         # ... likewise shifted by noise
+    "noise_wavelengths_m": [3000.0, 1500.0, 750.0, 375.0, 190.0],
+    "noise_gain": 0.6,
+}
+
 
 TOOL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG_DIR = os.path.join(TOOL_DIR, "config")
@@ -64,7 +77,7 @@ class Layer:
     shores: list = field(default_factory=list)  # own shore field plus borrowed ones (cfg shore_from)
     gains: list = field(default_factory=list)   # 3-channel multiplicative gain fields (outside = 1)
     global_fit: np.ndarray | None = None        # (3, 2) per-channel gain, offset in display-linear
-    fill_colour: object = None   # fields.GroundField: display-linear colour of the open-sea sand fill
+    fill_field: object = None    # fields.GroundField: the open-sea sand fill (water.sea_fill_field channels)
     field_digests: dict = field(default_factory=dict)
 
     @property
@@ -105,7 +118,7 @@ class Layer:
         self.edge = self.shore = None
         self.shores = []
         self.gains, self.global_fit, self.field_digests = [], None, {}
-        self.fill_colour = None
+        self.fill_field = None
         d = self.fields_dir
 
         def load(fn):
@@ -136,8 +149,8 @@ class Layer:
             self.field_digests[f"shore:{other}"] = file_digest(p)
             self.shores.append(GroundField.load(p))
         if self.cfg.get("sea_fill"):
-            self.fill_colour = load(SEA_FILL_FIELD)
-            if self.fill_colour is None and (require if need_fill is None else need_fill) and self.shores:
+            self.fill_field = load(SEA_FILL_FIELD)
+            if self.fill_field is None and (require if need_fill is None else need_fill):
                 raise FileNotFoundError(f"{self.name}: {SEA_FILL_FIELD} missing; run `bake.py fit`")
         fit_path = os.path.join(d, "colour_fit.json")
         if os.path.exists(fit_path):
@@ -167,37 +180,71 @@ class Layer:
             f *= self.cut_factor(lat, lon, texel_m)
         return f
 
+    def sea_fill_profile(self) -> dict | None:
+        """The fill parameters: SEA_FILL_DEFAULTS, then layers.toml [sea_fill], then the layer's own table."""
+        sf = self.cfg.get("sea_fill")
+        if not sf:
+            return None
+        return {**SEA_FILL_DEFAULTS, **(sf if isinstance(sf, dict) else {})}
+
+    def _fill_terms(self, lat, lon, texel_m: float):
+        """(field channels, seaward distance, colour noise, alpha noise) at the points."""
+        from .fields import ground_noise
+        p = self.sea_fill_profile()
+        f = self.fill_field.sample(lat, lon)
+        x, y = self.fill_field.georef.forward(np.asarray(lon, np.float64), np.asarray(lat, np.float64))
+        wl, gain = p["noise_wavelengths_m"], float(p["noise_gain"])
+        n_alpha = ground_noise(x, y, wl, seed=1, gain=gain, texel_m=texel_m)
+        n_colour = ground_noise(x, y, wl, seed=2, gain=gain, texel_m=texel_m)
+        return p, f, -f[..., 0].astype(np.float64), n_colour, n_alpha
+
     def sea_fill_alpha(self, lat, lon, texel_m: float) -> np.ndarray | None:
         """Coverage of the open-sea sand fill (cfg `sea_fill`), or None when the layer has none.
 
-        1 at the waterline of any of the layer's shore fields, fading to 0 `width_m` out to sea; it stops
-        SEA_FILL_INLAND_M landward, where the photo covers the ground, so it never paints sand inland
-        (outside a shore field's grid the field reads +500 m, i.e. inland). It also fades out over `width_m`
-        towards the end of each shore field's grid, so a borrowed shore (Landsat's) does not end in a hard
-        line where the aerial's field stops. Times the footprint feather.
-        Like every alpha factor it is a function of ground position, prefiltered over the texel.
+        1 from `inland_m` landward of the waterline (where the photo still covers the ground, so no sand is
+        ever painted inland) out to `alpha_m[0]` at sea, then a smoothstep to 0 at `alpha_m[1]`. The ramp is
+        shifted by up to `alpha_noise_m` of band-limited ground noise, so its iso-lines wander instead of
+        running parallel to the beach; the noise is faded in over the first alpha_m[0] metres, so the fill
+        is always 1 at the waterline. Times the along-shore weight of the field (it fades over a few km
+        towards the ends of the coastline) and the footprint feather. Like every alpha factor it is a
+        function of ground position, prefiltered over the texel (the noise loses the octaves the texel
+        cannot hold).
         """
-        from .fields import filtered_smoothstep
-        sf = self.cfg.get("sea_fill")
-        if not sf or not self.shores:
+        from .fields import filtered_smoothstep, smoothstep
+        if not self.cfg.get("sea_fill") or self.fill_field is None:
             return None
-        width = float(sf.get("width_m", 400.0))
-        lo, hi = SEA_FILL_INLAND_M
-        f = np.zeros(np.shape(lat), np.float64)
-        for shore in self.shores:
-            d = shore.sample(lat, lon)
-            fi = filtered_smoothstep(-width, 0.0, d, texel_m) * (1.0 - filtered_smoothstep(lo, hi, d, texel_m))
-            fi *= filtered_smoothstep(0.0, width, shore.inset_m(lat, lon), texel_m)
-            f = np.maximum(f, fi)
+        p, f, s, _, n = self._fill_terms(lat, lon, texel_m)
+        a0, a1 = (float(v) for v in p["alpha_m"])
+        lo, hi = (float(v) for v in p["inland_m"])
+        shifted = s + float(p["alpha_noise_m"]) * n * smoothstep(0.0, a0, s)
+        out = 1.0 - filtered_smoothstep(a0, a1, shifted, texel_m)
+        out *= filtered_smoothstep(-hi, -lo, s, texel_m)        # landward stop: 0 at hi inland, 1 at lo inland
+        out *= np.clip(f[..., 7], 0.0, 1.0)
         if self.edge is not None:
-            f *= filtered_smoothstep(0.0, float(self.cfg["feather_m"]), self.edge.sample(lat, lon), texel_m)
-        return f
+            out *= filtered_smoothstep(0.0, float(self.cfg["feather_m"]), self.edge.sample(lat, lon), texel_m)
+        return np.clip(out, 0.0, 1.0)
 
-    def sea_fill_colour(self, lat, lon) -> np.ndarray:
-        """Display-linear RGB of the fill at the texels: the beach colour field `bake.py fit` writes."""
-        if self.fill_colour is None:
-            raise FileNotFoundError(f"{self.name}: sea_fill.npz missing; run `bake.py fit`")
-        return self.fill_colour.sample(lat, lon)
+    def sea_fill_colour(self, lat, lon, texel_m: float = 0.0) -> np.ndarray:
+        """Display-linear RGB of the fill: the beach colour at the waterline, turning into the stock colour map's
+        colour over `colour_m` (noise-shifted by up to `colour_noise_m`), so where the fill thins out it is
+        already the colour the game draws there without imagery."""
+        from .fields import smoothstep
+        if self.fill_field is None:
+            raise FileNotFoundError(f"{self.name}: {SEA_FILL_FIELD} missing; run `bake.py fit`")
+        p, f, s, n, _ = self._fill_terms(lat, lon, texel_m)
+        c0, c1 = (float(v) for v in p["colour_m"])
+        shifted = s + float(p["colour_noise_m"]) * n * smoothstep(0.0, max(c1, 1.0), s)
+        t = smoothstep(c0, c1, shifted)[..., None]
+        beach, stock = f[..., 1:4], f[..., 4:7]
+        if p.get("colour_mode", "beach") == "stock_luma":
+            # The stock colour brightened to the beach's luminance, fading to plain stock: the hue stays the
+            # ground's own, so under the stock biome detail (which multiplies it per channel) it reads as a
+            # sandier version of the same ground rather than a tinted one.
+            luma = np.array([0.2126, 0.7152, 0.0722], np.float32)
+            k = (beach @ luma) / np.maximum(stock @ luma, 1e-4)
+            k = 1.0 + (np.clip(k, 0.0, float(p.get("luma_gain_max", 4.0))) - 1.0) * float(p.get("luma_strength", 1.0))
+            return (stock * (k[..., None] + (1.0 - k[..., None]) * t)).astype(np.float32)
+        return (beach + (stock - beach) * t).astype(np.float32)
 
     def cut_factor(self, lat, lon, texel_m: float = 0.0) -> np.ndarray | None:
         if not self.cutouts:
@@ -293,7 +340,10 @@ def load_cutouts(cfg: dict) -> list[Cutout]:
 
 def load_layer(name: str, config: dict | None = None, with_fields: bool = True) -> Layer:
     config = config or load_config()
-    cfg = config["layers"][name]
+    cfg = dict(config["layers"][name])
+    if cfg.get("sea_fill"):
+        own = cfg["sea_fill"] if isinstance(cfg["sea_fill"], dict) else {}
+        cfg["sea_fill"] = {**config.get("sea_fill", {}), **own}
     paths = config["paths"]
     layer = Layer(name=name, cfg=cfg, paths=paths)
     layer.sources = discover_sources(name, cfg, paths)

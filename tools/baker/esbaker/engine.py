@@ -194,9 +194,10 @@ def render_page(layer: Layer, page: Page, ids) -> np.ndarray | None:
     """Final RGBA8 page, or None when it holds no data."""
     res = composite(layer, page, ids)
     fill = None
-    if layer.cfg.get("sea_fill") and layer.shores:
+    texel = texel_ground_size(page)
+    if layer.cfg.get("sea_fill") and layer.fill_field is not None:
         lat, lon = resample.texel_latlon(page)
-        fill = layer.sea_fill_alpha(lat, lon, texel_ground_size(page)).astype(np.float32)
+        fill = layer.sea_fill_alpha(lat, lon, texel).astype(np.float32)
         if fill.max() < ALPHA_EPS:
             fill = None
     if res is None and fill is None:
@@ -210,7 +211,7 @@ def render_page(layer: Layer, page: Page, ids) -> np.ndarray | None:
         lat, lon = resample.texel_latlon(page) if (layer.gains or fill is not None) else (None, None)
         disp = layer.display_colour(rgb, lat, lon)
         if fill is not None:
-            disp, alpha = over_fill(disp, alpha, layer.sea_fill_colour(lat, lon), fill)
+            disp, alpha = over_fill(disp, alpha, layer.sea_fill_colour(lat, lon, texel), fill)
         enc = colour.linear_to_srgb(disp)
     else:
         enc = layer.encode(rgb)
@@ -513,8 +514,13 @@ def write_layer_json(layer: Layer, keys):
                         "featherM": float(cfg.get("water_feather_m", 10.0)) if layer.shore is not None else 0.0,
                         "source": ("ndwi+polygon" if cfg.get("nir_band") else "polygon") if layer.shore is not None
                                   else ("source nodata" if cfg.get("source_type") == "reflectance" else "none")}
-    if cfg.get("sea_fill") and layer.shores:
-        meta["waterCut"]["seaFillM"] = float(cfg["sea_fill"].get("width_m", 400.0))
+    prof = layer.sea_fill_profile()
+    if prof and layer.fill_field is not None:
+        meta["waterCut"]["seaFill"] = {"alphaM": [float(v) for v in prof["alpha_m"]],
+                                       "colourM": [float(v) for v in prof["colour_m"]],
+                                       "noiseM": float(prof["alpha_noise_m"]),
+                                       "colourTo": "stock Earth_Diffuse mip 0",
+                                       "alongShoreTaperM": layer.fill_field.meta.get("end_taper_m")}
     if cfg.get("shore_from"):
         meta["waterCut"]["borrowedFrom"] = list(cfg["shore_from"])
         meta["waterCut"]["featherM"] = float(cfg.get("water_feather_m", 10.0))
