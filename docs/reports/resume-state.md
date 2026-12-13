@@ -62,3 +62,11 @@ It logs to `D:\KSAData\raw\fetch_phase1.log` and records status per file in `D:\
 - Game runs NOT done. The subagent got the run approval only through workflow-computed text, so it held the runs and the deploy for Oliver's direct yes. To do:
   1. `deploy-test.ps1 -ModDir .\mod -SafeMode false`
   2. `run-windowed.ps1` with starbase-checker, starbase-descent and gulf-overview, ~5-7 min each.
+
+## Integration final stage (2026-12-13, after 08:10)
+- Commits on feature/streaming-engine (local, not pushed): c61b6c5 M-blend, 0689c13 M-clutter (also holds research 06/07 docs by mistake), 6e16043 M-buildings, 378ac30 M-predict, 517a5ad M-fixes, then the report commit.
+- Report: docs\reports\2026-12-13-integration.md (before/after, ranked still-wrong, decisions, run plan).
+- M-fixes: per-layer clutter strength (Landsat 0.4 in tools\clutter\config\clutter.toml -> clutter.json; mod.toml `clutterLayerStrength` overrides), Landsat re-baked in both pyramids; deploy-test -SafeMode lower-cases its value; buildings ship OFF (`-Set buildings=true` for starbase-buildings); predictor/clutter/shader minors; ODbL credit in sea_polygons.json. Offline gate green: build 0/0, Core 121, Driver 90, Predict 74, ShaderCheck all passed, pytest baker 50 / clutter 11 / prefetch_report 8.
+- **Still NO in-game run or deploy of any of today's milestones.** Every stage, including the final one, held them: the approval reached the subagents only as workflow-computed text, and CLAUDE.md asks for Oliver's direct yes. The test profile still has the 03:56 DLLs. Newest screens: 05:12.
+- Next: Oliver's direct yes -> run plan in the integration report (deploy safe -> smoke, starbase-checker; deploy -SafeMode false -Set pyramid=D:\KSAData\pyramid_blend -> starbase-descent, gulf-overview, clutter A/B, starbase-buildings with buildings=true, prefetch-drop + control, face-edge; ~50-60 min). If the multi-face shader regresses the 05:15 imagery, the last known-good state is 079d803.
+- Shipped mod.toml still points at <dataRoot>\pyramid (old bake); switch to pyramid_blend only after the in-game pass.
