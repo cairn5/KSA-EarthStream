@@ -80,6 +80,66 @@ public sealed class ImpactReport
 
     /// <summary>"agl" (below endWhen.aglBelowM) or "vehicle-lost" (then the last tracked position).</summary>
     public string How { get; init; } = "";
+
+    /// <summary>Height above the surface of the last sample before the end: near 0 for a real impact, high for a loss in flight.</summary>
+    public double LastAglM { get; init; }
+    public double LastSpeedMps { get; init; }
+}
+
+/// <summary>One try at creating the flight's vehicle.</summary>
+public sealed class SpawnAttempt
+{
+    public string Candidate { get; init; } = "";
+    public string? VehicleId { get; init; }
+
+    /// <summary>"queued", "refused" (the host could not build it), "controlled" (it appeared and took control) or "timeout".</summary>
+    public string Outcome { get; set; } = "queued";
+    public string Detail { get; init; } = "";
+    public double WallSeconds { get; init; }
+
+    /// <summary>Frames from the request until the game reported the vehicle as controlled.</summary>
+    public int? FramesToControl { get; set; }
+}
+
+/// <summary>How the flight got its vehicle.</summary>
+public sealed class SpawnReport
+{
+    /// <summary>"ifNone", "always" or "never".</summary>
+    public string Policy { get; init; } = "";
+
+    /// <summary>The vehicle the game controlled before the flight (null: none, the empty sandbox).</summary>
+    public string? ExistingVehicle { get; init; }
+
+    /// <summary>The vehicle that flew: a spawned one, or the existing one when no spawn was needed.</summary>
+    public string? Vehicle { get; set; }
+    public List<SpawnAttempt> Attempts { get; } = [];
+}
+
+/// <summary>The teleport check: where the vehicle was after the hold, against the requested start.</summary>
+public sealed class LaunchCheck
+{
+    public int Attempts { get; set; }
+    public double AltitudeM { get; set; }
+    public double ErrorM { get; set; }
+    public double SpeedMps { get; set; }
+
+    /// <summary>"ok", "off-target" (continued anyway after the last attempt) or "lost".</summary>
+    public string Outcome { get; set; } = "";
+}
+
+/// <summary>What the EarthStream predictor reported during the flight (from its status and telemetry file).</summary>
+public sealed class PredictorReport
+{
+    public string? Status { get; set; }
+    public int TelemetryLines { get; set; }
+    public Dictionary<string, int> Counts { get; set; } = [];
+    public string? FirstPlan { get; set; }
+    public string? LastPlan { get; set; }
+    public string? Summary { get; set; }
+
+    /// <summary>Distance between the last plan's impact point and the actual impact, km.</summary>
+    public double? LastPlanErrorKm { get; set; }
+    public string? ImpactRecord { get; set; }
 }
 
 /// <summary>The flight part of a run.</summary>
@@ -88,9 +148,12 @@ public sealed class FlightReport
     public string? VehicleId { get; set; }
     public double LaunchSimTime { get; set; }
 
-    /// <summary>"pending", "flying", "impact", "timeout" or "launch-failed".</summary>
+    /// <summary>"pending", "spawning", "flying", "impact", "timeout", "spawn-failed" or "launch-failed".</summary>
     public string Outcome { get; set; } = "pending";
+    public SpawnReport? Spawn { get; set; }
+    public LaunchCheck? Launch { get; set; }
     public ImpactReport? Impact { get; set; }
+    public PredictorReport? Predictor { get; set; }
     public List<TrackPoint> Track { get; } = [];
 }
 

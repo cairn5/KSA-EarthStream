@@ -14,6 +14,11 @@ import numpy as np
 from . import colour, geom
 from .sources import GibsTileSource, ReflectanceSource, RGB8Source, Source
 
+# The sand fill under the open-sea cut stops this far landward of the waterline (m, ramp), where the photo
+# already covers the ground (Layer.sea_fill_alpha).
+SEA_FILL_INLAND_M = (20.0, 60.0)
+SEA_FILL_FIELD = "sea_fill.npz"   # per layer, under fields/: the fill colour (water.beach_colour_field)
+
 TOOL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG_DIR = os.path.join(TOOL_DIR, "config")
 DEFAULT_CONFIG = os.path.join(CONFIG_DIR, "layers.toml")
@@ -59,6 +64,7 @@ class Layer:
     shores: list = field(default_factory=list)  # own shore field plus borrowed ones (cfg shore_from)
     gains: list = field(default_factory=list)   # 3-channel multiplicative gain fields (outside = 1)
     global_fit: np.ndarray | None = None        # (3, 2) per-channel gain, offset in display-linear
+    fill_colour: object = None   # fields.GroundField: display-linear colour of the open-sea sand fill
     field_digests: dict = field(default_factory=dict)
 
     @property
@@ -93,12 +99,13 @@ class Layer:
         return hashlib.sha1(blob.encode()).hexdigest()[:16]
 
     # ---- blending fields -------------------------------------------------------------
-    def load_fields(self, require: bool = False):
+    def load_fields(self, require: bool = False, need_fill: bool | None = None):
         """Loads whatever `bake.py fields` / `bake.py fit` produced for this layer."""
         from .fields import GroundField, file_digest
         self.edge = self.shore = None
         self.shores = []
         self.gains, self.global_fit, self.field_digests = [], None, {}
+        self.fill_colour = None
         d = self.fields_dir
 
         def load(fn):
@@ -128,6 +135,10 @@ class Layer:
                 continue
             self.field_digests[f"shore:{other}"] = file_digest(p)
             self.shores.append(GroundField.load(p))
+        if self.cfg.get("sea_fill"):
+            self.fill_colour = load(SEA_FILL_FIELD)
+            if self.fill_colour is None and (require if need_fill is None else need_fill) and self.shores:
+                raise FileNotFoundError(f"{self.name}: {SEA_FILL_FIELD} missing; run `bake.py fit`")
         fit_path = os.path.join(d, "colour_fit.json")
         if os.path.exists(fit_path):
             self.field_digests["colour_fit.json"] = file_digest(fit_path)
@@ -155,6 +166,38 @@ class Layer:
         if self.cutouts:
             f *= self.cut_factor(lat, lon, texel_m)
         return f
+
+    def sea_fill_alpha(self, lat, lon, texel_m: float) -> np.ndarray | None:
+        """Coverage of the open-sea sand fill (cfg `sea_fill`), or None when the layer has none.
+
+        1 at the waterline of any of the layer's shore fields, fading to 0 `width_m` out to sea; it stops
+        SEA_FILL_INLAND_M landward, where the photo covers the ground, so it never paints sand inland
+        (outside a shore field's grid the field reads +500 m, i.e. inland). It also fades out over `width_m`
+        towards the end of each shore field's grid, so a borrowed shore (Landsat's) does not end in a hard
+        line where the aerial's field stops. Times the footprint feather.
+        Like every alpha factor it is a function of ground position, prefiltered over the texel.
+        """
+        from .fields import filtered_smoothstep
+        sf = self.cfg.get("sea_fill")
+        if not sf or not self.shores:
+            return None
+        width = float(sf.get("width_m", 400.0))
+        lo, hi = SEA_FILL_INLAND_M
+        f = np.zeros(np.shape(lat), np.float64)
+        for shore in self.shores:
+            d = shore.sample(lat, lon)
+            fi = filtered_smoothstep(-width, 0.0, d, texel_m) * (1.0 - filtered_smoothstep(lo, hi, d, texel_m))
+            fi *= filtered_smoothstep(0.0, width, shore.inset_m(lat, lon), texel_m)
+            f = np.maximum(f, fi)
+        if self.edge is not None:
+            f *= filtered_smoothstep(0.0, float(self.cfg["feather_m"]), self.edge.sample(lat, lon), texel_m)
+        return f
+
+    def sea_fill_colour(self, lat, lon) -> np.ndarray:
+        """Display-linear RGB of the fill at the texels: the beach colour field `bake.py fit` writes."""
+        if self.fill_colour is None:
+            raise FileNotFoundError(f"{self.name}: sea_fill.npz missing; run `bake.py fit`")
+        return self.fill_colour.sample(lat, lon)
 
     def cut_factor(self, lat, lon, texel_m: float = 0.0) -> np.ndarray | None:
         if not self.cutouts:
@@ -188,6 +231,10 @@ class Layer:
             for gf in self.gains:
                 disp = disp * gf.sample(lat, lon)
         return disp.astype(np.float32)
+
+    def display_colour(self, rgb_lin: np.ndarray, lat=None, lon=None) -> np.ndarray:
+        """Filtered source colour -> final display-linear albedo (tone curve, then the colour fits)."""
+        return self.apply_colour(self.display_linear(rgb_lin), lat, lon)
 
     def encode(self, rgb_lin: np.ndarray, lat=None, lon=None) -> np.ndarray:
         """Unpremultiplied linear colour (H, W, 3) -> encoded [0, 1] colour (H, W, 3)."""

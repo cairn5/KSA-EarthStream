@@ -136,6 +136,9 @@ public sealed record EarthStreamConfig
     /// <summary>Also draw buildings into the vessel reflection probes (6 faces of 128 px).</summary>
     public bool BuildingsInProbes { get; init; }
 
+    /// <summary>Use the set's site atlas (materials\materials.json, M7b) when it has one; false = the plain M7a material.</summary>
+    public bool BuildingsMaterials { get; init; } = true;
+
     /// <summary>Id of the body EarthStream draws on.</summary>
     public string Body { get; init; } = "Earth";
 
@@ -377,6 +380,9 @@ public sealed record EarthStreamConfig
                     break;
                 case "buildingsInProbes":
                     config = config with { BuildingsInProbes = ReadBool(key, value, config.BuildingsInProbes, warnings) };
+                    break;
+                case "buildingsMaterials":
+                    config = config with { BuildingsMaterials = ReadBool(key, value, config.BuildingsMaterials, warnings) };
                     break;
                 default:
                     warnings.Add($"unknown key '{key}' in [{TableName}] ignored");

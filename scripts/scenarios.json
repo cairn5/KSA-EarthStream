@@ -75,12 +75,13 @@
     },
     {
       "name": "prefetch-drop",
-      "description": "M5b gate (research 07 §7.2): the controlled vehicle at rest relative to the ground 40 km over Starbase (start 300 m west of OLM-A for the Coriolis drift), observer camera fixed 25 km up and 80 km west, so every L11+ page at the impact must come from the predictor. Deploy with -Set predict=true predictTelemetry=true. Compare with prefetch-drop-control in tools/prefetch_report.",
+      "description": "M5b gate (research 07 §7.2): the driver spawns its own vehicle (the stock Gemini7 capsule: capsule, nose tank, parachute bay, docking port; fallbacks the full Gemini7 then Rocket) and teleports it to rest relative to the ground 40 km over Starbase (start 300 m west of OLM-A for the Coriolis drift), observer camera fixed 25 km up and 80 km west, so every L11+ page at the impact must come from the predictor. Deploy with -Set predict=true predictTelemetry=true. Compare with prefetch-drop-control in tools/prefetch_report.",
       "sun": { "elevationDeg": 35, "phase": "morning", "lat": 25.9967, "lon": -97.1544, "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
       "poses": [],
       "flight": {
         "start": { "lat": 25.9967, "lon": -97.1574, "altM": 40000, "east": 0, "north": 0, "up": 0 },
         "attitude": "keep",
+        "spawn": { "when": "always", "vehicles": ["Gemini7:capsule", "Gemini7", "Rocket"], "timeoutSeconds": 30 },
         "camera": {
           "mode": "pose",
           "pose": { "lat": 25.9967, "lon": -97.9544, "alt": 25000, "heading": 90, "pitch": -15, "altitudeReference": "datum" }
@@ -107,12 +108,13 @@
     },
     {
       "name": "prefetch-drop-control",
-      "description": "The prefetch-drop flight with the predictor off: deploy with -Set predict=false predictTelemetry=false. Not gated; the A/B baseline (expected: impact-area L11+ coverage near 0 before arrival, blurry impact-first-frame).",
+      "description": "The prefetch-drop flight (same spawned Gemini7 capsule) with the predictor off: deploy with -Set predict=false predictTelemetry=false. Not gated; the A/B baseline (expected: impact-area L11+ coverage near 0 before arrival, blurry impact-first-frame).",
       "sun": { "elevationDeg": 35, "phase": "morning", "lat": 25.9967, "lon": -97.1544, "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
       "poses": [],
       "flight": {
         "start": { "lat": 25.9967, "lon": -97.1574, "altM": 40000, "east": 0, "north": 0, "up": 0 },
         "attitude": "keep",
+        "spawn": { "when": "always", "vehicles": ["Gemini7:capsule", "Gemini7", "Rocket"], "timeoutSeconds": 30 },
         "camera": {
           "mode": "pose",
           "pose": { "lat": 25.9967, "lon": -97.9544, "alt": 25000, "heading": 90, "pitch": -15, "altitudeReference": "datum" }
@@ -139,12 +141,13 @@
     },
     {
       "name": "prefetch-entry-chase",
-      "description": "Entry from 120 km, about 350 km east over the Gulf, 1.8 km/s westward at -12 deg flight-path angle, chase camera. The landing point depends on the test vehicle's ballistic coefficient: tune start.lon after the first run's telemetry so the nominal lands within about 20 km of Starbase. Deploy with -Set predict=true predictTelemetry=true.",
+      "description": "Entry of the spawned Gemini7 capsule from 120 km, about 350 km east over the Gulf, 1.8 km/s westward at -12 deg flight-path angle, chase camera. The landing point depends on the test vehicle's ballistic coefficient: tune start.lon after the first run's telemetry so the nominal lands within about 20 km of Starbase. Deploy with -Set predict=true predictTelemetry=true.",
       "sun": { "elevationDeg": 35, "phase": "morning", "lat": 25.9967, "lon": -97.1544, "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
       "poses": [],
       "flight": {
         "start": { "lat": 25.9967, "lon": -93.65, "altM": 120000, "east": -1761, "north": 0, "up": -374 },
         "attitude": "keep",
+        "spawn": { "when": "always", "vehicles": ["Gemini7:capsule", "Gemini7", "Rocket"], "timeoutSeconds": 30 },
         "camera": { "mode": "follow" },
         "trackHz": 2,
         "endWhen": { "aglBelowM": 3, "vehicleLost": true },

@@ -7,7 +7,8 @@
     python tools/baker/bake.py sea-polygons            # regenerate config/sea_polygons.json from OSM coastline
     python tools/baker/bake.py stock                   # dump Earth_Diffuse mips via the game's Ktx.dll (read only)
     python tools/baker/bake.py fields <layer>|all      # footprint-edge and open-sea distance fields
-    python tools/baker/bake.py fit                     # colour fits: Landsat<-stock, NAIP<-NOAA, aerials<-Landsat
+    python tools/baker/bake.py fit                     # colour fits: Landsat<-stock, NAIP<-NOAA, Landsat<-aerials,
+                                                       # then the open-sea fill colour field
     python tools/baker/bake.py seamcheck [--pyramid-old DIR]  # offline runtime composite renders
     python tools/baker/bake.py validate [--workers N]  # orientation + reprojection checks, writes previews
     python tools/baker/bake.py preview <layer>         # contact sheet + level mosaics

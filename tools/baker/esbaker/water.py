@@ -308,3 +308,52 @@ def _preview(layer, srcs, transform, w, h, sea, region, preview_dir):
     out[edge] = [255, 255, 0]
     os.makedirs(preview_dir, exist_ok=True)
     Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)).save(os.path.join(preview_dir, f"{layer.name}_seacut.jpg"), quality=88)
+
+
+
+def beach_colour_field(layers_by_priority, band_m=(5.0, 40.0), cell_m: float = 10.0, sigma_m: float = 150.0):
+    """Colour of the sea fill: the photographed beach just landward of the waterline, carried out to sea.
+
+    For each aerial (highest priority first) the texels `band_m` landward of its own open-sea waterline are
+    averaged with a Gaussian of `sigma_m` (normalised convolution), which also extends the mean seaward:
+    every point gets the colour of the nearest stretch of beach, so the fill starts at the waterline in the
+    photo's own (wet) sand colour and there is no bright or dark stripe where the photo ends. The higher
+    priority layer wins where it has beach nearby (its weight ramps up with its support), like the page
+    composite. Display-linear RGB with the layers' colour fits, on an EPSG:32614 grid over all shore fields.
+    Returns a fields.GroundField (outside = the median beach colour).
+    """
+    from scipy import ndimage
+    from .colourfit import UTM14, layer_utm_bounds, sample_layer, utm_grid
+    shored = [l for l in layers_by_priority if l.shore is not None]
+    if not shored:
+        raise RuntimeError("no layer with a shore field; run `bake.py fields` first")
+    bounds = [layer_utm_bounds(l, margin=600.0) for l in shored]
+    b = (min(x[0] for x in bounds), min(x[1] for x in bounds), max(x[2] for x in bounds), max(x[3] for x in bounds))
+    t, lat, lon = utm_grid(*b, cell_m)
+    sig = sigma_m / cell_m
+    out = None
+    taken = np.zeros(lat.shape, np.float32)
+    medians = []
+    for layer in shored:
+        rgb, a = sample_layer(layer, lat, lon, cell_m, factors=False, colour_fit=True)
+        d = layer.shore.sample(lat, lon)
+        m = ((d >= band_m[0]) & (d <= band_m[1]) & (a > 0.99)).astype(np.float32)
+        if m.sum() < 10:
+            continue
+        medians.append(np.median(rgb[m > 0], axis=0))
+        lm = ndimage.gaussian_filter(m, sig, mode="nearest")
+        mean = np.stack([ndimage.gaussian_filter(rgb[..., c] * m, sig, mode="nearest") for c in range(3)], -1)
+        mean = mean / np.maximum(lm, 1e-9)[..., None]
+        # Support: 1 wherever the Gaussian still carries 1 % of its peak (about 500 m from a 35 m band at
+        # sigma 150 m, beyond the fill's 400 m), fading to 0 a few hundred metres further on.
+        conf = np.clip(lm / max(float(lm.max()) * 0.01, 1e-9), 0.0, 1.0)
+        w = conf * (1.0 - taken)
+        out = mean * w[..., None] if out is None else out + mean * w[..., None]
+        taken = taken + w
+    if out is None:
+        raise RuntimeError("no beach texels found next to any waterline")
+    fallback = np.median(np.stack(medians), axis=0).astype(np.float32)
+    out = out + fallback[None, None, :] * (1.0 - taken)[..., None]
+    return GroundField("sea_fill_colour", out.astype(np.float32), UTM14, t, outside=fallback,
+                       meta={"band_m": list(band_m), "cell_m": cell_m, "sigma_m": sigma_m,
+                             "layers": [l.name for l in shored], "median": fallback.round(4).tolist()})

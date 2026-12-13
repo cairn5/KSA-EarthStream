@@ -29,6 +29,7 @@ public sealed class ScenarioRunner
         RequestShot,
         WaitCapture,
         WaitFile,
+        FlightSpawn,
         FlightLaunch,
         FlightFly,
         Done,
@@ -41,6 +42,18 @@ public sealed class ScenarioRunner
     private const int MaxLogLines = 2000;
 
     private const int MaxRequestAttempts = 3;
+
+    /// <summary>Frames a spawned vehicle must stay controlled before the launch teleport (lets the game finish creating it).</summary>
+    private const int SpawnSettleFrames = 10;
+
+    /// <summary>Teleports queued before the driver accepts a start that is still off target.</summary>
+    private const int MaxLaunchAttempts = 3;
+
+    /// <summary>Wall seconds between flight status lines (position, speed, predictor digest) in the log.</summary>
+    public const double FlightStatusSeconds = 5.0;
+
+    /// <summary>Wall seconds between reads of the predictor telemetry file.</summary>
+    private const double TelemetryReadSeconds = 0.5;
 
     // A warp flag can lag the request by a frame; give it a few before trusting "not warping".
     private const int WarpStartFrames = 3;
@@ -77,6 +90,16 @@ public sealed class ScenarioRunner
     private bool _inFlightShot;
     private int? _shotWarmFrames;
     private readonly Queue<FlightShot> _impactShots = new();
+    private VehicleSpawn _spawn = VehicleSpawn.Default;
+    private int _spawnIndex = -1;
+    private SpawnAttempt? _spawnAttempt;
+    private int _spawnControlledFrame = -1;
+    private int _launchAttempts;
+    private readonly PredictorDigest _digest = new();
+    private double _nextStatusWall;
+    private double _nextTelemetryWall;
+    private string? _lastPredictorStatus;
+    private VehicleSample? _lastStatusSample;
 
     public ScenarioRunner(Scenario scenario, IGameHost host, string outputDir, bool keepOpen)
     {
@@ -123,6 +146,7 @@ public sealed class ScenarioRunner
             case Phase.RequestShot: TickRequestShot(); break;
             case Phase.WaitCapture: TickWaitCapture(); break;
             case Phase.WaitFile: TickWaitFile(); break;
+            case Phase.FlightSpawn: TickFlightSpawn(); break;
             case Phase.FlightLaunch: TickFlightLaunch(); break;
             case Phase.FlightFly: TickFlightFly(); break;
         }
@@ -475,38 +499,214 @@ public sealed class ScenarioRunner
     private void StartFlight()
     {
         FlightSpec flight = _scenario.Flight!;
+        FlightReport report = _result.Flight!;
         _flown = true;
         _poseIndex = _poses.Count - 1;
-        Enter(Phase.FlightLaunch);
+        _spawn = flight.Spawn ?? VehicleSpawn.Default;
         FlightStart s = flight.Start;
+        string? controlled = _host.ControlledVehicleId;
+        string policy = PolicyName(_spawn.When);
+        report.Spawn = new SpawnReport { Policy = policy, ExistingVehicle = controlled };
+
         Log(DriverLogLevel.Info, Invariant(
-            $"flight: launching at {s.Latitude:F5},{s.Longitude:F5} alt {s.AltitudeM:F0} m, ENU velocity ({s.East:F1}, {s.North:F1}, {s.Up:F1}) m/s; camera {flight.Camera.Mode.ToString().ToLowerInvariant()}"));
-        _vehicleId = _host.LaunchVehicle(_scenario.Body, s);
+            $"flight: start {s.Latitude:F5},{s.Longitude:F5} alt {s.AltitudeM:F0} m above the datum, ENU velocity ({s.East:F1}, {s.North:F1}, {s.Up:F1}) m/s; camera {flight.Camera.Mode.ToString().ToLowerInvariant()}; ends below {flight.EndAglBelowM:F1} m AGL{(flight.EndOnVehicleLost ? " or when the vehicle is lost" : "")}; timeout {flight.TimeoutSeconds:F0} s; {flight.Shots.Count} shot(s)"));
+        Log(DriverLogLevel.Info, $"flight: controlled vehicle now: {controlled ?? "none"}; spawn policy '{policy}', candidates [{string.Join(", ", _spawn.Vehicles)}], {_spawn.TimeoutSeconds.ToString("0.#", CultureInfo.InvariantCulture)} s each; game: {_host.DescribeState(_scenario.Body)}");
+        Log(DriverLogLevel.Info, $"flight: predictor before launch: {_host.PredictorStatus}");
+
+        bool spawn = _spawn.When == SpawnWhen.Always || (_spawn.When == SpawnWhen.IfNone && controlled == null);
+        if (spawn)
+        {
+            report.Outcome = "spawning";
+            NextSpawnCandidate();
+            return;
+        }
+        if (controlled == null)
+        {
+            Enter(Phase.FlightLaunch);
+            report.Outcome = "launch-failed";
+            Fail("flight: no controlled vehicle to launch and spawn.when is 'never'");
+            return;
+        }
+        Log(DriverLogLevel.Info, $"flight: flying the existing vehicle '{controlled}' (spawn policy '{policy}'): {_host.DescribeVehicle(_scenario.Body)}");
+        report.Spawn.Vehicle = controlled;
+        BeginLaunch();
+    }
+
+    private static string PolicyName(SpawnWhen when) => when switch
+    {
+        SpawnWhen.IfNone => "ifNone",
+        SpawnWhen.Always => "always",
+        _ => "never",
+    };
+
+    /// <summary>Asks the host for the next candidate vehicle; fails the run when every candidate has been tried.</summary>
+    private void NextSpawnCandidate()
+    {
         FlightReport report = _result.Flight!;
+        SpawnReport spawnReport = report.Spawn!;
+        _spawnIndex++;
+        if (_spawnIndex >= _spawn.Vehicles.Count)
+        {
+            report.Outcome = "spawn-failed";
+            string tried = spawnReport.Attempts.Count == 0
+                ? "no candidates"
+                : string.Join("; ", spawnReport.Attempts.Select(a => $"{a.Candidate}: {a.Outcome}"));
+            Fail($"flight: no vehicle could be spawned ({tried}); each attempt's detail is in flight.spawn.attempts and the log");
+            return;
+        }
+
+        SpawnCandidate candidate = _spawn.Vehicles[_spawnIndex];
+        _spawnControlledFrame = -1;
+        Enter(Phase.FlightSpawn);
+        SpawnResult r = _host.SpawnVehicle(_scenario.Body, _scenario.Flight!.Start, candidate);
+        _spawnAttempt = new SpawnAttempt
+        {
+            Candidate = candidate.ToString(),
+            VehicleId = r.VehicleId,
+            Detail = r.Detail,
+            WallSeconds = _host.WallSeconds,
+            Outcome = r.Queued && r.VehicleId != null ? "queued" : "refused",
+        };
+        spawnReport.Attempts.Add(_spawnAttempt);
+        if (_spawnAttempt.Outcome == "queued")
+        {
+            Log(DriverLogLevel.Info, $"flight: spawn {_spawnIndex + 1}/{_spawn.Vehicles.Count} '{candidate}' queued as '{r.VehicleId}': {r.Detail}");
+            WriteProgress();
+            return;
+        }
+        Log(DriverLogLevel.Warning, $"flight: spawn {_spawnIndex + 1}/{_spawn.Vehicles.Count} '{candidate}' refused: {r.Detail}");
+        WriteProgress();
+        NextSpawnCandidate();
+    }
+
+    private void TickFlightSpawn()
+    {
+        SpawnAttempt attempt = _spawnAttempt!;
+        string? now = _host.ControlledVehicleId;
+        if (now != null && now == attempt.VehicleId)
+        {
+            if (_spawnControlledFrame < 0)
+            {
+                _spawnControlledFrame = _phaseFrames;
+                attempt.FramesToControl = _phaseFrames;
+                Log(DriverLogLevel.Info, Invariant(
+                    $"flight: '{now}' exists and is controlled after {_phaseFrames} frame(s) ({PhaseSeconds:F2} s): {_host.DescribeVehicle(_scenario.Body)}"));
+            }
+            if (_phaseFrames - _spawnControlledFrame >= SpawnSettleFrames)
+            {
+                attempt.Outcome = "controlled";
+                _result.Flight!.Spawn!.Vehicle = now;
+                Log(DriverLogLevel.Info, $"flight: '{now}' held control for {SpawnSettleFrames} frame(s): {_host.DescribeVehicle(_scenario.Body)}");
+                BeginLaunch();
+            }
+            return;
+        }
+
+        if (_spawnControlledFrame >= 0)
+        {
+            attempt.Outcome = "lost-control";
+            Log(DriverLogLevel.Warning,
+                $"flight: control moved from '{attempt.VehicleId}' to '{now ?? "none"}' {_phaseFrames - _spawnControlledFrame} frame(s) after it appeared; game: {_host.DescribeState(_scenario.Body)}");
+            NextSpawnCandidate();
+            return;
+        }
+
+        if (PhaseSeconds > _spawn.TimeoutSeconds)
+        {
+            attempt.Outcome = "timeout";
+            Log(DriverLogLevel.Warning, Invariant(
+                $"flight: '{attempt.VehicleId}' did not become the controlled vehicle within {_spawn.TimeoutSeconds:0.#} s ({_phaseFrames} frames; controlled: {now ?? "none"}); game: {_host.DescribeState(_scenario.Body)}"));
+            NextSpawnCandidate();
+        }
+    }
+
+    private void BeginLaunch()
+    {
+        FlightSpec flight = _scenario.Flight!;
+        _launchAttempts = 0;
+        _result.Flight!.Launch = new LaunchCheck();
+        if (flight.Camera.Mode == FlightCameraMode.Pose)
+        {
+            _altitude = _host.ResolveAltitude(_scenario.Body, flight.Camera.Pose!);
+            Pose cam = flight.Camera.Pose!;
+            Log(DriverLogLevel.Info, Invariant(
+                $"flight: observer camera {cam.Latitude:F4},{cam.Longitude:F4} alt {cam.Altitude:F0} m {cam.AltitudeReference.ToString().ToLowerInvariant()} (datum {_altitude.DatumAltitudeM:F0} m), heading {cam.Heading:F0}, pitch {cam.Pitch:F1}"));
+        }
+        Launch();
+    }
+
+    /// <summary>Queues the launch teleport (again, on a retry) and holds the camera while it takes effect.</summary>
+    private void Launch()
+    {
+        FlightReport report = _result.Flight!;
+        FlightStart s = _scenario.Flight!.Start;
+        _launchAttempts++;
+        report.Launch!.Attempts = _launchAttempts;
+        Enter(Phase.FlightLaunch);
+        Log(DriverLogLevel.Info, Invariant(
+            $"flight: launch attempt {_launchAttempts}/{MaxLaunchAttempts}: teleporting '{_host.ControlledVehicleId ?? "none"}' to {s.Latitude:F5},{s.Longitude:F5} alt {s.AltitudeM:F0} m"));
+        _vehicleId = _host.LaunchVehicle(_scenario.Body, s);
         if (_vehicleId == null)
         {
             report.Outcome = "launch-failed";
-            Fail("flight: the vehicle could not be launched (see the game log)");
+            Fail($"flight: the vehicle could not be launched (controlled: {_host.ControlledVehicleId ?? "none"}; see the game log)");
             return;
         }
         report.VehicleId = _vehicleId;
         report.LaunchSimTime = _host.SimTimeSeconds;
         report.Outcome = "flying";
-        if (flight.Camera.Mode == FlightCameraMode.Pose)
-            _altitude = _host.ResolveAltitude(_scenario.Body, flight.Camera.Pose!);
     }
 
     private void TickFlightLaunch()
     {
         FlightSpec flight = _scenario.Flight!;
+        FlightReport report = _result.Flight!;
         if (flight.Camera.Mode == FlightCameraMode.Pose)
             _host.ApplyPose(_scenario.Body, flight.Camera.Pose!, _altitude.DatumAltitudeM, first: _phaseFrames == 1, moveVehicle: false);
         else if (_phaseFrames == 1)
             _host.FollowVehicle();
         if (_phaseFrames < Timing.HoldFrames)
             return;
+
+        // The teleport goes through the game's input buffer: check that it took before timing the fall.
+        FlightStart s = flight.Start;
+        LaunchCheck check = report.Launch!;
+        VehicleSample v = _host.SampleVehicle(_scenario.Body, _vehicleId!);
+        if (v.Lost)
+        {
+            check.Outcome = "lost";
+            report.Outcome = "launch-failed";
+            Fail($"flight: '{_vehicleId}' is gone {Timing.HoldFrames} frame(s) after the launch teleport (controlled now: {_host.ControlledVehicleId ?? "none"}); game: {_host.DescribeState(_scenario.Body)}");
+            return;
+        }
+        double error = v.AltitudeM - s.AltitudeM;
+        double tolerance = SpawnMath.LaunchToleranceM(s.AltitudeM);
+        check.AltitudeM = v.AltitudeM;
+        check.ErrorM = error;
+        check.SpeedMps = v.SpeedMps;
+        Log(DriverLogLevel.Info, Invariant(
+            $"flight: {Timing.HoldFrames} frame(s) after teleport {_launchAttempts}: {v.Latitude:F5},{v.Longitude:F5} alt {v.AltitudeM:F0} m (requested {s.AltitudeM:F0}, error {error:+0;-0} m, tolerance {tolerance:F0}), AGL {v.AglM:F0} m, speed {v.SpeedMps:F1} m/s, accel {v.AccelerationMps2:F2} m/s2; {_host.DescribeVehicle(_scenario.Body)}"));
+        if (!(Math.Abs(error) <= tolerance))
+        {
+            if (_launchAttempts < MaxLaunchAttempts)
+            {
+                Log(DriverLogLevel.Warning, Invariant($"flight: the teleport did not take (altitude off by {error:F0} m); queueing it again"));
+                Launch();
+                return;
+            }
+            check.Outcome = "off-target";
+            Note(Invariant($"flight: the vehicle is {error:F0} m from the requested start altitude after {_launchAttempts} teleport(s); flying from where it is"));
+        }
+        else
+        {
+            check.Outcome = "ok";
+        }
+
         _flightStartWall = _host.WallSeconds;
         _nextTrackWall = _flightStartWall;
+        _nextStatusWall = _flightStartWall;
+        _nextTelemetryWall = _flightStartWall;
+        _lastStatusSample = null;
         Enter(Phase.FlightFly);
     }
 
@@ -519,6 +719,11 @@ public sealed class ScenarioRunner
 
         VehicleSample sample = _host.SampleVehicle(_scenario.Body, _vehicleId!);
         double wall = _host.WallSeconds;
+        if (wall >= _nextTelemetryWall)
+        {
+            _nextTelemetryWall = wall + TelemetryReadSeconds;
+            PumpPredictor();
+        }
         if (!sample.Lost)
         {
             if (wall >= _nextTrackWall)
@@ -526,6 +731,11 @@ public sealed class ScenarioRunner
                 _nextTrackWall = wall + 1.0 / flight.TrackHz;
                 report.Track.Add(new TrackPoint(sample.SimTime, wall, sample.Latitude, sample.Longitude, sample.AltitudeM, sample.AglM,
                     sample.SpeedMps, sample.AccelerationMps2));
+            }
+            if (wall >= _nextStatusWall)
+            {
+                _nextStatusWall = wall + FlightStatusSeconds;
+                LogFlightStatus(sample, wall);
             }
             _lastSample = sample;
         }
@@ -540,10 +750,15 @@ public sealed class ScenarioRunner
                 Latitude = at.Latitude,
                 Longitude = at.Longitude,
                 How = sample.Lost ? "vehicle-lost" : "agl",
+                LastAglM = at.AglM,
+                LastSpeedMps = at.SpeedMps,
             };
             report.Outcome = "impact";
             Log(DriverLogLevel.Info, Invariant(
-                $"flight: impact ({report.Impact.How}) at {at.Latitude:F5},{at.Longitude:F5} after {wall - _flightStartWall:F0} s wall, {report.Track.Count} track points"));
+                $"flight: impact ({report.Impact.How}) at {at.Latitude:F5},{at.Longitude:F5}, last AGL {at.AglM:F0} m at {at.SpeedMps:F0} m/s, after {wall - _flightStartWall:F0} s wall / {report.Impact.SimTime - report.LaunchSimTime:F0} s sim, {report.Track.Count} track points; controlled now: {_host.ControlledVehicleId ?? "none"}"));
+            if (sample.Lost && at.AglM > 1000)
+                Note(Invariant($"flight: '{_vehicleId}' was lost {at.AglM:F0} m above the ground at {at.SpeedMps:F0} m/s: destroyed in flight or control moved (the impact shots show that spot, not a landing)"));
+            ConcludePredictor(at.Latitude, at.Longitude);
             foreach (FlightShot pending in flight.Shots)
             {
                 if (pending.AfterImpact)
@@ -558,7 +773,9 @@ public sealed class ScenarioRunner
         if (wall - _flightStartWall > flight.TimeoutSeconds)
         {
             report.Outcome = "timeout";
-            Fail(Invariant($"flight: no impact after {flight.TimeoutSeconds:F0} s (last AGL {_lastSample?.AglM ?? double.NaN:F0} m)"));
+            Log(DriverLogLevel.Error, $"flight: timeout; vehicle: {_host.DescribeVehicle(_scenario.Body)}");
+            ConcludePredictor(double.NaN, double.NaN);
+            Fail(Invariant($"flight: no impact after {flight.TimeoutSeconds:F0} s (last AGL {_lastSample?.AglM ?? double.NaN:F0} m, speed {_lastSample?.SpeedMps ?? double.NaN:F0} m/s)"));
             return;
         }
 
@@ -572,6 +789,54 @@ public sealed class ScenarioRunner
             StartFlightShot(shot, sample);
             return;
         }
+    }
+
+    /// <summary>Reads new predictor telemetry and logs what is notable, plus any change of the predictor's status line.</summary>
+    private void PumpPredictor()
+    {
+        foreach (string line in _digest.Add(_host.ReadPredictorTelemetry()))
+            Log(DriverLogLevel.Info, line);
+        string status = _host.PredictorStatus;
+        if (status != _lastPredictorStatus)
+        {
+            Log(DriverLogLevel.Info, $"predictor status: {status}");
+            _lastPredictorStatus = status;
+        }
+    }
+
+    private void LogFlightStatus(VehicleSample sample, double wall)
+    {
+        string vertical = "";
+        if (_lastStatusSample is { } prev && sample.SimTime > prev.SimTime)
+            vertical = Invariant($" (vertical {(sample.AltitudeM - prev.AltitudeM) / (sample.SimTime - prev.SimTime):F0} m/s)");
+        _lastStatusSample = sample;
+        Log(DriverLogLevel.Info, Invariant(
+            $"flight: +{wall - _flightStartWall:F0} s wall, sim +{sample.SimTime - _result.Flight!.LaunchSimTime:F1} s: {sample.Latitude:F5},{sample.Longitude:F5} alt {sample.AltitudeM:F0} m, AGL {sample.AglM:F0} m, speed {sample.SpeedMps:F0} m/s{vertical}, accel {sample.AccelerationMps2:F1} m/s2"));
+        Log(DriverLogLevel.Info, $"flight: predictor '{_host.PredictorStatus}'; telemetry: {_digest.Summary(sample.SimTime)}");
+    }
+
+    /// <summary>Final read of the telemetry; records the predictor's view of the flight in the result and the log.</summary>
+    private void ConcludePredictor(double latitude, double longitude)
+    {
+        PumpPredictor();
+        double error = _digest.LastPlanErrorKm(latitude, longitude);
+        PredictorDigest.PlanRecord? first = _digest.FirstPlan, last = _digest.LastPlan;
+        _result.Flight!.Predictor = new PredictorReport
+        {
+            Status = _host.PredictorStatus,
+            TelemetryLines = _digest.Lines,
+            Counts = new Dictionary<string, int>(_digest.Counts),
+            FirstPlan = first is null ? null : Invariant($"#{first.Seq} {first.Outcome} at sim {first.Sim:F1}: impact {first.ImpactLat:F5},{first.ImpactLon:F5}"),
+            LastPlan = last is null ? null : Invariant($"#{last.Seq} {last.Outcome} at sim {last.Sim:F1}: impact {last.ImpactLat:F5},{last.ImpactLon:F5}, T {last.ImpactTime:F1}"),
+            Summary = _digest.Summary(_host.SimTimeSeconds),
+            LastPlanErrorKm = double.IsFinite(error) ? error : null,
+            ImpactRecord = _digest.ImpactLine,
+        };
+        string errorText = double.IsFinite(error) ? Invariant($"last plan missed the end point by {error:F3} km") : "no plan to compare with the end point";
+        Log(DriverLogLevel.Info, $"flight: predictor at the end: '{_host.PredictorStatus}'; {errorText}; telemetry: {_digest.Summary(_host.SimTimeSeconds)}");
+        if (_digest.Lines == 0)
+            Note("flight: no predictor telemetry was read (predictTelemetry off, the predictor never ran, or the file was not found; see the log)",
+                DriverLogLevel.Info);
     }
 
     /// <summary>A screenshot of whatever the flight camera shows now; the flight carries on meanwhile.</summary>
@@ -659,7 +924,10 @@ public sealed class ScenarioRunner
             Phase.RequestShot => $"{pose}: request screenshot",
             Phase.WaitCapture => $"{pose}: capture",
             Phase.WaitFile => $"{pose}: wait for file",
-            Phase.FlightLaunch => "flight: launch",
+            Phase.FlightSpawn => _spawnIndex >= 0 && _spawnIndex < _spawn.Vehicles.Count
+                ? $"flight: spawn {_spawnIndex + 1}/{_spawn.Vehicles.Count} '{_spawn.Vehicles[_spawnIndex]}'"
+                : "flight: spawn",
+            Phase.FlightLaunch => _launchAttempts > 1 ? $"flight: launch (attempt {_launchAttempts})" : "flight: launch",
             Phase.FlightFly => "flight: fly",
             _ => "done",
         };

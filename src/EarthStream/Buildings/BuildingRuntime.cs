@@ -200,8 +200,13 @@ internal static class BuildingRuntime
             return;
         }
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        PbrMaterialReference material = MakeMaterial(set.Material);
         string dir = _config.BuildingsSetPath;
+        PbrMaterialReference plain = MakeMaterial(set.Material);
+        PbrMaterialReference material = plain;
+        if (_config.BuildingsMaterials)
+            material = BuildingMaterials.TryMake(dir, set.Material, plain) ?? plain;
+        else
+            Log.Info("Buildings: materials: default (M7a): buildingsMaterials = false.");
         var byTile = set.Buildings.GroupBy(b => b.Tile).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
         var entries = new List<Entry>();
         var tiles = new List<TileGroup>();
@@ -279,7 +284,8 @@ internal static class BuildingRuntime
 
     /// <summary>
     /// M7a material, code only: the game's plain default textures (the ones it uses for its own part-model arrows), so
-    /// buildings are a uniform light grey with AO 1 and roughness 0.7. The site atlas (M7b) replaces this.
+    /// buildings are a uniform light grey with AO 1 and roughness 0.7. The site atlas (M7b, BuildingMaterials) replaces
+    /// it when the set has one, and this stays the fall-back.
     /// </summary>
     private static PbrMaterialReference MakeMaterial(string id)
     {
@@ -354,6 +360,7 @@ internal static class BuildingRuntime
             return;
         }
 
+        BuildingMaterials.VerifyBound();
         var watch = System.Diagnostics.Stopwatch.StartNew();
         doubleQuat ccf2Cce = body.GetCcf2Cce();
         double pixelsPerRadian = Math.Max(1, viewport.Height) / Math.Max(1e-3, (double)camera.GetFieldOfView());
@@ -562,7 +569,7 @@ internal static class BuildingRuntime
         }
         var spreads = _entries.Where(e => e.Placed).Select(e => e.Base.Spread).ToList();
         SpreadHistogram = BasePlacement.SpreadHistogram(spreads);
-        Status = $"drawing {Placed} buildings ({Skipped} skipped)";
+        Status = $"drawing {Placed} buildings ({Skipped} skipped); material: {BuildingMaterials.Status}";
         Log.Info($"Buildings: placed {Placed} of {_entries.Length} ({Skipped} skipped); base spread "
                  + string.Join(", ", BasePlacement.SpreadBinLabels.Select((l, i) => $"{l}: {SpreadHistogram[i]}")) + ".");
         foreach (string s in SkippedReasons.Take(20))

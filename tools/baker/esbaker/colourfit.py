@@ -16,8 +16,10 @@ the interior keeps the layer's own look.
 Fit order (each reference already corrected when it is used):
   1. Landsat <- stock         sigma 25 km, taper 150 km from the Landsat footprint edge
   2. NAIP <- NOAA             global fit + sigma 60 m field, taper 300 m from NOAA's edge and cutouts
-  3. aerials <- Landsat       sigma 400 m, taper 1.5 km from the aerial union's outer edge; NAIP also
-                              follows Landsat fully more than 1.5 km outside NOAA
+  3. Landsat <- aerials       sigma 400 m under the aerial union, extrapolated outward and faded
+                              over 20 km. The aerials themselves are never pulled to Landsat: the
+                              2026-12-13 version did that within 1.5 km of their edge, which covers
+                              the launch site, and made it ~1.2x brighter and warmer than NOAA.
 Every field is a function of ground position, so the correction is level- and gutter-consistent.
 """
 from __future__ import annotations
@@ -297,50 +299,80 @@ def fit_naip_to_noaa(naip, noaa, cell_global=8.0, cell_local=4.0, preview_dir: s
     return fit
 
 
-def fit_aerials_to_landsat(noaa, naip, landsat, cell=25.0, preview_dir: str | None = None):
-    """Low-frequency pull of both aerials to Landsat near the aerial union's outer edge."""
-    cf = naip.cfg.get("edge_pull", {})
+def fit_landsat_to_aerials(noaa, naip, landsat, cell=100.0, preview_dir: str | None = None):
+    """Low-frequency pull of Landsat to the aerial composite in and around the aerial footprint.
+
+    The aerials keep their own colour (NOAA is the site's colour reference). Landsat's tone curve is
+    brighter and warmer than the aerials (about x1.5 red, x1.4 green, x1.1 blue at Starbase), so the
+    earlier fit, which pulled the aerials to Landsat within 1.5 km of their outer edge, lifted the whole
+    launch site by that much (OLM-A is 400 m from the aerials' north edge) and clipped bright sand and
+    concrete. Now Landsat carries the gain field instead: LP[aerials] / LP[Landsat] at full strength
+    inside the aerial union (so the L10 -> L11 level change and the feathers match), extrapolated outward
+    from the nearest aerial land and fading to 1 over `taper_m`, a distance over which a smooth gain
+    change is not visible from the altitudes that show Landsat.
+    """
+    cf = landsat.cfg.get("aerial_match", {})
     sigma_m = float(cf.get("sigma_m", 400.0))
-    taper_m = float(cf.get("taper_m", 1500.0))
-    beyond_m = float(cf.get("beyond_m", 1500.0))
+    far_sigma_m = float(cf.get("far_sigma_m", 3000.0))
+    taper_m = float(cf.get("taper_m", 20000.0))
+    lo, hi = (float(x) for x in cf.get("clamp", (0.3, 3.0)))
     bn = layer_utm_bounds(noaa)
     bp = layer_utm_bounds(naip)
-    b = (min(bn[0], bp[0]) - 3000, min(bn[1], bp[1]) - 3000, max(bn[2], bp[2]) + 3000, max(bn[3], bp[3]) + 3000)
+    pad = taper_m + 2000.0
+    b = (min(bn[0], bp[0]) - pad, min(bn[1], bp[1]) - pad, max(bn[2], bp[2]) + pad, max(bn[3], bp[3]) + pad)
     t, lat, lon = utm_grid(*b, cell)
     cN, aN = sample_layer(noaa, lat, lon, cell, factors=True, colour_fit=True)
     cP, aP = sample_layer(naip, lat, lon, cell, factors=True, colour_fit=True)
-    # Detail-class composite, straight alpha "over" in linear light (NOAA on top).
     a = aN + aP * (1 - aN)
     A = (cN * aN[..., None] + cP * (aP * (1 - aN))[..., None]) / np.maximum(a, 1e-6)[..., None]
     Lc, aL = sample_layer(landsat, lat, lon, cell, factors=True, colour_fit=True)
     m = (a > 0.9) & (aL > 0.9)
+    if m.sum() < 50:
+        raise RuntimeError(f"aerials and Landsat overlap on only {int(m.sum())} land cells")
     _, rawN = sample_layer(noaa, lat, lon, cell, factors=False, colour_fit=False)
     _, rawP = sample_layer(naip, lat, lon, cell, factors=False, colour_fit=False)
-    d_union = fields.signed_distance((rawN > 0.5) | (rawP > 0.5), cell)
-    d_noaa = fields.signed_distance(rawN > 0.5, cell)
-    w_edge = smoothstep(taper_m, 0.0, d_union)
-    out = {}
-    for layer, w in ((noaa, w_edge),
-                     (naip, np.maximum(w_edge, smoothstep(-300.0, -beyond_m, d_noaa)))):
-        gain = gain_field(Lc, A, m, sigma_m / cell, w)
-        gf = GroundField(f"{layer.name}_gain_{landsat.name}", gain, UTM14, t, outside=np.ones(3, np.float32),
-                         meta={"reference": landsat.name, "sigma_m": sigma_m, "taper_m": taper_m})
-        fn = f"gain_{landsat.name}.npz"
-        gf.save(os.path.join(layer.fields_dir, fn))
-        _write_fit(layer, {"name": landsat.name, "sigma_m": sigma_m, "taper_m": taper_m, "gain_fields": [fn]})
-        layer.load_fields()
-        out[layer.name] = gain
-    log(f"aerials: Landsat pull fields {A.shape[:2]} at {cell} m, {int(m.sum())} support cells")
+    gain, w = aerial_match_gain(A, Lc, m, (rawN > 0.5) | (rawP > 0.5), cell, sigma_m, far_sigma_m, taper_m, (lo, hi))
+    gf = GroundField(f"{landsat.name}_gain_aerials", gain, UTM14, t, outside=np.ones(3, np.float32),
+                     meta={"reference": [noaa.name, naip.name], "sigma_m": sigma_m, "far_sigma_m": far_sigma_m,
+                           "taper_m": taper_m})
+    fn = "gain_aerials.npz"
+    gf.save(os.path.join(landsat.fields_dir, fn))
+    inside = m & (w >= 1.0)
+    stats = {"name": "aerials", "reference": [noaa.name, naip.name], "sigma_m": sigma_m, "taper_m": taper_m,
+             "support_cells": int(m.sum()),
+             "median_gain_inside": np.median(gain[inside], axis=0).round(3).tolist() if inside.any() else None,
+             "gain_fields": [fn]}
+    _write_fit(landsat, stats)
+    landsat.load_fields()
+    log(f"{landsat.name}: aerial match field {gain.shape[:2]} at {cell} m, {int(m.sum())} support cells, "
+        f"median gain under the aerials {stats['median_gain_inside']}")
     if preview_dir:
-        cN, aN = sample_layer(noaa, lat, lon, cell, factors=True, colour_fit=True)
-        cP, aP = sample_layer(naip, lat, lon, cell, factors=True, colour_fit=True)
-        a2 = aN + aP * (1 - aN)
-        A2 = (cN * aN[..., None] + cP * (aP * (1 - aN))[..., None]) / np.maximum(a2, 1e-6)[..., None]
+        Lc2, aL2 = sample_layer(landsat, lat, lon, cell, factors=True, colour_fit=True)
         before = A * a[..., None] + Lc * (aL * (1 - a))[..., None]
-        after = A2 * a2[..., None] + Lc * (aL * (1 - a2))[..., None]
-        _preview_rgb([Lc * aL[..., None], before, after], ["landsat", "aerials over landsat (before pull)", "after pull"],
-                     os.path.join(preview_dir, "fit_aerials_landsat.jpg"))
-    return out
+        after = A * a[..., None] + Lc2 * (aL2 * (1 - a))[..., None]
+        _preview_rgb([Lc * aL[..., None], Lc2 * aL2[..., None], before, after],
+                     ["landsat (before)", "landsat x aerial match", "aerials over landsat (before)", "after"],
+                     os.path.join(preview_dir, "fit_landsat_aerials.jpg"))
+    return stats
+
+
+def aerial_match_gain(ref, x, mask, union, cell, sigma_m, far_sigma_m, taper_m, clamp=(0.3, 3.0)):
+    """Gain field pulling x (Landsat) to ref (the aerials) on a grid, and its weight.
+
+    Inside `union` (the aerial footprint) the gain is the sigma_m low-pass ratio LP[ref m] / LP[x m];
+    where that has too little support (sea cut, gaps) it falls back to the far_sigma_m ratio and then to
+    the ratio over all support. Outside the union the same extrapolated ratio is faded to 1 over taper_m.
+    Returns (gain (H, W, 3), weight (H, W)).
+    """
+    r_near, c_near = fields.masked_lowpass_ratio(ref, x, mask, sigma_m / cell)
+    r_far, c_far = fields.masked_lowpass_ratio(ref, x, mask, far_sigma_m / cell, min_support=0.02)
+    r_all = ref[mask].sum(axis=0) / np.maximum(x[mask].sum(axis=0), 1e-6)
+    ratio = (c_near[..., None] * r_near
+             + (1 - c_near[..., None]) * (c_far[..., None] * r_far + (1 - c_far[..., None]) * r_all))
+    ratio = np.clip(ratio, *clamp)
+    d = fields.signed_distance(union, cell)
+    w = np.where(d >= 0, 1.0, smoothstep(taper_m, 0.0, -d)).astype(np.float32)
+    return (1.0 + (ratio - 1.0) * w[..., None]).astype(np.float32), w
 
 
 def _land(layer, lat, lon, margin_m):
@@ -386,8 +418,24 @@ def run_all(config, work_root: str, preview_dir: str | None = None):
     for l in (landsat, noaa, naip):
         reset_fits(l)
     for l in (landsat, noaa, naip):
-        l.load_fields(require=True)
+        l.load_fields(require=True, need_fill=False)   # the fill colour is made last, below
     res = {"stock": fit_landsat_to_stock(landsat, work_root, preview_dir=preview_dir)}
     res["naip_noaa"] = fit_naip_to_noaa(naip, noaa, preview_dir=preview_dir).tolist()
-    fit_aerials_to_landsat(noaa, naip, landsat, preview_dir=preview_dir)
+    res["landsat_aerials"] = fit_landsat_to_aerials(noaa, naip, landsat, preview_dir=preview_dir)
+    res["sea_fill"] = write_sea_fill_field(config, [noaa, naip], [noaa, naip, landsat])
     return res
+
+
+def write_sea_fill_field(config, by_priority, targets):
+    """The open-sea fill colour (water.beach_colour_field) into the fields folder of every layer with sea_fill."""
+    from .layers import SEA_FILL_FIELD
+    from .water import beach_colour_field
+    users = [l for l in targets if l.cfg.get("sea_fill")]
+    if not users:
+        return None
+    f = beach_colour_field(by_priority)
+    for l in users:
+        f.save(os.path.join(l.fields_dir, SEA_FILL_FIELD))
+        l.load_fields()
+    log(f"sea fill colour field {f.shape} for {[l.name for l in users]}, median beach {f.meta['median']}")
+    return f.meta

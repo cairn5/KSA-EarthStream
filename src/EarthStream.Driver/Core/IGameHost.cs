@@ -84,6 +84,25 @@ public interface IGameHost
     /// <summary>Switches the main camera to follow the controlled vehicle (orbit camera, no control change).</summary>
     void FollowVehicle();
 
+    /// <summary>The id of the vehicle the game controls now, or null (the empty sandbox).</summary>
+    string? ControlledVehicleId { get; }
+
+    /// <summary>
+    /// Builds <paramref name="candidate"/> from a vehicle save and queues its creation at <paramref name="start"/> (the game
+    /// applies it at its next input-event pass and gives it control). Never throws: a failure comes back as not queued,
+    /// with the reason in <see cref="SpawnResult.Detail"/>.
+    /// </summary>
+    SpawnResult SpawnVehicle(string body, FlightStart start, SpawnCandidate candidate);
+
+    /// <summary>One line about the controlled vehicle (id, parts, mass, position, speed, contact, physics). Must never throw.</summary>
+    string DescribeVehicle(string body);
+
+    /// <summary>The EarthStream predictor's status line, or a reason it cannot be read. Must never throw.</summary>
+    string PredictorStatus { get; }
+
+    /// <summary>Complete telemetry lines the predictor wrote since the last call (empty without a telemetry file). Must never throw.</summary>
+    IReadOnlyList<string> ReadPredictorTelemetry();
+
     void Log(DriverLogLevel level, string message);
 }
 

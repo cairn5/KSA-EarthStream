@@ -1,10 +1,9 @@
-using System.Text.Json;
 using EarthStream.Core.Clutter;
 using EarthStream.Core.Packs;
 
 namespace EarthStream.Clutter;
 
-/// <summary>One loaded mask with the layer it belongs to and that layer's thinning strength (0..1).</summary>
+/// <summary>One loaded mask with the layer it belongs to and its thinning strength (0..1).</summary>
 internal sealed record LoadedMask(string Layer, int Priority, string File, ClutterMask Mask, float Strength = 1f);
 
 /// <summary>
@@ -15,8 +14,9 @@ internal sealed record LoadedMask(string Layer, int Priority, string File, Clutt
 internal static class ClutterMasks
 {
     /// <summary>
-    /// <paramref name="strengthOverrides"/> (mod.toml clutterLayerStrength, by layer name) win over the layer's
-    /// clutter.json "strength"; a layer with neither thins at full strength.
+    /// A mask's strength is its own clutter.json "masks" entry "strength" (window masks have one), else the layer's
+    /// "strength", else 1. <paramref name="strengthOverrides"/> (mod.toml clutterLayerStrength, by layer name) win over
+    /// both, for every mask of that layer.
     /// </summary>
     public static List<LoadedMask> Load(string pyramid, List<string> warnings, IReadOnlyDictionary<string, float>? strengthOverrides = null)
     {
@@ -44,14 +44,17 @@ internal static class ClutterMasks
             if (info.Kind != "albedo")
                 continue;
             string name = string.IsNullOrEmpty(info.Name) ? Path.GetFileName(dir) : info.Name;
-            float strength = strengthOverrides != null && (strengthOverrides.TryGetValue(name, out float o) || strengthOverrides.TryGetValue(Path.GetFileName(dir), out o))
-                ? o
-                : ReadStrength(Path.Combine(dir, ClutterSidecar), warnings);
+            float o = 1f;
+            bool overridden = strengthOverrides != null
+                && (strengthOverrides.TryGetValue(name, out o) || strengthOverrides.TryGetValue(Path.GetFileName(dir), out o));
+            ClutterSidecar sidecar = overridden ? ClutterSidecar.Default : ReadSidecar(Path.Combine(dir, ClutterSidecar.FileName), warnings);
             foreach (string file in Directory.EnumerateFiles(dir, "*" + ClutterMask.Extension).Order(StringComparer.OrdinalIgnoreCase))
             {
                 try
                 {
-                    found.Add(new LoadedMask(name, info.Priority, Path.GetFileName(file), ClutterMask.Read(file), strength));
+                    string fileName = Path.GetFileName(file);
+                    float strength = overridden ? o : sidecar.StrengthOf(fileName);
+                    found.Add(new LoadedMask(name, info.Priority, fileName, ClutterMask.Read(file), strength));
                 }
                 catch (Exception ex)
                 {
@@ -59,8 +62,10 @@ internal static class ClutterMasks
                 }
             }
         }
-        // Shader order: highest priority first; the directory holds at most 8.
-        found = found.OrderByDescending(m => m.Priority).ThenBy(m => m.Layer, StringComparer.Ordinal).ThenBy(m => m.File, StringComparer.Ordinal).ToList();
+        // Shader order (ClutterDirectory.Order): highest priority first, a layer's finer masks (windows) before its main
+        // mask; the directory holds at most 8.
+        found = found.OrderByDescending(m => m.Priority).ThenBy(m => m.Layer, StringComparer.Ordinal)
+            .ThenByDescending(m => m.Mask.Level).ThenBy(m => m.File, StringComparer.Ordinal).ToList();
         if (found.Count > ClutterDirectory.MaxRegions)
         {
             warnings.Add($"{found.Count} masks found; only the {ClutterDirectory.MaxRegions} highest-priority ones are used");
@@ -69,27 +74,19 @@ internal static class ClutterMasks
         return found;
     }
 
-    public const string ClutterSidecar = "clutter.json";
-
-    /// <summary>The "strength" number of a layer's clutter.json (format.md §3b), 0..1; 1 when the file or key is missing.</summary>
-    public static float ReadStrength(string path, List<string> warnings)
+    /// <summary>A layer's clutter.json strengths (format.md §3b); defaults (1) when the file is missing or unreadable.</summary>
+    public static ClutterSidecar ReadSidecar(string path, List<string> warnings)
     {
         if (!File.Exists(path))
-            return 1f;
+            return ClutterSidecar.Default;
         try
         {
-            using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(path));
-            if (!doc.RootElement.TryGetProperty("strength", out JsonElement e))
-                return 1f;
-            double s = e.GetDouble();
-            if (double.IsFinite(s) && s >= 0 && s <= 1)
-                return (float)s;
-            warnings.Add($"{path}: strength {s} is outside 0..1; using 1");
+            return ClutterSidecar.Parse(File.ReadAllText(path), warnings, path);
         }
         catch (Exception ex)
         {
             warnings.Add($"{path}: {ex.Message}; strength 1");
+            return ClutterSidecar.Default;
         }
-        return 1f;
     }
 }

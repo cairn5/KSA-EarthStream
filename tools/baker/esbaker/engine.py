@@ -193,19 +193,44 @@ def _box3(a: np.ndarray) -> np.ndarray:
 def render_page(layer: Layer, page: Page, ids) -> np.ndarray | None:
     """Final RGBA8 page, or None when it holds no data."""
     res = composite(layer, page, ids)
-    if res is None:
+    fill = None
+    if layer.cfg.get("sea_fill") and layer.shores:
+        lat, lon = resample.texel_latlon(page)
+        fill = layer.sea_fill_alpha(lat, lon, texel_ground_size(page)).astype(np.float32)
+        if fill.max() < ALPHA_EPS:
+            fill = None
+    if res is None and fill is None:
         return None
-    rgb, alpha = res
+    if res is None:
+        rgb = np.zeros((PAGE_SIZE, PAGE_SIZE, 3), np.float32)
+        alpha = np.zeros((PAGE_SIZE, PAGE_SIZE), np.float32)
+    else:
+        rgb, alpha = res
+    if layer.cfg.get("encoding", "srgb") in ("srgb", "reflectance"):
+        lat, lon = resample.texel_latlon(page) if (layer.gains or fill is not None) else (None, None)
+        disp = layer.display_colour(rgb, lat, lon)
+        if fill is not None:
+            disp, alpha = over_fill(disp, alpha, layer.sea_fill_colour(lat, lon), fill)
+        enc = colour.linear_to_srgb(disp)
+    else:
+        enc = layer.encode(rgb)
     a8 = colour.quantise8(alpha)
     if not a8.any():
         return None
-    lat, lon = resample.texel_latlon(page) if layer.gains else (None, None)
-    enc = layer.encode(rgb, lat, lon)
     enc = fill_transparent(enc, a8 > 0)
     out = np.empty((PAGE_SIZE, PAGE_SIZE, 4), np.uint8)
     out[..., :3] = colour.quantise8(enc)
     out[..., 3] = a8
     return out
+
+
+def over_fill(disp: np.ndarray, alpha: np.ndarray, fill_rgb: np.ndarray, fill_alpha: np.ndarray):
+    """The photo (straight alpha) over the fill (colour per texel or one colour), in display-linear light."""
+    under = fill_alpha * (1.0 - alpha)
+    a = alpha + under
+    fill_rgb = np.broadcast_to(np.asarray(fill_rgb, np.float32), disp.shape)
+    rgb = (disp * alpha[..., None] + fill_rgb * under[..., None]) / np.maximum(a, 1e-6)[..., None]
+    return rgb.astype(np.float32), a.astype(np.float32)
 
 
 def _bake_job(args):
@@ -488,6 +513,8 @@ def write_layer_json(layer: Layer, keys):
                         "featherM": float(cfg.get("water_feather_m", 10.0)) if layer.shore is not None else 0.0,
                         "source": ("ndwi+polygon" if cfg.get("nir_band") else "polygon") if layer.shore is not None
                                   else ("source nodata" if cfg.get("source_type") == "reflectance" else "none")}
+    if cfg.get("sea_fill") and layer.shores:
+        meta["waterCut"]["seaFillM"] = float(cfg["sea_fill"].get("width_m", 400.0))
     if cfg.get("shore_from"):
         meta["waterCut"]["borrowedFrom"] = list(cfg["shore_from"])
         meta["waterCut"]["featherM"] = float(cfg.get("water_feather_m", 10.0))

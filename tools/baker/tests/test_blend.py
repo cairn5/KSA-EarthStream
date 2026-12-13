@@ -221,3 +221,87 @@ def test_borrowed_shore_cuts_coarse_layer_only_inside_the_field(tmp_path):
     f = layer.alpha_factor(lat, lon, 1.0)
     assert f[0] == pytest.approx(1.0) and f[1] == pytest.approx(0.0) and f[2] == pytest.approx(1.0)
     assert "shore:aerial" in layer.field_digests
+
+
+# ---- open-sea sand fill and the Landsat <- aerials pull --------------------------------------
+
+def _shore_layer(cfg_extra=None, edge=True):
+    """A synthetic aerial with a north-south waterline through OLM-A (sea east), 1 km of shore field each side."""
+    from esbaker.datum import Georef
+    g = Georef(UTM14)
+    cx, cy = g.forward(OLM_A[1], OLM_A[0])
+    n, cell = 1000, 2.0
+    t = Affine(cell, 0, float(cx) - n, 0, -cell, float(cy) + n)
+    x = (np.arange(n) + 0.5) * cell - n                     # metres east of the waterline
+    sd = np.clip(np.tile(-x.astype(np.float32), (n, 1)), -500.0, 500.0)
+    cfg = {"sea_fill": {"width_m": 400.0}, "feather_m": 250.0, "water_feather_m": 10.0}
+    cfg.update(cfg_extra or {})
+    layer = Layer("synthetic", cfg, {})
+    layer.shore = GroundField("shore", sd, UTM14, t, outside=500.0)
+    layer.shores = [layer.shore]
+    if edge:
+        layer.edge = GroundField("edge", np.full((4, 4), 1e6, np.float32), UTM14,
+                                 Affine(4000.0, 0, float(cx) - 8000, 0, -4000.0, float(cy) + 8000), outside=0.0)
+    return layer, g, (float(cx), float(cy))
+
+
+def _east_of(g, c, metres):
+    lon, lat = g.inverse(c[0] + np.asarray(metres, np.float64), np.full(len(metres), c[1]))
+    return lat, lon
+
+
+def test_sea_fill_ramps_out_to_sea_and_never_inland():
+    layer, g, c = _shore_layer()
+    lat, lon = _east_of(g, c, [-800.0, -100.0, -30.0, 0.0, 200.0, 399.0, 450.0])
+    f = layer.sea_fill_alpha(lat, lon, 1.0)
+    assert f[0] == pytest.approx(0.0)                       # 800 m inland: outside the field (+500): no fill
+    assert f[1] == pytest.approx(0.0)                       # 100 m inland: past the 60 m inland stop
+    assert f[2] > 0.3                                       # 30 m inland: under the photo, inside the stop ramp
+    assert f[3] == pytest.approx(1.0, abs=1e-3)             # at the waterline
+    assert f[4] == pytest.approx(0.5, abs=1e-3)             # halfway out
+    assert f[5] < 1e-4 and f[6] == 0.0                      # past width_m
+    # The fill lives inside the footprint feather: outside the edge field it is 0.
+    layer.edge = GroundField("edge", np.zeros((4, 4), np.float32), UTM14, layer.edge.transform, outside=0.0)
+    assert layer.sea_fill_alpha(lat, lon, 1.0).max() < 1e-5
+    # No sea_fill key or no shore: nothing.
+    assert Layer("x", {}, {}).sea_fill_alpha(lat, lon, 1.0) is None
+
+
+def test_sea_fill_fades_out_towards_the_end_of_the_shore_grid():
+    # A borrowed shore field ends somewhere along the coast: the fill must fade over width_m, not stop dead.
+    layer, g, c = _shore_layer(edge=False)
+    north = np.array([-1000.0, -900.0, -600.0, -400.0, -200.0, 0.0])         # metres from the grid's north edge
+    lon, lat = g.inverse(np.full(len(north), c[0]), c[1] + 1000.0 + north)
+    f = layer.sea_fill_alpha(lat, lon, 1.0)
+    assert f[-1] == pytest.approx(0.0, abs=1e-3)            # at the grid edge
+    assert np.all(np.diff(f) <= 1e-9)                       # rising away from it
+    assert f[0] == pytest.approx(1.0, abs=1e-3)             # far inside, at the waterline
+    assert f[3] == pytest.approx(1.0, abs=1e-3) and f[4] == pytest.approx(0.5, abs=1e-2)
+
+
+def test_over_fill_keeps_the_photo_and_fills_under_it():
+    disp = np.full((2, 2, 3), 0.2, np.float32)
+    alpha = np.array([[1.0, 0.0], [0.5, 0.0]], np.float32)
+    fill = np.array([[1.0, 1.0], [1.0, 0.25]], np.float32)
+    rgb, a = engine.over_fill(disp, alpha, np.array([0.6, 0.5, 0.4], np.float32), fill)
+    assert np.allclose(rgb[0, 0], 0.2) and a[0, 0] == 1.0                # opaque photo wins
+    assert np.allclose(rgb[0, 1], [0.6, 0.5, 0.4]) and a[0, 1] == 1.0    # fill alone
+    assert np.allclose(rgb[1, 0], [0.4, 0.35, 0.3]) and a[1, 0] == 1.0   # half and half
+    assert a[1, 1] == pytest.approx(0.25)
+
+
+def test_aerial_match_gain_pulls_landsat_inside_and_fades_out():
+    from esbaker.colourfit import aerial_match_gain
+    n, cell = 200, 100.0
+    x = np.full((n, n, 3), 0.4, np.float32)                       # Landsat
+    ref = x * np.array([0.5, 0.6, 0.9], np.float32)              # the aerials, darker and bluer
+    union = np.zeros((n, n), bool)
+    union[90:110, 90:110] = True                                  # a 2 x 2 km aerial footprint
+    mask = union.copy()
+    gain, w = aerial_match_gain(ref, x, mask, union, cell, 400.0, 3000.0, 5000.0)
+    assert np.allclose(gain[100, 100], [0.5, 0.6, 0.9], atol=1e-3)   # inside: full match
+    assert w[100, 100] == 1.0
+    assert np.allclose(gain[100, 160], 1.0)                          # 5 km beyond the edge: untouched
+    mid = gain[100, 135]                                             # 2.5 km out: partway
+    assert np.all(mid > [0.5, 0.6, 0.9]) and np.all(mid < 1.0)
+    assert np.all(np.diff(gain[100, 110:160, 0]) >= -1e-6)           # monotone back to 1

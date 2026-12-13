@@ -214,7 +214,52 @@ public static class ScenarioLoader
                 shots.Add(new FlightShot(name, agl, after, relAlt, GetNumber(rel, "heading", $"{p}.relativePose") ?? 0, relPitch, warm));
             }
         }
-        return new FlightSpec(flightStart, camera, trackHz, endAgl, endLost, timeout, shots);
+        return new FlightSpec(flightStart, camera, trackHz, endAgl, endLost, timeout, shots, ReadSpawn(e, path));
+    }
+
+    /// <summary>
+    /// The optional "spawn" block: { "when": "ifNone" | "always" | "never", "vehicles": ["Gemini7:capsule", ...],
+    /// "timeoutSeconds": 20 }. Absent keys take <see cref="VehicleSpawn.Default"/>.
+    /// </summary>
+    private static VehicleSpawn ReadSpawn(JsonElement flight, string flightPath)
+    {
+        VehicleSpawn fallback = VehicleSpawn.Default;
+        JsonElement e = Optional(flight, "spawn", flightPath, JsonValueKind.Object);
+        if (e.ValueKind != JsonValueKind.Object)
+            return fallback;
+        string path = $"{flightPath}.spawn";
+        string? whenText = GetString(e, "when", path);
+        SpawnWhen when = whenText?.ToLowerInvariant() switch
+        {
+            null => fallback.When,
+            "ifnone" or "if-none" => SpawnWhen.IfNone,
+            "always" => SpawnWhen.Always,
+            "never" => SpawnWhen.Never,
+            _ => throw new ScenarioException($"{path}.when: '{whenText}' is not 'ifNone', 'always' or 'never'"),
+        };
+
+        IReadOnlyList<SpawnCandidate> vehicles = fallback.Vehicles;
+        JsonElement list = Optional(e, "vehicles", path, JsonValueKind.Array);
+        if (list.ValueKind == JsonValueKind.Array)
+        {
+            var parsed = new List<SpawnCandidate>();
+            int i = 0;
+            foreach (JsonElement v in list.EnumerateArray())
+            {
+                string p = $"{path}.vehicles[{i++}]";
+                if (v.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(v.GetString()))
+                    throw new ScenarioException($"{p}: expected a vehicle save name");
+                parsed.Add(SpawnMath.ParseCandidate(v.GetString()!, p));
+            }
+            if (parsed.Count == 0 && when != SpawnWhen.Never)
+                throw new ScenarioException($"{path}.vehicles: needs at least one vehicle unless when is 'never'");
+            vehicles = parsed;
+        }
+
+        double timeout = GetNumber(e, "timeoutSeconds", path) ?? fallback.TimeoutSeconds;
+        if (timeout is <= 0 or > 300)
+            throw new ScenarioException($"{path}.timeoutSeconds: {timeout} is outside (0, 300]");
+        return new VehicleSpawn(when, vehicles, timeout);
     }
 
     private static Pose ReadPose(JsonElement e, string path, AltitudeReference defaultRef, string? defaultName = null)

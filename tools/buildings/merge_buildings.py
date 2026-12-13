@@ -213,6 +213,8 @@ def main(argv=None):
     ap.add_argument("--lod2", type=Path, default=Path(r"D:\KSAData\buildings\starbase_lod2"))
     ap.add_argument("--out", type=Path, default=Path(r"D:\KSAData\buildings\starbase_merged"))
     ap.add_argument("--plinth", type=float, default=M.PLINTH_M, help="foundation depth below each building's ground")
+    ap.add_argument("--no-materials", action="store_true",
+                    help="skip texture_buildings.py (the set then draws with the plain M7a material)")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, format="%(levelname)s %(message)s")
     t0 = time.time()
@@ -404,7 +406,13 @@ def main(argv=None):
     for p in problems[:20]:
         log.warning("problem: %s", p)
     log.info("wrote %s in %.1f s", out, time.time() - t0)
-    return 0 if not problems else 1
+    if problems:
+        return 1
+    if not args.no_materials:
+        # M7b: site atlas and atlas UVs (tools/buildings/texture_buildings.py); a failure leaves the plain set.
+        import texture_buildings
+        return texture_buildings.main(["--set", str(out)])
+    return 0
 
 
 if __name__ == "__main__":

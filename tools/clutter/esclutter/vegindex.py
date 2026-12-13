@@ -8,7 +8,10 @@ spectral index:
   optionally remapped by a per-layer linear calibration (gain, offset) so that two aerials
   flown in different seasons with different sensors use the same thresholds;
 - Landsat with only R, G, B on disk: the green-red normalised difference
-  GRNDI = (G - R) / (G + R) on surface reflectance.
+  GRNDI = (G - R) / (G + R) on surface reflectance;
+- "woody" on Landsat: GRNDI vegetated-ness times darkness, 1 - smoothstep(dark_lo, dark_hi, (R + G) / 2
+  reflectance). Closed tree canopy is both green and dark; grass, crops and open brush are as green but
+  brighter. Only a hint at 30 m, used as the "tall" tier of a two-tier density (two_tier below).
 
 Water, bare sand, roofs, roads and pads all sit well below the thresholds, so they come out 0.
 """
@@ -63,3 +66,23 @@ def quantile_fit(x, y, qs=None) -> tuple[float, float]:
     a = np.vstack([qx, np.ones_like(qx)]).T
     gain, offset = np.linalg.lstsq(a, qy, rcond=None)[0]
     return float(gain), float(offset)
+
+
+def woody(red_refl, green_refl, lo: float, hi: float, dark_lo: float, dark_hi: float):
+    """Per-pixel tall-vegetation proxy 0..1 from surface reflectance (see the module docstring)."""
+    r = np.asarray(red_refl, np.float32)
+    g = np.asarray(green_refl, np.float32)
+    green = smoothstep(lo, hi, grndi(r, g))
+    return green * (1.0 - smoothstep(dark_lo, dark_hi, 0.5 * (r + g)))
+
+
+def two_tier(green_frac, tall_frac, green_cap: float):
+    """Density R = min(green, cap) + (1 - cap) * tall, clipped to 0..1.
+
+    The mod's ecotype policies are smoothsteps of R (Grass 0.15-0.45, Shrub 0.2-0.6, SmallTree 0.45-0.9,
+    Tree 0.55-0.95). With cap = 0.6, green ground without tall vegetation tops out at R = 0.6: grass and
+    shrubs stay in full, small trees at most 13 %, big trees about 1 %; only ground that is also "tall"
+    reaches R = 1, where the policies' own caps apply. cap = 1 (and tall = 0) is the plain density.
+    """
+    g = np.minimum(np.asarray(green_frac, np.float32), np.float32(green_cap))
+    return np.clip(g + np.float32(1.0 - green_cap) * np.asarray(tall_frac, np.float32), 0.0, 1.0)

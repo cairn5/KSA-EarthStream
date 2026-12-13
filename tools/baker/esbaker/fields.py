@@ -79,6 +79,16 @@ class GroundField:
         x, y = self.georef.forward(lon, lat)
         return self.sample_xy(x, y)
 
+    def inset_m(self, lat, lon):
+        """Metres from each point to the nearest edge of the field's grid (negative outside it)."""
+        x, y = self.georef.forward(lon, lat)
+        inv = ~self.transform
+        col = inv.a * x + inv.b * y + inv.c
+        row = inv.d * x + inv.e * y + inv.f
+        h, w = self.array.shape[:2]
+        cells = np.minimum(np.minimum(col, w - col), np.minimum(row, h - row))
+        return cells * abs(self.transform.a)
+
     # ---- persistence -----------------------------------------------------------------
     def save(self, path: str):
         os.makedirs(os.path.dirname(path), exist_ok=True)

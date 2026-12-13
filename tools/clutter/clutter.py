@@ -42,9 +42,26 @@ def cmd_bake(args, cfg, bcfg):
             if not os.path.isdir(os.path.join(pyr, name)):
                 print(f"skip {name}: not in {pyr}")
                 continue
-            spec = bake.LayerSpec.from_cfg(name, cfg["layers"][name])
+            spec = bake.LayerSpec.from_cfg(name, cfg["layers"][name], _scale(bcfg, name))
             bake.bake_layer(spec, bcfg, pyr, cfg["paths"]["work"])
     return 0
+
+
+def _scale(bcfg, name: str) -> float:
+    """Source DN -> reflectance of a layer (the baker's `scale`; 1 for 8-bit aerials)."""
+    return float(bcfg["layers"].get(name, {}).get("scale", 1.0))
+
+
+def _mask_strengths(layer_dir: str, default: float) -> dict:
+    """file -> strength from clutter.json (a mask's own strength, e.g. a window's, else the layer's)."""
+    import json
+    p = os.path.join(layer_dir, "clutter.json")
+    if not os.path.isfile(p):
+        return {}
+    with open(p, encoding="utf-8") as f:
+        doc = json.load(f)
+    layer = float(doc.get("strength", default))
+    return {m["file"]: float(m.get("strength", layer)) for m in doc.get("masks", [])}
 
 
 def _overview_samples(src, params, factor, lat, lon):
@@ -105,6 +122,7 @@ def cmd_preview(args, cfg, bcfg):
             pack = os.path.join(layer_dir, f"f{m.face}", f"L{m.level}.pack")
             out = os.path.join(out_dir, f"{tag}_{name}_{os.path.splitext(fn)[0]}.jpg")
             strength = float(cfg["layers"].get(name, {}).get("strength", 1.0))
+            strength = _mask_strengths(layer_dir, strength).get(fn, strength)
             preview.render(m, pack, out, max_side=args.max_side, strength=strength)
             print(out)
     return 0

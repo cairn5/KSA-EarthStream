@@ -118,6 +118,9 @@ buildingsMinPixels = 0
 buildingsMaxKm = 0
 # Also draw buildings into the small vessel reflection probes.
 buildingsInProbes = false
+# The set's site atlas (roofs from the 2022 ortho, wall trims; tools\buildings\texture_buildings.py) when it has one;
+# false = the plain grey material.
+buildingsMaterials = true
 
 # ---- Trajectory prediction and prefetch (M5b, research 07). Needs the imagery. Off in safe mode. ----
 # While the controlled vehicle can reach the ground (in the atmosphere, or periapsis below the air), a worker thread

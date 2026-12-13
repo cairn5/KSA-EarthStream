@@ -264,3 +264,40 @@ D:\KSAData\venv\Scripts\python.exe tools\buildings\preview_buildings.py --build 
 * `manifest.json` (version 2) lists tiles, buildings, meshes, keys, LOD settings and the attribution; `report.json`
   and `buildings.csv` summarise the choice. The merge reads every tile back and fails on any mismatch.
 * Tests: `pytest tools\buildings\tests` (test_merge.py covers the selection, plinth, outlines and glb round trip).
+
+## Materials: site atlas (M7b, research 06 §5.3)
+
+`merge_buildings.py` ends by running `texture_buildings.py` (skip it with `--no-materials`); it can also be rerun on
+its own, and it keeps the merge's trim-UV tiles in `trim\` so it can run again without a new merge:
+
+```
+D:\KSAData\venv\Scripts\python.exe tools\buildings\texture_buildings.py        # about 40 s
+D:\KSAData\venv\Scripts\python.exe tools\buildings\preview_materials.py        # before/after renders, about 5 min
+dotnet run --project tools\buildings\TextureCheck                              # loads the textures with the game's code
+```
+
+* **One material for the whole set** (the merged mesh's vertex layout is fixed, so no vertex colours): a 4096 x 2048
+  diffuse atlas (sRGB values in R8G8B8A8_UNORM, as the game's mesh shader applies gammaToLinear) and 2048 x 1024
+  normal and AoRoughMetal maps (R = AO, G = roughness, B = metallic), each as a KTX2 with a full mip chain and a PNG.
+* **Rows 0-767: 16 procedural wall trims** (`esbuildings\trims.py`), one storey (3 m) in 48 rows, repeating in U every
+  256 m: white, light, dark and black corrugated metal, white and grey insulated panels, black and white siding, tan
+  and grey stucco, Airstream aluminium, shipping container, concrete, stainless tank steel, white tank, tent fabric.
+  Trims are chosen per building (`esbuildings\materials.py`) from OSM tags (`building`, `man_made`, `building:colour`),
+  shape (tanks), height and the photo's roof brightness; houses get a stable hashed mix that favours the dark
+  village siding. Tanks and display vehicles are stainless (metallic 1, roughness 0.3).
+* **Rows 768-831: a palette** of 8 x 8 cells for roofs with no usable photo (a plain colour by category).
+* **Rows 832-2047: roof crops** from the NOAA 2022 ortho (0.25 m), or NAIP 2024 (0.6 m) for buildings put up after
+  the NOAA flight (manifest flag `post2023`, a LoD1 "2023" reason, or inside the baker's NAIP override polygons).
+  Each crop is an oriented rectangle around the roof, packed with a skyline packer at the finest metres per texel
+  that fits (0.25 m now). Neither photo is a true ortho: a roof at height h appears displaced by k·h; k is fitted per
+  photo by sliding tall buildings' outlines over the image edges (`estimate_lean`), spread to every building by a
+  distance-weighted field, and applied to the roof UVs. A roof whose photo looks like vegetation or like the ground
+  around it is tried in the other photo, then falls back to the palette; tall LoD1 buildings the 2023 lidar barely
+  saw (Mega Bay 2, the Gigabay) are not in either photo finished and take the palette directly.
+* Outputs in the set: `tiles\*.glb` with atlas UVs (`extras.uvLayout = earthstream-site-atlas-1`), `materials\`
+  (`materials.json`, the KTX2 and PNG files, `atlas_preview.jpg`), `manifest.json` gains `materials` and per building
+  `material` and `palette`, and `report_materials.json` gives each building's choice, source and lean.
+* The mod (`src\EarthStream\Buildings\BuildingMaterials.cs`) registers the three textures from these files before
+  the game binds its assets, and keeps the plain M7a material when anything is missing, mismatched (`built` in
+  `manifest.json` and `materials.json` must agree) or fails to load or bind. `buildingsMaterials = false` turns it off.
+* Tests: `pytest tools\buildings\tests` (test_materials.py: KTX2, mips, trims, packing, UV remap, choice, lean).

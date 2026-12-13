@@ -174,7 +174,19 @@ function Format-Step($Result) {
     $shots = @(Get-EsProp $Result 'shots' | Where-Object { $_ })
     $ok = @($shots | Where-Object { Get-EsProp $_ 'ok' }).Count
     $planned = Get-EsProp $Result 'shotsPlanned'
-    return "driver $(Get-EsProp $Result 'status'), step '$(Get-EsProp $Result 'step')', shots $ok/$planned"
+    $text = "driver $(Get-EsProp $Result 'status'), step '$(Get-EsProp $Result 'step')', shots $ok/$planned"
+    $flight = Get-EsProp $Result 'flight'
+    if ($flight) {
+        $text += ", flight $(Get-EsProp $flight 'outcome')"
+        $vehicle = Get-EsProp $flight 'vehicleId'
+        if ($vehicle) { $text += " ($vehicle)" }
+        $track = @(Get-EsProp $flight 'track' | Where-Object { $_ })
+        if ($track.Count -gt 0) {
+            $last = $track[$track.Count - 1]
+            $text += (", AGL {0:F0} m at {1:F0} m/s" -f [double](Get-EsProp $last 'aglM'), [double](Get-EsProp $last 'speedMps'))
+        }
+    }
+    return $text
 }
 
 # One look at the running game: its process tree, visible windows and the driver's report.
@@ -445,6 +457,30 @@ function Invoke-WindowedRun {
             Write-Host ("sun: target {0} deg {1}, achieved {2} deg, outcome {3}{4}" -f (Get-EsProp $sun 'targetDeg'), (Get-EsProp $sun 'phase'),
                 $(if ($null -ne (Get-EsProp $sun 'achievedDeg')) { [Math]::Round([double](Get-EsProp $sun 'achievedDeg'), 2) } else { '?' }),
                 (Get-EsProp $sun 'outcome'), $(if (Get-EsProp $sun 'fallback') { " ($(Get-EsProp $sun 'fallback'))" } else { '' }))
+        }
+        $flight = Get-EsProp $result 'flight'
+        if ($flight) {
+            Write-Host "flight: $(Get-EsProp $flight 'outcome'), vehicle $(Get-EsProp $flight 'vehicleId')"
+            $spawn = Get-EsProp $flight 'spawn'
+            if ($spawn) {
+                foreach ($attempt in @(Get-EsProp $spawn 'attempts')) {
+                    if ($attempt) { Write-Host ("  spawn {0}: {1} - {2}" -f (Get-EsProp $attempt 'candidate'), (Get-EsProp $attempt 'outcome'), (Get-EsProp $attempt 'detail')) }
+                }
+            }
+            $launch = Get-EsProp $flight 'launch'
+            if ($launch) {
+                Write-Host ("  launch: {0} after {1} teleport(s), altitude error {2:F0} m" -f (Get-EsProp $launch 'outcome'), (Get-EsProp $launch 'attempts'), [double](Get-EsProp $launch 'errorM'))
+            }
+            $impact = Get-EsProp $flight 'impact'
+            if ($impact) {
+                Write-Host ("  end: {0} at {1:F5},{2:F5}, last AGL {3:F0} m" -f (Get-EsProp $impact 'how'), [double](Get-EsProp $impact 'latitude'), [double](Get-EsProp $impact 'longitude'), [double](Get-EsProp $impact 'lastAglM'))
+            }
+            $predictor = Get-EsProp $flight 'predictor'
+            if ($predictor) {
+                Write-Host "  predictor: $(Get-EsProp $predictor 'status')"
+                $planError = Get-EsProp $predictor 'lastPlanErrorKm'
+                if ($null -ne $planError) { Write-Host ("  last plan error: {0:F3} km" -f [double]$planError) }
+            }
         }
         foreach ($shot in @(Get-EsProp $result 'shots')) {
             if (-not $shot) { continue }

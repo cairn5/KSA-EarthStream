@@ -9,7 +9,7 @@
 work = "D:/KSAData/work/clutter"
 previews = "D:/KSAData/previews/clutter"
 # Every pyramid the masks are written into (the mod reads the one its `pyramid` key points at).
-pyramids = ["D:/KSAData/pyramid", "D:/KSAData/pyramid_blend"]
+pyramids = ["D:/KSAData/pyramid", "D:/KSAData/pyramid_blend", "D:/KSAData/pyramid_blend2"]
 
 [layers.starbase_noaa2022]
 index = "ndvi"          # bands 1 (red) and 4 (NIR)
@@ -22,6 +22,11 @@ hi = 0.28
 k = 4                   # 0.25 m -> 1 m intermediate
 level = 14              # ~2.8 m texels at Starbase
 sub = 3
+# Two-tier density (esclutter.vegindex.two_tier): NDVI says "green", not "tall", and the real vegetation
+# here is grass, brush and tidal-flat scrub, so green ground tops out at R = 0.6. Grass and shrubs keep
+# their full density (their policies saturate by 0.45 / 0.6), small trees keep at most 13 %, and the
+# Tree ecotype (stock pines) about 1 % (it was 30 % on the green lomas at R = 1).
+green_cap = 0.6
 
 [layers.starbase_naip2024]
 index = "ndvi"
@@ -36,6 +41,7 @@ hi = 0.28
 k = 3                   # 0.6 m -> 1.8 m
 level = 14
 sub = 3
+green_cap = 0.6         # as NOAA
 
 [layers.gulf_landsat202507]
 index = "grndi"         # (G - R) / (G + R) on reflectance; Landsat has no NIR on disk
@@ -52,3 +58,32 @@ hi = 0.04
 k = 6                   # 27 m -> ~165 m
 level = 7               # ~350 m texels
 sub = 3
+
+# Starbase window: a finer (L10, ~44 m) Landsat mask over the Rio Grande delta coast, read before the L7
+# regional mask. The real ground here is tidal flat, lagoon, grass and thornscrub; there is no pine forest,
+# yet at strength 0.4 the regional mask kept ~64 % of the stock pines. Inside the window:
+#  - strength 1 and a two-tier density: green ground tops out at R = 0.6 (grass, shrubs kept, pines ~1 %),
+#    and only "woody" pixels (GRNDI 0.02-0.06 and dark, (R + G) / 2 reflectance below 0.055-0.08: closed
+#    canopy such as the resaca woods) reach R = 1, where the policies' own caps apply;
+#  - water = "bare": Landsat nodata (sea, Laguna Madre, Bahia Grande) counts as covered bare ground, so the
+#    stock clutter also goes from KSA land that is really water (the 3-5 km strip east of the real beach);
+#  - coverage is the box itself, feathered over 4 km inside its edge, so the regional mask takes over
+#    smoothly outside.
+# Measured on the window's land pixels (2026-12-13): Tree keep 0.64 -> 0.03, SmallTree 0.09, Grass ~0.55.
+[[layers.gulf_landsat202507.windows]]
+name = "starbase"
+bbox = [25.84, 26.45, -97.75, -97.02]   # lat min, lat max, lon min, lon max (one cube face: 3)
+level = 10
+sub = 3
+k = 2                   # 27 m -> 54 m intermediate
+feather_m = 4000.0
+strength = 1.0
+water = "bare"
+green_cap = 0.6
+lo = -0.08              # GRNDI green ramp (a little more lenient than the regional -0.08..0.04)
+hi = 0.02
+tall_lo = 0.02          # "woody": GRNDI ramp ...
+tall_hi = 0.06
+dark_lo = 0.055         # ... times darkness on (R + G) / 2 surface reflectance
+dark_hi = 0.08
+

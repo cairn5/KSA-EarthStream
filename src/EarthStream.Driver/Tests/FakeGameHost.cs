@@ -70,6 +70,11 @@ internal sealed class FakeGameHost : IGameHost
         }
         if (_captureFramesLeft > 0 && --_captureFramesLeft == 0 && !NeverSaveFiles)
             _fileDelayFrames = 2;
+        if (_spawnFramesLeft > 0 && --_spawnFramesLeft == 0)
+        {
+            ControlledVehicleId = _pendingSpawn;
+            _pendingSpawn = null;
+        }
         if (_fileDelayFrames > 0 && --_fileDelayFrames == 0)
         {
             _files.Add($@"C:\shots\ksa_{++_shotCounter:000}.png");
@@ -155,20 +160,77 @@ internal sealed class FakeGameHost : IGameHost
     public string? LaunchVehicle(string body, FlightStart start)
     {
         Launches.Add(start);
-        if (RefuseLaunch)
+        if (RefuseLaunch || ControlledVehicleId == null)
             return null;
+        if (IgnoreTeleports > 0)
+        {
+            IgnoreTeleports--;
+            return ControlledVehicleId;
+        }
         _start = start;
         _launchSim = SimTimeSeconds;
-        return "fake-vehicle";
+        return ControlledVehicleId;
     }
 
     public VehicleSample SampleVehicle(string body, string vehicleId)
     {
-        FlightStart s = _start!;
+        if (ControlledVehicleId == null || ControlledVehicleId != vehicleId)
+            return new VehicleSample(SimTimeSeconds, double.NaN, double.NaN, double.NaN, double.NaN, double.NaN, double.NaN, Lost: true);
+        if (_start is not { } s)
+            return new VehicleSample(SimTimeSeconds, 25.99, -97.16, 65.0, 0.0, 0.0, 9.8, Lost: false); // still on the pad
         double alt = Math.Max(0, s.AltitudeM - FallSpeed * (SimTimeSeconds - _launchSim));
         double agl = Math.Max(0, alt - 65.0);
         bool lost = LoseVehicleBelowAgl is { } below && agl < below;
         return new VehicleSample(SimTimeSeconds, s.Latitude, s.Longitude, alt, agl, FallSpeed, 9.8, lost);
+    }
+
+    // ---- spawn: the sandbox may start without a vehicle ----
+
+    /// <summary>The controlled vehicle; null models the test profile's empty sandbox.</summary>
+    public string? ControlledVehicleId { get; set; } = "fake-vehicle";
+
+    /// <summary>Saves the fake cannot build (SpawnVehicle refuses them).</summary>
+    public HashSet<string> RefuseSaves { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Saves that are queued but never appear (the game dropped the creation).</summary>
+    public HashSet<string> NeverAppear { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Frames between a queued spawn and the vehicle taking control.</summary>
+    public int SpawnFrames { get; set; } = 2;
+
+    /// <summary>Launch teleports the fake ignores (the vehicle stays on the pad) before it honours one.</summary>
+    public int IgnoreTeleports { get; set; }
+
+    public List<SpawnCandidate> Spawns { get; } = [];
+    private int _spawnFramesLeft = -1;
+    private string? _pendingSpawn;
+
+    public SpawnResult SpawnVehicle(string body, FlightStart start, SpawnCandidate candidate)
+    {
+        Spawns.Add(candidate);
+        if (RefuseSaves.Contains(candidate.Save))
+            return new SpawnResult(false, null, $"no save '{candidate.Save}'");
+        string id = SpawnMath.UniqueId(n => n == ControlledVehicleId || n == _pendingSpawn);
+        if (!NeverAppear.Contains(candidate.Save))
+        {
+            _pendingSpawn = id;
+            _spawnFramesLeft = SpawnFrames;
+        }
+        return new SpawnResult(true, id, $"fake {candidate}");
+    }
+
+    public string DescribeVehicle(string body) => $"fake vehicle={ControlledVehicleId ?? "none"}";
+
+    public string PredictorStatus { get; set; } = "waiting for a vehicle that can reach the ground";
+
+    /// <summary>Lines the next ReadPredictorTelemetry call returns.</summary>
+    public List<string> PendingTelemetry { get; } = [];
+
+    public IReadOnlyList<string> ReadPredictorTelemetry()
+    {
+        var lines = PendingTelemetry.ToList();
+        PendingTelemetry.Clear();
+        return lines;
     }
 
     public void FollowVehicle() => Follows++;

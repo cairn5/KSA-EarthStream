@@ -106,6 +106,58 @@ public static class ClutterTests
     }
 
     [Test]
+    public static void DirectoryPutsAWindowBeforeItsLayersMainMask()
+    {
+        // Same layer and priority: the finer window mask (L10) must be read before the regional L7 mask, whatever
+        // order the files were found in, so the window decides inside its box and hands its feather on.
+        var regions = ClutterDirectory.Order(
+        [
+            new ClutterRegion(3, 7, 10, 20, 30, 40, 5, 10, "gulf_landsat202507", 0.4f),
+            new ClutterRegion(3, 10, 80, 160, 30, 40, 8, 10, "gulf_landsat202507", 1f),
+            new ClutterRegion(3, 14, 1, 2, 3, 4, 6, 100, "starbase_noaa2022"),
+        ]);
+        Assert.Equal("starbase_noaa2022", regions[0].Name);
+        Assert.Equal(10, regions[1].Level);
+        Assert.Equal(7, regions[2].Level);
+        float[] t = ClutterDirectory.Build(regions);
+        Assert.Equal(1f, t[8 + 7]);     // window strength
+        Assert.Equal(0.4f, t[16 + 7]);  // regional strength
+    }
+
+    [Test]
+    public static void WindowHandsItsFeatherToTheRegionalMask()
+    {
+        // A strength-1 window over bare ground (R 0) with coverage 0.5, over a strength-0.4 regional mask fully covering
+        // the same ground: keep = 0.5 * 0 + 0.5 * (1 - 0.4) = 0.3 for a policy that removes everything on bare ground.
+        ClutterMask window = Uniform(3, 10, 1000, 2000, 8, 8, 0, 128);
+        ClutterMask regional = Uniform(3, 7, 125, 250, 4, 4, 0, 255);
+        var regions = ClutterDirectory.Order(
+        [
+            new ClutterRegion(3, 7, 125, 250, 4, 4, 1, 10, "landsat", 0.4f),
+            new ClutterRegion(3, 10, 1000, 2000, 8, 8, 0, 10, "landsat", 1f),
+        ]);
+        ClutterMask[] masks = regions.Select(r => r.Level == 10 ? window : regional).ToArray();
+        float keep = Keep(regions, masks, TexelDir(window, 4, 4), new ClutterPolicy(0.5f, 0.9f, 0.3f, true));
+        Assert.Near(0.5 * 0.0 + (1 - 128 / 255.0) * 0.6 + 0.0, keep, 2e-3);
+    }
+
+    [Test]
+    public static void SidecarStrengthsPerMaskAndLayer()
+    {
+        var warnings = new List<string>();
+        ClutterSidecar s = ClutterSidecar.Parse(
+            "{\"layer\": \"gulf\", \"strength\": 0.4, \"masks\": [{\"file\": \"clutter_L7.esmk\"}, "
+            + "{\"file\": \"clutter_starbase_L10.esmk\", \"strength\": 1.0}, {\"file\": \"x.esmk\", \"strength\": 7}]}", warnings);
+        Assert.Near(0.4, s.StrengthOf("clutter_L7.esmk"), 1e-6);
+        Assert.Near(1.0, s.StrengthOf("CLUTTER_STARBASE_L10.esmk"), 1e-6);
+        Assert.Near(0.4, s.StrengthOf("x.esmk"), 1e-6);         // out of range: the layer's value, with a warning
+        Assert.Near(0.4, s.StrengthOf("unlisted.esmk"), 1e-6);
+        Assert.Equal(1, warnings.Count);
+        ClutterSidecar d = ClutterSidecar.Parse("{\"masks\": []}", warnings);
+        Assert.Near(1.0, d.StrengthOf("clutter_L14.esmk"), 1e-6);
+    }
+
+    [Test]
     public static void KeepFollowsDensityCoverageAndCap()
     {
         var full = new ClutterPolicy(0.2f, 0.6f, 1f, true);

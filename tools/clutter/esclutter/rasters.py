@@ -30,7 +30,7 @@ STRIP = 2048  # about this many source rows per read (rounded down to a multiple
 
 @dataclass
 class IndexParams:
-    kind: str            # "ndvi" (aerial with NIR) or "grndi" (Landsat R, G)
+    kind: str            # "ndvi" (aerial with NIR), "grndi" (Landsat R, G) or "woody" (Landsat, vegindex.woody)
     lo: float
     hi: float
     gain: float = 1.0    # index' = gain * index + offset before the smoothstep (aerial calibration)
@@ -39,6 +39,9 @@ class IndexParams:
     red_band: int = 1
     green_band: int = 2
     nir_band: int = 4
+    dark_lo: float = 0.0     # "woody": brightness ramp on (R + G) / 2 surface reflectance
+    dark_hi: float = 0.0
+    scale: float = 1.0       # "woody": source DN -> reflectance (the baker's Landsat `scale`)
 
     def key(self) -> str:
         return hashlib.sha1(json.dumps(self.__dict__, sort_keys=True).encode()).hexdigest()[:12]
@@ -90,7 +93,7 @@ def build(src: Source, params: IndexParams, work: str, log=print) -> VegRaster:
             return VegRaster(src, params.k, z["V"], z["C"])
     if params.kind == "ndvi":
         V, C = _build_aerial(src, params)
-    elif params.kind == "grndi":
+    elif params.kind in ("grndi", "woody"):
         V, C = _build_reflectance(src, params)
     else:
         raise ValueError(f"unknown index kind {params.kind!r}")
@@ -139,7 +142,11 @@ def _build_reflectance(src: Source, p: IndexParams):
             for ds, b in ((dr, red), (dg, green)):
                 if ds.nodata is not None:
                     valid &= b != ds.nodata
-            veg = p.veg(vegindex.grndi(red, green))
+            if p.kind == "woody":
+                sc = np.float32(p.scale)
+                veg = vegindex.woody(red * sc, green * sc, p.lo, p.hi, p.dark_lo, p.dark_hi)
+            else:
+                veg = p.veg(vegindex.grndi(red, green))
             _accumulate(out, veg, valid.astype(np.float32), p.k)
     return np.concatenate([o[0] for o in out]), np.concatenate([o[1] for o in out])
 

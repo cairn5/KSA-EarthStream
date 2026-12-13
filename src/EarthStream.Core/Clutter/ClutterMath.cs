@@ -51,9 +51,14 @@ public static class ClutterDirectory
     public const int Width = 16;
     public const int MaxRegions = Width / 2;
 
-    /// <summary>Regions in shader order (priority descending, then name), at most <see cref="MaxRegions"/>.</summary>
+    /// <summary>
+    /// Regions in shader order (priority descending, then name, then finer level first), at most <see cref="MaxRegions"/>.
+    /// Within one layer the finer mask comes first: a window mask (format.md §3b) covers its box and hands what it does
+    /// not cover (its feather) on to the layer's coarser main mask.
+    /// </summary>
     public static List<ClutterRegion> Order(IEnumerable<ClutterRegion> regions) =>
-        regions.OrderByDescending(r => r.Priority).ThenBy(r => r.Name, StringComparer.Ordinal).Take(MaxRegions).ToList();
+        regions.OrderByDescending(r => r.Priority).ThenBy(r => r.Name, StringComparer.Ordinal).ThenByDescending(r => r.Level)
+            .Take(MaxRegions).ToList();
 
     public static float[] Build(IReadOnlyList<ClutterRegion> ordered)
     {

@@ -41,3 +41,20 @@ coverage > 0.9). Measured with s = 0.4 (ShaderCheck selftest prints it): trees k
 on average under Landsat. Under NOAA and NAIP at s = 1, trees keep 0.06 and grass 0.25-0.28.
 The previews' last two panels show the mod's actual keep for the Grass and Tree policies at the
 layer's strength.
+
+**Two-tier density and the Starbase window (2026-12-13, after the 08:30 in-game runs).** The stock "Tree"
+ecotype is pine forest; around Starbase the real ground is tidal flat, lagoon, grass and thornscrub.
+- `green_cap` (NOAA, NAIP and the window: 0.6) makes R two-tier: `min(green, cap) + (1 - cap)·tall`. Green
+  ground without tall vegetation tops out at R = 0.6, so Grass and Shrub keep their full density (their
+  policies saturate by 0.45 / 0.6), SmallTree keeps at most 13 % and Tree about 1 % (it was 30 % on green
+  lomas). The aerials have no "tall" index, so under them only the cap applies.
+- `[[layers.gulf_landsat202507.windows]]` "starbase" is a second Landsat mask at L10 (~44 m) over the Rio
+  Grande delta coast (25.84-26.45 N, 97.75-97.02 W), strength 1, read by the mod before the L7 regional mask
+  (finer level first). Its "tall" tier is the "woody" index (GRNDI 0.02-0.06 times darkness on (R + G) / 2
+  reflectance 0.055-0.08: closed canopy such as the resaca woods). Its coverage is the box feathered over
+  4 km inside its edge, so the regional mask (strength 0.4) takes over smoothly outside; and with
+  `water = "bare"` Landsat nodata (sea, Laguna Madre, Bahia Grande) counts as covered bare ground, which
+  also clears the stock clutter from the 3-5 km of KSA land east of the real beach (datum A).
+- Each window's strength is written into its `masks` entry in clutter.json (format.md §3b); mod.toml
+  `clutterLayerStrength` still overrides every mask of a layer.
+

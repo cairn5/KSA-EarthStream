@@ -36,6 +36,15 @@ Layers, levels, priorities, tone curves and paths live in `config/layers.toml`. 
    - Transparent texels get colour bled in from their neighbours, so runtime bilinear filtering does not darken coastlines.
    - Uniform pages are stored as 4-byte constants. Empty pages are not stored.
 
+## Blending (research 04)
+
+Before a blended bake, `bake.py fields all` (footprint edge and open-sea shore distance fields) and `bake.py fit` (colour fields) write their results under `work\<layer>\fields`; every page bake reads them, and their digests are part of each page's signature, so a refit re-bakes what it touches. `fit` runs, in order:
+
+1. Landsat <- stock Earth_Diffuse near the Landsat box edge (25 km low-pass, 150 km taper).
+2. NAIP <- NOAA: a global per-channel gain plus a 60 m low-pass field near NOAA's edge and cutouts.
+3. Landsat <- aerials (`aerial_match` in layers.toml): under the NOAA/NAIP footprint Landsat is pulled to the aerial composite at 400 m low-pass, so the L10 -> L11 change and the feathers match; outside, the ratio is extrapolated from the nearest aerial land and fades to 1 over 20 km. The aerials are never pulled to Landsat. (Until 2026-12-13 they were, within 1.5 km of their edge, which covers the launch site: NOAA came out about x1.5 red, x1.4 green, x1.1 blue in linear light, clipping sand and concrete. That was the washed-out site in the 08:28 starbase-descent run.)
+4. The sea-fill colour field (`fields\sea_fill.npz`, the same in every layer with `sea_fill`): the photographed beach 5-40 m landward of each aerial's waterline, NOAA first, averaged along the shore and carried out to sea. Under the open-sea cut those layers paint it with alpha 1 at the waterline fading to 0 `width_m` (400 m) out, so the beach widens softly into KSA's stock land (datum A) instead of ending in a hard line.
+
 ## Layer specifics
 
 - **starbase_noaa2022.** L11..L18, priority 100. Uses RGB from the RGBN COGs, with coverage from the GDAL mask. Inside `config/naip_override_polygons.json` (Pad B and the Gigabay, buffered hulls of OSM features), alpha fades to 0 over 12 m so the runtime shows NAIP 2024 there.

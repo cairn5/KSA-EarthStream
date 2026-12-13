@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- TextureCheck: loads the building materials (materials\materials.json of a set) through the game's own texture
+       code offline: RenderCore.TextureAsset with the load options TextureReference.ReadAsset uses (KTX2 through
+       libktx, PNG through stb), then TextureReference.Load() itself, as BuildingMaterials does in the game. No Vulkan
+       device, no game launch. Run: dotnet run, project tools\buildings\TextureCheck, optional argument SETDIR
+       Game DLLs are referenced with Private=false and resolved from $(KsaDir) at run time. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>EarthStream.TextureCheck</RootNamespace>
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(KsaDir)\KSA.dll;$(KsaDir)\Brutal.*.dll;$(KsaDir)\Planet.*.dll;$(KsaDir)\Tomlet.dll">
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="KsaDir" Value="$(KsaDir)" />
+  </ItemGroup>
+</Project>

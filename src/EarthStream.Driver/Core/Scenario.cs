@@ -122,8 +122,60 @@ public sealed record FlightShot(string Name, double? AglBelowM, bool AfterImpact
 
 /// <param name="EndAglBelowM">The flight ends (impact) when the vehicle is below this height above the surface.</param>
 /// <param name="EndOnVehicleLost">The flight also ends when the vehicle disappears (destroyed, control moved).</param>
+/// <param name="Spawn">How to get a vehicle when the game has none (null: <see cref="VehicleSpawn.Default"/>).</param>
 public sealed record FlightSpec(FlightStart Start, FlightCamera Camera, double TrackHz, double EndAglBelowM, bool EndOnVehicleLost,
-    double TimeoutSeconds, IReadOnlyList<FlightShot> Shots);
+    double TimeoutSeconds, IReadOnlyList<FlightShot> Shots, VehicleSpawn? Spawn = null);
+
+/// <summary>When the flight creates its own vehicle.</summary>
+public enum SpawnWhen
+{
+    /// <summary>Only when no vehicle is controlled (the test profile boots into an empty sandbox).</summary>
+    IfNone,
+
+    /// <summary>Always, even when a vehicle is controlled: every run flies the same vehicle.</summary>
+    Always,
+
+    /// <summary>Never: fly whatever is controlled, fail if nothing is.</summary>
+    Never,
+}
+
+/// <summary>How much of a stock vehicle save to keep.</summary>
+public enum SpawnTrim
+{
+    /// <summary>The whole save as the launch menu would launch it.</summary>
+    Full,
+
+    /// <summary>
+    /// The root part plus only its small attachments (at most <see cref="SpawnMath.MaxCapsuleChildParts"/> parts each):
+    /// for the stock Gemini7 that is the capsule, its IVA, the nose tank, the parachute bay and the docking port,
+    /// without the service module and launcher below it.
+    /// </summary>
+    Capsule,
+}
+
+/// <summary>One vehicle to try: a save name (stock Content\Core\defaultvehicles first, then the profile's Vehicles) and a trim.</summary>
+public sealed record SpawnCandidate(string Save, SpawnTrim Trim)
+{
+    public override string ToString() => Trim == SpawnTrim.Full ? Save : $"{Save}:{Trim.ToString().ToLowerInvariant()}";
+}
+
+/// <summary>The flight's own vehicle: when to create it, which saves to try in order, how long each may take to appear.</summary>
+public sealed record VehicleSpawn(SpawnWhen When, IReadOnlyList<SpawnCandidate> Vehicles, double TimeoutSeconds)
+{
+    /// <summary>
+    /// The stock Gemini7 capsule (aerodynamic, parachutes, five parts), then the full Gemini7 stack, then the stock
+    /// Rocket (the same launcher), so a run still flies if the trim fails to build.
+    /// </summary>
+    public static VehicleSpawn Default { get; } = new(SpawnWhen.IfNone,
+        [new SpawnCandidate("Gemini7", SpawnTrim.Capsule), new SpawnCandidate("Gemini7", SpawnTrim.Full), new SpawnCandidate("Rocket", SpawnTrim.Full)],
+        20);
+}
+
+/// <summary>What the host did with one spawn request.</summary>
+/// <param name="Queued">The creation was handed to the game; it takes effect at the next input-event pass.</param>
+/// <param name="VehicleId">The id the new vehicle will have (unique in the system).</param>
+/// <param name="Detail">Everything worth logging: save found where, parts kept and dropped, mass, state.</param>
+public sealed record SpawnResult(bool Queued, string? VehicleId, string Detail);
 
 /// <summary>One sample of the controlled vehicle (<see cref="IGameHost.SampleVehicle"/>).</summary>
 /// <param name="Lost">The launched vehicle is gone (destroyed, or control moved to another vehicle or wreckage).</param>

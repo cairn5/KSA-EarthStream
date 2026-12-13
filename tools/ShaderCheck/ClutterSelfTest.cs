@@ -57,7 +57,8 @@ internal static class ClutterSelfTest
         foreach (string dir in Directory.EnumerateDirectories(options.PyramidDir).Order(StringComparer.OrdinalIgnoreCase))
         {
             string json = Path.Combine(dir, "clutter.json");
-            string[] masks = Directory.EnumerateFiles(dir, "*" + ClutterMask.Extension).ToArray();
+            // The layer's main mask(s) only: window masks (clutter_<name>_L<n>, format.md §3b) carry their own strength.
+            string[] masks = Directory.EnumerateFiles(dir, "clutter_L*" + ClutterMask.Extension).Order(StringComparer.OrdinalIgnoreCase).ToArray();
             if (!File.Exists(json) || masks.Length == 0)
                 continue;
             float strength = 1f;

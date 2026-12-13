@@ -113,6 +113,39 @@ The optional `sun` block warps time forward until the sun reaches that elevation
   `fallback-midnight`, `kept-time`, `not-converged`, `warp-timeout`, `impossible` or `no-sun`.
   A one-line summary also goes into the notes.
 
+### Flight scenarios (`prefetch-drop`, `prefetch-drop-control`, `prefetch-entry-chase`)
+
+The test profile boots into an empty Sandbox with no vehicle, so the flight makes its own. These
+are the steps, and each one is logged:
+1. **Spawn.** The optional `flight.spawn` block sets this up:
+   `{ "when": "ifNone" | "always" | "never", "vehicles": [...], "timeoutSeconds": 20 }`.
+   - The default is `ifNone` with `["Gemini7:capsule", "Gemini7", "Rocket"]`. The three prefetch
+     scenarios use `always`, so the gate and the control fly the same vehicle.
+   - A candidate is a vehicle save name. The driver looks first in the stock
+     `Content\Core\defaultvehicles`, then in the profile's `Vehicles` folder.
+   - `:capsule` keeps the root part, plus only those of its children whose subtree has 8 parts or
+     fewer. On the stock Gemini7 that gives five parts: the capsule, the IVA, the nose tank, the
+     parachute bay and the docking port. The service module and launcher (157 parts) are dropped.
+   - The vehicle is built the way the launch menu builds one: the save's part tree,
+     `GetInitialKinematicStateForLocation` for the attitude, then `InputEvents.CreateVehicleData`.
+     It is created directly at the flight's start state, and gets the id `EarthStreamDrop`.
+   - The step passes once that id has been the controlled vehicle for 10 frames. Otherwise the
+     next candidate is tried. `flight.spawn.attempts` records each try: what was built, the part
+     count, the mass, and the outcome (`refused`, `timeout`, `lost-control` or `controlled`).
+2. **Launch.** The existing teleport through `TeleportInputBuffer`. After the hold, the driver
+   checks the altitude against the start, with a tolerance of max(1 km, 5 %). If it is outside
+   that, the teleport is queued again, up to 3 times. The result is in `flight.launch`.
+3. **Fly.** Every 5 s the log gets two lines:
+   - position, AGL, speed, vertical speed and acceleration;
+   - the predictor's status (read by reflection from the EarthStream mod) and a digest of its
+     telemetry file.
+
+   The driver tails `logs\EarthStream-telemetry-*.jsonl` (written with `predictTelemetry=true`).
+   It logs the first record of each kind, accelerometer verdict changes (capped at 40), plan
+   outcome changes and the mod's impact record. At the end, `flight.predictor` holds the counts,
+   the first and last plan, and the last plan's miss distance from where the vehicle came down. A
+   vehicle lost more than 1 km above the ground is noted, which is a sign it was destroyed in flight.
+
 The driver mod (`src\EarthStream.Driver`) is idle unless `EARTHSTREAM_SCENARIO` is set. It logs
 every step to the game log, prefixed `[EarthStream.Driver]` with the wall-clock time and the
 seconds since load. A step that waits more than 10 s logs a heartbeat with the game's state: load

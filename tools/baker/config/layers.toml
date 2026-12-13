@@ -8,6 +8,14 @@ work = "D:/KSAData/work/baker"
 previews = "D:/KSAData/previews/baker"
 osm = "D:/KSAData/raw/osm/starbase_osm_map_20261212.json"
 
+# Open-sea sand fill (research 04 section 5, datum A). Under the open-sea cut, KSA's own coast is 3-5 km east
+# of the real beach, so the cut used to end the beach in a straight hard line against stock land. Layers
+# with `sea_fill` paint the beach's own colour under the cut: alpha 1 at the waterline, fading to 0
+# `width_m` out to sea (the shore fields reach 500 m), so the beach widens softly into stock. The colour
+# is a field (`bake.py fit` writes fields/sea_fill.npz): the photographed sand 5-40 m landward of the
+# waterline, NOAA first, then NAIP, averaged along the shore (sigma 150 m) and carried out to sea. Every
+# layer with sea_fill shares that one field, so the fill matches across layers and levels.
+
 # ---------------------------------------------------------------------------------------
 [layers.starbase_noaa2022]
 kind = "albedo"
@@ -34,8 +42,9 @@ max_sub = 4
 feather_m = 250.0                 # alpha 0 at the footprint edge -> 1 at 250 m inside
 water_cut = "sea"                 # "sea" (open Gulf only), "all" (inland water too, for A/B), "none"
 water_feather_m = 10.0            # across the waterline
-# NOAA stays the colour reference of the site; it is only pulled to Landsat near the outer edge.
-edge_pull = { reference = "gulf_landsat202507", sigma_m = 400.0, taper_m = 1500.0 }
+# NOAA is the colour reference of the site and is never pulled to another layer (Landsat follows it,
+# see gulf_landsat202507.aerial_match). The open-sea cut is backed by a sand fill: see sea_fill below.
+sea_fill = { width_m = 400.0 }
 
 [layers.starbase_naip2024]
 kind = "albedo"
@@ -56,11 +65,10 @@ max_sub = 4
 feather_m = 250.0
 water_cut = "sea"
 water_feather_m = 10.0
-# Robust global gain/offset to NOAA (land, clear of the cutouts) plus a 60 m low-pass gain field
-# near NOAA's edge and cutouts; then a 400 m pull to Landsat near the outer edge, and fully more than
-# 1.5 km outside NOAA (the south flats follow Landsat at low frequency, not NOAA's colour).
+# Robust global gain to NOAA (land, clear of the cutouts) plus a 60 m low-pass gain field near NOAA's
+# edge and cutouts. No pull to Landsat: Landsat follows the aerials (gulf_landsat202507.aerial_match).
 colour_fit = { reference = "starbase_noaa2022", sigma_m = 60.0, taper_m = 300.0, global_match = true }
-edge_pull = { reference = "gulf_landsat202507", sigma_m = 400.0, taper_m = 1500.0, beyond_m = 1500.0 }
+sea_fill = { width_m = 400.0 }
 
 [layers.gulf_landsat202507]
 kind = "albedo"
@@ -84,6 +92,12 @@ water_feather_m = 10.0
 # Pulled to stock Earth_Diffuse near its footprint edge only; the Gulf interior keeps Landsat's look.
 # Stock land is 2-3x darker than this tone curve, so the gain may go down to 0.25 at the edge.
 colour_fit = { reference = "stock", sigma_m = 25000.0, taper_m = 150000.0, global_match = false, clamp = [0.25, 4.0] }
+# ...and pulled to the aerial composite (NOAA over NAIP) at low frequency under the aerials, so the L10 -> L11
+# change and the aerial feathers match; the gain is extrapolated from the nearest aerial land and fades to 1
+# over taper_m (Landsat's tone is ~1.5x brighter in red than NOAA at Starbase).
+aerial_match = { sigma_m = 400.0, far_sigma_m = 3000.0, taper_m = 20000.0, clamp = [0.3, 3.0] }
+# Where it is cut at the aerials' waterline, the same sand fill as the aerials (same colour, same field).
+sea_fill = { width_m = 400.0 }
   [layers.gulf_landsat202507.tone]
   # reflectance -> display-linear; see colour.reflectance_tone
   gain = 3.2
