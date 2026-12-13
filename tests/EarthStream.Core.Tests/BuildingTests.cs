@@ -100,7 +100,7 @@ public static class BuildingTests
     [Test]
     public static void RealManifestParses()
     {
-        string path = @"D:\KSAData\buildings\starbase_merged\manifest.json";
+        string path = @"D:\KSAData\buildings\starbase_merged2\manifest.json";
         if (!File.Exists(path))
         {
             Console.WriteLine("      (skipped: no merged set on D:)");

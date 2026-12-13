@@ -19,7 +19,7 @@ internal static class Program
     {
         _ksaDir = typeof(Program).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
             .FirstOrDefault(a => a.Key == "KsaDir")?.Value ?? @"C:\Program Files\Ahwoo\Games\Kitten Space Agency";
-        string set = args.Length > 0 ? args[0] : @"D:\KSAData\buildings\starbase_merged";
+        string set = args.Length > 0 ? args[0] : @"D:\KSAData\buildings\starbase_merged2";
         AssemblyLoadContext.Default.Resolving += (ctx, name) =>
         {
             string path = Path.Combine(_ksaDir, name.Name + ".dll");

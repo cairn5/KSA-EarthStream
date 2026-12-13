@@ -85,6 +85,17 @@ public sealed class EarthStreamMod
             BuildingRuntime.Shutdown();
         }
 
+        // Ground EarthStream takes over from another mod (KSAStarship's pad slab): its own Harmony id, its own fail-soft.
+        try
+        {
+            GroundOverride.Install(config);
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Ground override could not install; the other mod's ground stays: {ex}");
+            GroundOverride.Shutdown();
+        }
+
         if (!config.ShaderInjection)
         {
             Log.Info("shaderInjection = false: Planet.frag stays stock and no patches are installed.");
@@ -224,6 +235,7 @@ public sealed class EarthStreamMod
     public void OnUnload()
     {
         BuildingRuntime.Shutdown();
+        GroundOverride.Shutdown();
         try
         {
             PredictorRuntime.Shutdown();

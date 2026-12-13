@@ -4,7 +4,7 @@
 
 Reads the same OSM and lidar inputs as build_buildings.py (it re-runs the LoD1 classification in memory, about a
 minute) plus the tools/roofs output (read only), and writes manifest v2 (research 06 §2.4) to --out, by default
-D:\\KSAData\\buildings\\starbase_merged:
+D:\\KSAData\\buildings\\starbase_merged2:
 
     tiles/<tile>.glb   every building whose anchor lies in the 250 m tile, one mesh per building per LOD
                        (EarthStream_SB_<osm>_L0 / _L1), KSA axes about the building's own anchor, x = 0 at its
@@ -211,7 +211,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     bb.add_input_args(ap)
     ap.add_argument("--lod2", type=Path, default=Path(r"D:\KSAData\buildings\starbase_lod2"))
-    ap.add_argument("--out", type=Path, default=Path(r"D:\KSAData\buildings\starbase_merged"))
+    ap.add_argument("--out", type=Path, default=Path(r"D:\KSAData\buildings\starbase_merged2"))
     ap.add_argument("--plinth", type=float, default=M.PLINTH_M, help="foundation depth below each building's ground")
     ap.add_argument("--no-materials", action="store_true",
                     help="skip texture_buildings.py (the set then draws with the plain M7a material)")

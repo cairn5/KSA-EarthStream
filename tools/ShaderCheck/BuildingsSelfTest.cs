@@ -25,7 +25,7 @@ internal static class BuildingsSelfTest
         HookTargets(options, check);
         // The data root is the pyramid's parent (D:\KSAData by default).
         string root = Path.GetDirectoryName(Path.GetFullPath(options.PyramidDir)) ?? @"D:\KSAData";
-        string set = Path.Combine(root, "buildings", "starbase_merged");
+        string set = Path.Combine(root, "buildings", "starbase_merged2");
         if (!File.Exists(Path.Combine(set, "manifest.json")))
         {
             Console.WriteLine($"  skip  buildings: no merged set at {set}");

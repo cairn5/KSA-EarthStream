@@ -77,3 +77,11 @@ It logs to `D:\KSAData\raw\fetch_phase1.log` and records status per file in `D:\
 - In game: blending, tone, clutter, buildings with materials, prefetch (drop + entry chase, all landing pages resident by T-60) and face edge all pass. See docs/reports/2026-12-13-integration.md table.
 - Shipped mod.toml: pyramid = D:\KSAData\pyramid_blend3, buildings = true. ShaderCheck self-test updated to match.
 - Open: olive field east of the beach below 1500 m (datum B); predictor ellipse too tight in the high-q phase (79 % containment); Mega Bay wall moire; Raptor Nest roof; Starfactory roof; L0..L4 bake; Oliver's decisions (datum B timing, CDSE/Earthdata accounts, AFC API PR, GEE author message).
+
+## 13 Dec afternoon: tank farm, ground override, main-profile deploy
+
+- Pad A tank farm restored: `make_exclusions.py --tank-farm off` (KSAStarship has no tank farm; D8 assumed it did). New set `D:\KSAData\buildings\starbase_merged2`: 557 buildings (410 LoD1, 147 LoD2). The old `starbase_merged` (501) is left in place. Tools, tests and mod.toml default to `starbase_merged2`.
+- Ground override (`src/EarthStream/Buildings/GroundOverride.cs`, key `hideGroundObjects`): KSAStarship's slab pieces at Starbase OLM A are not drawn; collider, 0.3 m pad height and floodlight masts stay. Oliver's direction: ground belongs to EarthStream; KSAStarship drops its pad later.
+- Checked in game 16:26 (`starbase-pad` scenario, test profile with a copy of KSAStarship, now disabled there): slab gone, masts stay, tanks drawn. KSAStarship logs "Aero" tag errors there only because KSAero is not in the test profile.
+- Main profile (`Documents\My Games\Kitten Space Agency\mods\EarthStream`) deployed twice on Oliver's yes: 15:52 and 16:28 (this build, safeMode false). Manifest backup `manifest.toml.bak-before-earthstream-20261213`.
+- Direction agreed, not built: fuse all sources per area with coarser levels as fallback; stream heights into the stock mesh (idea 2) for Starbase with the water fix; every stock launch site gets the Starbase treatment; no LOD privilege for Starbase.

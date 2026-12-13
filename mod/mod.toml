@@ -106,12 +106,13 @@ clutterOther = [0.30, 0.70, 1.0]
 # ---- Buildings (research 06, M7). Visual only: no colliders, nothing in saves. Off in safe mode. ----
 # The merged Starbase set from tools\buildings\merge_buildings.py: OSM footprints, with the fitted LoD2 roofs where
 # they passed. Each building stands on the game's own terrain (sampled under its footprint, with an 8 m plinth
-# below), so it sits where KSA's ground is. Buildings over the launch pads and KSAStarship's structures are left out.
+# below), so it sits where KSA's ground is. Buildings over the launch pads and KSAStarship's structures (Tower 1,
+# the launch mount) are left out. starbase_merged2 (13 Dec) adds the Pad A tank farm, which KSAStarship does not model.
 # The meshes and the atlas join the game's shared buffers at boot, where a failure is outside the mod's fail-soft.
 # On since 13 Dec: eight windowed boots with buildings and the M7b atlas, all clean. Set false if boot ever fails.
 buildings = true
 # Folder with manifest.json and tiles\, relative to dataRoot unless rooted.
-buildingsSet = 'buildings\starbase_merged'
+buildingsSet = 'buildings\starbase_merged2'
 # "partmodel" (casts cascaded shadows; default) or "staticobject" (lit like the launch pads, no shadows).
 buildingsRenderer = "partmodel"
 # Near buildings (LOD0) cast shadows.
@@ -125,6 +126,13 @@ buildingsInProbes = false
 # The set's site atlas (roofs from the 2022 ortho, wall trims; tools\buildings\texture_buildings.py) when it has one;
 # false = the plain grey material.
 buildingsMaterials = true
+
+# ---- Ground taken over from other mods. Off in safe mode and whenever the imagery is off. ----
+# StaticSubObject ids (mod XML) whose meshes are not drawn, so the imagery is the ground there. The default is the
+# concrete slab KSAStarship puts at "Starbase OLM A" (edge and tiles; its floodlight masts stay). Only the drawing
+# goes: the slab's collider and 0.3 m pad height stay, so craft stand and spawn as before and no save changes.
+# [] = hide nothing. A stop-gap until KSAStarship drops its own ground.
+hideGroundObjects = ["KSAStarbasePad_Subpart_BaseEdge", "KSAStarbasePad_Subpart_BaseTileA", "KSAStarbasePad_Subpart_BaseTileB"]
 
 # ---- Trajectory prediction and prefetch (M5b, research 07). Needs the imagery. Off in safe mode. ----
 # While the controlled vehicle can reach the ground (in the atmosphere, or periapsis below the air), a worker thread

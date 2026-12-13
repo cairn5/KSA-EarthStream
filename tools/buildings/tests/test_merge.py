@@ -15,7 +15,7 @@ from esbuildings import merge as M  # noqa: E402
 from esbuildings.exclusions import ExclusionList  # noqa: E402
 from esbuildings.glb import read_glb_meshes, write_glb_meshes  # noqa: E402
 
-MERGED = Path(r"D:\KSAData\buildings\starbase_merged")
+MERGED = Path(r"D:\KSAData\buildings\starbase_merged2")
 
 
 def fitted(roof="gable", rmse=0.3, within=0.9, watertight=True):

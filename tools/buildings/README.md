@@ -248,11 +248,11 @@ ODbL. USGS rasters are public domain.
 ## Merged set for the game (M7, research 06)
 
 `merge_buildings.py` joins this tool's LoD1 output with the fitted LoD2 roofs from `tools\roofs`
-(`D:\KSAData\buildings\starbase_lod2`) and writes the set the mod loads, `D:\KSAData\buildings\starbase_merged`:
+(`D:\KSAData\buildings\starbase_lod2`) and writes the set the mod loads, `D:\KSAData\buildings\starbase_merged2`:
 
 ```
 D:\KSAData\venv\Scripts\python.exe tools\buildings\merge_buildings.py
-D:\KSAData\venv\Scripts\python.exe tools\buildings\preview_buildings.py --build D:\KSAData\buildings\starbase_merged
+D:\KSAData\venv\Scripts\python.exe tools\buildings\preview_buildings.py --build D:\KSAData\buildings\starbase_merged2
 ```
 
 * Selection per OSM id: LoD2 where its fit passed (RMSE of inliers <= 1 m, >= 50 % of points within 0.5 m, watertight,

@@ -223,7 +223,7 @@ def render(view: View, scene, albedo_lin, orm, ground, ground_box, ground_mpp, s
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--set", type=Path, default=Path(r"D:\KSAData\buildings\starbase_merged"))
+    ap.add_argument("--set", type=Path, default=Path(r"D:\KSAData\buildings\starbase_merged2"))
     ap.add_argument("--out", type=Path, default=Path(r"D:\KSAData\previews\buildings"))
     ap.add_argument("--noaa", type=Path, default=Path(r"D:\KSAData\raw\imagery\noaa_14632"))
     ap.add_argument("--naip", type=Path, default=Path(r"D:\KSAData\raw\imagery\naip_2024"))

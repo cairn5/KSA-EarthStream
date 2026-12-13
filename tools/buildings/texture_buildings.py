@@ -3,7 +3,7 @@
     D:\\KSAData\\venv\\Scripts\\python.exe tools\\buildings\\texture_buildings.py
 
 merge_buildings.py runs this at its end; run it alone to redo only the materials. It reads the merged set
-(--set, default D:\\KSAData\\buildings\\starbase_merged) and writes, in place:
+(--set, default D:\\KSAData\\buildings\\starbase_merged2) and writes, in place:
 
     trim/<tile>.glb       the merge's own tiles with their trim-band UVs, kept as the source of every rerun
     tiles/<tile>.glb      the same meshes with UVs into the site atlas (vertices split where classes meet)
@@ -126,7 +126,7 @@ def unphotographed(b: dict) -> str | None:
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--set", type=Path, default=Path(r"D:\KSAData\buildings\starbase_merged"))
+    ap.add_argument("--set", type=Path, default=Path(r"D:\KSAData\buildings\starbase_merged2"))
     ap.add_argument("--osm", type=Path, default=Path(r"D:\KSAData\raw\osm\starbase_osm_map_20261212.json"))
     ap.add_argument("--noaa", type=Path, default=Path(r"D:\KSAData\raw\imagery\noaa_14632"))
     ap.add_argument("--naip", type=Path, default=Path(r"D:\KSAData\raw\imagery\naip_2024"))

@@ -468,7 +468,7 @@ internal static class SelfTest
             "streaming keys: vt variant, residency/level modes, pool clamped to 8192 with a warning, integer bias, pyramid path");
 
         Check(config.Buildings && !effective.Buildings && config.BuildingsRenderer == BuildingsRenderer.PartModel
-              && config.BuildingsSetPath == Path.Combine(@"D:\KSAData", "buildings", "starbase_merged"),
+              && config.BuildingsSetPath == Path.Combine(@"D:\KSAData", "buildings", "starbase_merged2"),
             $"mod.toml ships buildings on (checked in game 13 Dec) and off in safe mode, PartModel renderer, set {config.BuildingsSetPath}");
         warnings.Clear();
         EarthStreamConfig b = EarthStreamConfig.Parse(
@@ -477,6 +477,15 @@ internal static class SelfTest
         Check(b.Buildings && b.BuildingsRenderer == BuildingsRenderer.StaticObject && b.BuildingsMaxKm == 200
               && b.BuildingsSetPath == @"E:\b" && lego.BuildingsRenderer == BuildingsRenderer.PartModel && warnings.Count == 1,
             "buildings keys: switch, renderer (\"lego\" refused with a warning), max distance clamped to 200 km, rooted set path");
+
+        warnings.Clear();
+        EarthStreamConfig noIds = EarthStreamConfig.Parse("[EarthStream]\nhideGroundObjects = []\n", warnings);
+        EarthStreamConfig twoIds = EarthStreamConfig.Parse("[EarthStream]\nhideGroundObjects = [\"A\", \"B\", \"A\"]\n", warnings);
+        EarthStreamConfig bareString = EarthStreamConfig.Parse("[EarthStream]\nhideGroundObjects = \"A\"\n", warnings);
+        Check(config.HideGroundObjects.SequenceEqual(EarthStreamConfig.DefaultHideGroundObjects) && config.HideGroundObjects.Count == 3
+              && noIds.HideGroundObjects.Count == 0 && twoIds.HideGroundObjects.SequenceEqual(new[] { "A", "B" })
+              && bareString.HideGroundObjects.Count == 3 && warnings.Count == 1,
+            "hideGroundObjects: mod.toml ships KSAStarship's three slab pieces, [] = none, duplicates dropped, a bare string refused with a warning");
     }
 }
 

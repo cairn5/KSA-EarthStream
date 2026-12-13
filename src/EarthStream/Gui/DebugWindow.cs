@@ -160,10 +160,12 @@ internal static class DebugWindow
         if (!BuildingRuntime.Installed)
         {
             ImGui.Text($"Buildings: {BuildingRuntime.Status}");
+            ImGui.Text($"Ground override: {GroundOverride.Status}");
             return;
         }
         ImGui.Separator();
         ImGui.Text($"Buildings: {BuildingRuntime.Status}");
+        ImGui.Text($"Ground override: {GroundOverride.Status}");
         bool on = BuildingRuntime.Enabled;
         if (ImGui.Checkbox("Draw buildings", ref on))
             BuildingRuntime.Enabled = on;

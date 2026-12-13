@@ -114,7 +114,7 @@ public sealed record EarthStreamConfig
     public bool Buildings { get; init; }
 
     /// <summary>Building set folder (manifest.json + tiles\), relative to <see cref="DataRoot"/> unless rooted.</summary>
-    public string BuildingsSet { get; init; } = @"buildings\starbase_merged";
+    public string BuildingsSet { get; init; } = @"buildings\starbase_merged2";
 
     public string BuildingsSetPath => Path.IsPathRooted(BuildingsSet) ? BuildingsSet : Path.Combine(DataRoot, BuildingsSet);
 
@@ -138,6 +138,16 @@ public sealed record EarthStreamConfig
 
     /// <summary>Use the set's site atlas (materials\materials.json, M7b) when it has one; false = the plain M7a material.</summary>
     public bool BuildingsMaterials { get; init; } = true;
+
+    /// <summary>The slab KSAStarship puts at "Starbase OLM A": its three ground pieces (not the floodlight masts).</summary>
+    public static readonly IReadOnlyList<string> DefaultHideGroundObjects =
+        ["KSAStarbasePad_Subpart_BaseEdge", "KSAStarbasePad_Subpart_BaseTileA", "KSAStarbasePad_Subpart_BaseTileB"];
+
+    /// <summary>
+    /// StaticSubObject ids whose meshes are not drawn, so the imagery is the ground there (GroundOverride). Colliders
+    /// and pad heights stay. Empty = hide nothing. Off in safe mode and whenever the imagery is off.
+    /// </summary>
+    public IReadOnlyList<string> HideGroundObjects { get; init; } = DefaultHideGroundObjects;
 
     /// <summary>Id of the body EarthStream draws on.</summary>
     public string Body { get; init; } = "Earth";
@@ -384,6 +394,9 @@ public sealed record EarthStreamConfig
                 case "buildingsMaterials":
                     config = config with { BuildingsMaterials = ReadBool(key, value, config.BuildingsMaterials, warnings) };
                     break;
+                case "hideGroundObjects":
+                    config = config with { HideGroundObjects = ReadIdList(key, value, config.HideGroundObjects, warnings) };
+                    break;
                 default:
                     warnings.Add($"unknown key '{key}' in [{TableName}] ignored");
                     break;
@@ -481,6 +494,14 @@ public sealed record EarthStreamConfig
         if (value is TomlString s && (Hotkey.IsNone(s.Value) || Hotkey.Parse(s.Value) != null))
             return s.Value.Trim();
         warnings.Add($"'{key}' = {value.SerializedValue} is not a key chord like \"Ctrl+Shift+E\" (or \"none\"); keeping '{fallback}'");
+        return fallback;
+    }
+
+    private static IReadOnlyList<string> ReadIdList(string key, TomlValue value, IReadOnlyList<string> fallback, List<string> warnings)
+    {
+        if (value is TomlArray array && array.All(v => v is TomlString t && !string.IsNullOrWhiteSpace(t.Value)))
+            return array.Select(v => ((TomlString)v).Value.Trim()).Distinct(StringComparer.Ordinal).ToList();
+        warnings.Add($"'{key}' should be a list of ids like [\"A\", \"B\"] ([] = none); keeping {fallback.Count} id(s)");
         return fallback;
     }
 
