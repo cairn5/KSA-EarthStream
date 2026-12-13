@@ -28,15 +28,29 @@
 .PARAMETER GameDir
     Game install; its Content\ mod folders are listed in the manifest too, so none pops a dialog.
 
+.PARAMETER SafeMode
+    'true' or 'false': sets safeMode in the [EarthStream] table of the DEPLOYED EarthStream mod.toml
+    (the worktree's mod\mod.toml keeps shipping safeMode = true). Imagery runs need 'false'.
+
+.PARAMETER Set
+    More [EarthStream] keys for the deployed copy, as key=value (repeatable or comma-separated), e.g.
+    -Set "pyramid=D:\KSAData\pyramid_blend","debugMode=level". true/false and numbers stay bare;
+    anything else is written as a literal string.
+
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File scripts\deploy-test.ps1 -ModDir .\mod, .\driver-mod
+
+.EXAMPLE
+    powershell -ExecutionPolicy Bypass -File scripts\deploy-test.ps1 -ModDir .\mod, .\driver-mod -SafeMode false -Set "pyramid=D:\KSAData\pyramid_blend"
 #>
 param(
     [Parameter(Mandatory = $true)][string[]]$ModDir,
     [string]$ModId = '',
     [string]$InstancePath = (Join-Path $env:USERPROFILE 'KSA-TexProfile'),
     [string[]]$Disable = @(),
-    [string]$GameDir = 'C:\Program Files\Ahwoo\Games\Kitten Space Agency'
+    [string]$GameDir = 'C:\Program Files\Ahwoo\Games\Kitten Space Agency',
+    [ValidateSet('', 'true', 'false')][string]$SafeMode = '',
+    [string[]]$Set = @()
 )
 
 $ErrorActionPreference = 'Stop'
@@ -47,11 +61,30 @@ try {
     $full = Assert-EsTestProfile $InstancePath
     Assert-EsGameNotRunning 'deploy into the test profile'
 
+    # Parse the key edits before touching anything, so a bad -Set fails the deploy up front.
+    $pairs = [ordered]@{}
+    if ($SafeMode) { $pairs['safeMode'] = $SafeMode }
+    foreach ($item in $Set) {
+        foreach ($kv in ($item -split ',')) {
+            if (-not $kv.Trim()) { continue }
+            $eq = $kv.IndexOf('=')
+            if ($eq -lt 1) { throw "-Set expects key=value, got '$kv'." }
+            $pairs[$kv.Substring(0, $eq).Trim()] = ConvertTo-EsTomlValue $kv.Substring($eq + 1)
+        }
+    }
+
     $enabled = @()
     foreach ($dir in $ModDir) {
         $id = Install-EsTestMod -InstancePath $full -ModDir $dir -ModId $ModId
         $enabled += $id
         Write-Host "Deployed $dir -> $full\mods\$id"
+    }
+    if ($pairs.Count -gt 0) {
+        if ($enabled -notcontains 'EarthStream') { throw "-SafeMode / -Set need the EarthStream mod (.\mod) among -ModDir." }
+        $toml = Join-Path $full 'mods\EarthStream\mod.toml'
+        foreach ($line in (Set-EsModTomlKeys -TomlPath $toml -Table 'EarthStream' -Pairs $pairs)) {
+            Write-Host "Deployed mod.toml: $line"
+        }
     }
     $entries = Sync-EsManifest -InstancePath $full -Enable $enabled -Disable $Disable -ContentDir (Join-Path $GameDir 'Content')
     Write-Host "Manifest: $((($entries | ForEach-Object { if ($_.Enabled) { $_.Id } else { "$($_.Id) (off)" } }) -join ', '))"

@@ -320,7 +320,8 @@ public static class PackTests
         Assert.Equal((0, 0, 255, 255), Pixel(buf, 150, 10), "bottom shows through");
         var (r, g, b, a) = Pixel(buf, 200, 10);
         Assert.Equal(255, a);
-        Assert.Near(128, g, 1); Assert.Near(127, b, 1); Assert.Equal(0, r);
+        // Blended in linear light (LinearBlend): 50 % of full green / blue is sRGB 188 / 187, not 128 / 127.
+        Assert.Near(188, g, 1); Assert.Near(187, b, 1); Assert.Equal(0, r);
 
         Assert.Equal(PageLoadStatus.Loaded, stack.Load(B, buf), "page only in the bottom layer");
         Assert.Equal((1, 2, 3, 255), Pixel(buf, 0, 0));

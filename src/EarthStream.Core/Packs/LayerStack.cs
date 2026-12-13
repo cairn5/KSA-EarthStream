@@ -98,24 +98,17 @@ public sealed class LayerStack : IPageSource
     }
 
     /// <summary>
-    /// top = top over bottom, straight (non-premultiplied) alpha, rounded to nearest.
-    /// outA = aT + aB(1 - aT); outC = (cT·aT + cB·aB(1 - aT)) / outA.
+    /// top = top over bottom, straight (non-premultiplied) alpha, colours blended in linear light
+    /// (<see cref="LinearBlend.Over"/>): outA = aT + aB(1 - aT); outC = (cT·aT + cB·aB(1 - aT)) / outA.
     /// </summary>
     internal static void CompositeUnder(Span<byte> top, ReadOnlySpan<byte> bottom)
     {
         for (int i = 0; i < PageLayout.PageBytes; i += 4)
         {
-            int aT = top[i + 3];
-            if (aT == 255) continue;
-            int aB = bottom[i + 3];
+            if (top[i + 3] == 255) continue;
+            byte aB = bottom[i + 3];
             if (aB == 0) continue;
-            // Work in units of 1/(255·255) to stay in integers.
-            int wT = aT * 255;
-            int wB = aB * (255 - aT);
-            int wSum = wT + wB;
-            for (int c = 0; c < 3; c++)
-                top[i + c] = (byte)((top[i + c] * wT + bottom[i + c] * wB + wSum / 2) / wSum);
-            top[i + 3] = (byte)((wSum + 127) / 255);
+            LinearBlend.Over(top.Slice(i, 4), bottom[i], bottom[i + 1], bottom[i + 2], aB);
         }
     }
 }

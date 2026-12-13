@@ -6,9 +6,11 @@
 // "#define ES_VT 0|1"; with both 0 every hook compiles down to identity (the passthrough variant).
 //
 // Hooks in main(), in order (see src/EarthStream/Shader/PlanetFragPatch.cs):
-//   after the Earth_Diffuse sample      EsVtSample esVt = EsSampleVirtualTexture(colorMap);
+//   after the Earth_Diffuse sample      EsVtSample esVt = EsSampleVirtualTexture(colorMap, sphereTextureNormal);
 //   after the vertex-colour blend       colorMap = EsApplyVirtualTexture(colorMap, esVt);
 //   after each material's absoluteColor ES_SUPPRESS_DETAIL(detailColor, absoluteColor, colorMap.rgb, esVt);
+//   after detailWorldNormal             detailWorldNormal = EsSuppressNormal(detailWorldNormal, meshTextureNormal, esVt);
+//   after the material ao blend         EsSuppressMaterial(roughness, metallic, ao, esVt);
 //   after surfaceColor                  surfaceColor = EsSurfaceHook(surfaceColor, averageLuminosity, esVt);
 //
 // Parameters arrive in the unused tail of the per-viewport UVOffsets UBO: rows ES_FIRST_ROW..127 of
@@ -44,11 +46,13 @@
 #define ES_SLOT_VT_PARAMS       11  // x coarsest table level, y finest table level, z level bias, w table size (pages)
 #define ES_SLOT_VT_BLEND        12  // x/y levels over which biome detail fades out, z luminance match strength, w colour gain
 #define ES_SLOT_VT_FACES        13  // xyz face of clip face slot 0/1/2 (-1 = unused), w overall imagery opacity
+#define ES_SLOT_VT_BLEND2       14  // x base-class max level B (-1 = off), y magnify filter (0 bilinear, 1 Catmull-Rom),
+                                    // z stock material/normal suppression 0..1, w stock colour-map mip for the colour match
 #define ES_SLOT_CLIP_ORIGINS    16  // table t = (level - 5) * 3 + faceSlot: x/y window origin (pages), z 1 = valid, w level
 #define ES_CLIP_ORIGIN_COUNT    42
 
 #define ES_MAGIC                0x31305345u   // "ES01" little-endian
-#define ES_LAYOUT_VERSION       2u
+#define ES_LAYOUT_VERSION       3u
 #define ES_NO_HANDLE            -1.0
 
 #define ES_FLAG_BODY_ACTIVE     1u            // this viewport's nearby body is the EarthStream body
@@ -168,6 +172,7 @@ struct EsVtSample
     float level;        // resident level actually sampled (fade-blended); -1 = no imagery here
     float wantedLevel;  // level the pixel footprint asks for
     float detailKeep;   // how much of the stock biome detail tiling to keep, 1 = all
+    float materialKeep; // how much of the stock biome normal / roughness / metal / AO to keep, 1 = all
     bool evaluated;     // the VT ran for this fragment (block active, on the clip face)
 };
 
@@ -178,6 +183,7 @@ EsVtSample EsNoVt()
     s.level = -1.0;
     s.wantedLevel = -1.0;
     s.detailKeep = 1.0;
+    s.materialKeep = 1.0;
     s.evaluated = false;
     return s;
 }
@@ -199,6 +205,9 @@ struct EsVtContext
     vec2 uvDelta;
     vec2 duvdx;
     vec2 duvdy;
+    int baseMaxLevel;   // B: highest level of the base class (Landsat); -1 = no base composite
+    float magnify;      // 0 bilinear, 1 Catmull-Rom under magnification
+    vec2 detailFade;    // levels over which the stock biome detail fades out under imagery
 };
 
 #define ES_ENTRY_OUTSIDE 0
@@ -282,9 +291,41 @@ vec4 EsPoolTap(int poolHandle, vec2 texel, float layer, float lod)
                       vec3(p / float(ES_PAGE_SIZE), layer), lod);
 }
 
+// Catmull-Rom (cubic convolution, a = -0.5) on mip 0 from 9 bilinear taps: on each axis the two middle weights are
+// both positive, so their pair is one bilinear tap placed at w2 / (w1 + w2) between them, and the outer two are
+// single taps. Taps reach at most 2.5 texels from the centre, inside the 8-texel gutter; each still goes through
+// EsPoolTap's clamp. tools/ShaderCheck replays the tap positions and weights (PoolSamplingSelfTest).
+vec4 EsPoolCatmullRom(int poolHandle, vec2 texel, float layer)
+{
+    vec2 p = texel - 0.5;           // texel centres at integers
+    vec2 i = floor(p);
+    vec2 f = p - i;
+    vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    vec2 w3 = f * f * (-0.5 + 0.5 * f);
+    vec2 w12 = w1 + w2;
+    vec2 t0 = i - 0.5;              // back to texel-edge coordinates: centre of texel i - 1
+    vec2 t12 = i + 0.5 + w2 / w12;
+    vec2 t3 = i + 2.5;
+    vec4 sum = vec4(0.0);
+    sum += (EsPoolTap(poolHandle, vec2(t0.x,  t0.y),  layer, 0.0) * w0.x
+          + EsPoolTap(poolHandle, vec2(t12.x, t0.y),  layer, 0.0) * w12.x
+          + EsPoolTap(poolHandle, vec2(t3.x,  t0.y),  layer, 0.0) * w3.x) * w0.y;
+    sum += (EsPoolTap(poolHandle, vec2(t0.x,  t12.y), layer, 0.0) * w0.x
+          + EsPoolTap(poolHandle, vec2(t12.x, t12.y), layer, 0.0) * w12.x
+          + EsPoolTap(poolHandle, vec2(t3.x,  t12.y), layer, 0.0) * w3.x) * w12.y;
+    sum += (EsPoolTap(poolHandle, vec2(t0.x,  t3.y),  layer, 0.0) * w0.x
+          + EsPoolTap(poolHandle, vec2(t12.x, t3.y),  layer, 0.0) * w12.x
+          + EsPoolTap(poolHandle, vec2(t3.x,  t3.y),  layer, 0.0) * w3.x) * w3.y;
+    // The negative lobes can overshoot: keep colour non-negative and coverage in [0, 1].
+    return vec4(max(sum.rgb, vec3(0.0)), clamp(sum.a, 0.0, 1.0));
+}
+
 // One filtered read of a pool layer. coord is EsPoolCoord's (image uv, layer); gx/gy are the screen-space
-// derivatives of the image position in mip-0 texels.
-vec4 EsSamplePool(int poolHandle, vec3 coord, vec2 gx, vec2 gy)
+// derivatives of the image position in mip-0 texels. magnify > 0 blends in Catmull-Rom where an isotropic
+// footprint magnifies the page by more than 1.2x (full at 2x), so close-up imagery is not a bilinear tent.
+vec4 EsSamplePool(int poolHandle, vec3 coord, vec2 gx, vec2 gy, float magnify)
 {
     float lx = length(gx), ly = length(gy);
     vec2 majorAxis = lx >= ly ? gx : gy;
@@ -293,6 +334,13 @@ vec4 EsSamplePool(int poolHandle, vec3 coord, vec2 gx, vec2 gy)
     float taps = clamp(ceil(majorLen / max(minorLen, 1e-6)), 1.0, float(ES_MAX_ANISO_TAPS));
     float lod = clamp(log2(max(majorLen / taps, 1e-6)), 0.0, float(ES_POOL_MAX_LOD));
     vec2 centre = coord.xy * float(ES_PAGE_SIZE);
+
+    float cubic = magnify * (1.0 - smoothstep(0.5, 0.8333, majorLen));
+    if (taps < 1.5 && cubic > 0.0)
+    {
+        vec4 bilinear = EsPoolTap(poolHandle, centre, coord.z, 0.0);
+        return mix(bilinear, EsPoolCatmullRom(poolHandle, centre, coord.z), cubic);
+    }
 
     vec4 sum = vec4(0.0);
     for (int i = 0; i < ES_MAX_ANISO_TAPS; i++)
@@ -311,7 +359,39 @@ vec4 EsSampleEntry(EsVtContext c, uint entry, int tableLevel, ivec2 page, vec2 l
 {
     vec3 coord = EsPoolCoord(entry, tableLevel, page, local);
     float k = exp2(float(EsEntryLevel(entry))) * float(ES_PAGE_PAYLOAD); // face uv -> mip-0 texels
-    return EsSamplePool(c.poolHandle, coord, c.duvdx * k, c.duvdy * k);
+    return EsSamplePool(c.poolHandle, coord, c.duvdx * k, c.duvdy * k, c.magnify);
+}
+
+// How much of the stock biome detail a contribution drawn from level L removes, per unit of its coverage.
+float EsDetailSuppression(EsVtContext c, float level)
+{
+    return smoothstep(c.detailFade.x, max(c.detailFade.y, c.detailFade.x + 1e-3), level);
+}
+
+// One resident entry's sample with the base class composited under it (format.md §4, research 04 §3.3). Detail
+// pages (finer than B) keep alpha < 1 wherever only the base has data: the footprint feathers, outside the aerial
+// footprint and the open-sea cut. There the base (finest resident ancestor at or below B) goes under the detail
+// sample, straight-alpha "over" per texel. suppress is the biome-detail suppression per contribution:
+// fine.a * K(Le) + base.a * (1 - fine.a) * K(Lb), so 30 m texels keep the stock detail like a plain L10 page does.
+vec4 EsSampleComposited(EsVtContext c, uint entry, int tableLevel, ivec2 page, vec2 local, out float suppress)
+{
+    vec4 fine = EsSampleEntry(c, entry, tableLevel, page, local);
+    float fineLevel = float(EsEntryLevel(entry));
+    suppress = fine.a * EsDetailSuppression(c, fineLevel);
+    if (c.baseMaxLevel < 0 || EsEntryLevel(entry) <= c.baseMaxLevel || fine.a >= 0.998)
+        return fine;
+
+    uint baseEntry;
+    ivec2 basePage;
+    vec2 baseLocal;
+    if (EsTableEntry(c, c.baseMaxLevel, baseEntry, basePage, baseLocal) != ES_ENTRY_VALID)
+        return fine;
+    vec4 base = EsSampleEntry(c, baseEntry, c.baseMaxLevel, basePage, baseLocal);
+    float under = base.a * (1.0 - fine.a);
+    float a = fine.a + under;
+    vec3 rgb = (fine.rgb * fine.a + base.rgb * under) / max(a, 1e-4);
+    suppress += under * EsDetailSuppression(c, float(EsEntryLevel(baseEntry)));
+    return vec4(rgb, a);
 }
 
 // The level whose texels match the pixel footprint, with the same anisotropy EsSamplePool spreads: the minor axis
@@ -324,7 +404,7 @@ float EsWantedLevel(EsVtContext c)
     return -log2(footprint * float(ES_PAGE_PAYLOAD));
 }
 
-EsVtSample EsSampleVirtualTexture(vec3 stockColor)
+EsVtSample EsSampleVirtualTexture(vec3 stockColor, vec3 sphereTextureNormal)
 {
     EsVtSample s = EsNoVt();
     EsView v = EsLoadView(inCelestialPosition);
@@ -336,6 +416,7 @@ EsVtSample EsSampleVirtualTexture(vec3 stockColor)
     vec4 params = EsSlot(ES_SLOT_VT_PARAMS);
     vec4 blend = EsSlot(ES_SLOT_VT_BLEND);
     vec4 faces = EsSlot(ES_SLOT_VT_FACES);
+    vec4 blend2 = EsSlot(ES_SLOT_VT_BLEND2);
     if (handles.x < 0.0 || handles.z < 0.0 || int(faces.x + 0.5) != v.anchorFace)
         return s;
 
@@ -346,6 +427,9 @@ EsVtSample EsSampleVirtualTexture(vec3 stockColor)
     c.maxLevel = int(params.y + 0.5);
     c.anchorUvHi = v.anchorUvHi;
     c.anchorUvLo = v.anchorUvLo;
+    c.baseMaxLevel = blend2.x < 0.0 ? -1 : int(blend2.x + 0.5);
+    c.magnify = clamp(blend2.y, 0.0, 1.0);
+    c.detailFade = blend.xy;
     bool inFront;
     c.uvDelta = EsAnchoredUvDelta(v, inFront);
     // Derivatives before any per-fragment branch.
@@ -374,10 +458,11 @@ EsVtSample EsSampleVirtualTexture(vec3 stockColor)
     if (found != ES_ENTRY_VALID)
         return s;
 
-    vec4 color = EsSampleEntry(c, entry, level, page, local);
+    float suppress;
+    vec4 color = EsSampleComposited(c, entry, level, page, local, suppress);
     float sampledLevel = float(EsEntryLevel(entry));
 
-    // A page still fading in is blended over its resident parent, read from the next coarser table.
+    // A page still fading in is blended over its resident parent's composited sample, from the next coarser table.
     float fade = EsEntryFade(entry);
     if (fade < 1.0)
     {
@@ -387,38 +472,46 @@ EsVtSample EsSampleVirtualTexture(vec3 stockColor)
         int parentLevel = EsEntryLevel(entry) - 1;
         if (EsTableEntry(c, parentLevel, parentEntry, parentPage, parentLocal) == ES_ENTRY_VALID)
         {
-            vec4 parent = EsSampleEntry(c, parentEntry, parentLevel, parentPage, parentLocal);
+            float parentSuppress;
+            vec4 parent = EsSampleComposited(c, parentEntry, parentLevel, parentPage, parentLocal, parentSuppress);
             color = mix(parent, color, fade);
+            suppress = mix(parentSuppress, suppress, fade);
             sampledLevel = mix(float(EsEntryLevel(parentEntry)), sampledLevel, fade);
         }
         else
         {
             color.a *= fade;
+            suppress *= fade;
         }
     }
 
-    // Optional colour match at the coverage edge: pull the imagery's coarse luminance towards Earth_Diffuse's.
-    // The L6 table (always a whole face) sampled at mip 2 is about the stock texture's own resolution.
-    float gain = blend.w;
+    // Optional live colour match (A/B for the baked stock gain field): per channel, pull the imagery towards the
+    // stock colour map at matched coarse scales: stock at mip M (slot 14.w, 2 = about 12 km texels) against the L5
+    // table (a whole face) at pool mip 3 (about 13 km texels).
+    vec3 gain = vec3(blend.w);
     if (blend.z > 0.0)
     {
         uint coarseEntry;
         ivec2 coarsePage;
         vec2 coarseLocal;
-        if (EsTableEntry(c, 6, coarseEntry, coarsePage, coarseLocal) == ES_ENTRY_VALID)
+        if (EsTableEntry(c, ES_TABLE_MIN_LEVEL, coarseEntry, coarsePage, coarseLocal) == ES_ENTRY_VALID)
         {
-            vec3 coord = EsPoolCoord(coarseEntry, 6, coarsePage, coarseLocal);
-            vec4 coarse = EsPoolTap(c.poolHandle, coord.xy * float(ES_PAGE_SIZE), coord.z, 2.0);
-            float ratio = clamp(EsLuma(stockColor) / max(EsLuma(coarse.rgb), 1e-4), 0.5, 2.0);
-            gain *= mix(1.0, ratio, blend.z * coarse.a);
+            vec3 coord = EsPoolCoord(coarseEntry, ES_TABLE_MIN_LEVEL, coarsePage, coarseLocal);
+            vec4 coarse = EsPoolTap(c.poolHandle, coord.xy * float(ES_PAGE_SIZE), coord.z, float(ES_POOL_MAX_LOD));
+            vec3 stockCoarse = textureLod(samplerCube(globalTextureCubes[uboPlanet.colorMapId], linearRepeatSampler),
+                                          sphereTextureNormal, max(blend2.w, 0.0)).rgb;
+            vec3 ratio = clamp(stockCoarse / max(coarse.rgb, vec3(1e-4)), vec3(0.5), vec3(2.0));
+            gain *= mix(vec3(1.0), ratio, blend.z * coarse.a);
         }
     }
 
     // Far from the camera the coarsest pages are minified past their mips and would alias; fade out there.
     float distanceFade = smoothstep(float(c.minLevel) - 4.0, float(c.minLevel) - 2.0, wanted);
-    s.color = vec4(color.rgb * gain, color.a * distanceFade * clamp(faces.w, 0.0, 1.0));
+    float visible = distanceFade * clamp(faces.w, 0.0, 1.0);
+    s.color = vec4(color.rgb * gain, color.a * visible);
     s.level = sampledLevel;
-    s.detailKeep = 1.0 - smoothstep(blend.x, max(blend.y, blend.x + 1e-3), sampledLevel) * s.color.a;
+    s.detailKeep = 1.0 - clamp(suppress, 0.0, 1.0) * visible;
+    s.materialKeep = mix(1.0, s.detailKeep, clamp(blend2.z, 0.0, 1.0));
     return s;
 }
 
@@ -426,14 +519,42 @@ EsVtSample EsSampleVirtualTexture(vec3 stockColor)
     detail = mix(base, detail, vt.detailKeep); \
     absolute = mix(base, absolute, vt.detailKeep)
 
+// Hook: after detailWorldNormal. Under imagery the biome normal maps (sand ripples, rock) would light the
+// photographed ground with a texture that is not there; keep the mesh (terrain relief) normal instead.
+vec3 EsSuppressNormal(vec3 detailWorldNormal, vec3 meshTextureNormal, EsVtSample vt)
+{
+    if (vt.materialKeep >= 0.999)
+        return detailWorldNormal;
+    vec3 meshWorld = normalize(meshTextureNormal * mat3(pushConsts.textureMatrix));
+    return normalize(mix(meshWorld, detailWorldNormal, vt.materialKeep));
+}
+
+// Hook: after the material ao blend. The biome roughness / metal / AO go to the stock far-field defaults
+// (0.95, 0.04, 1.0) under imagery: the photo already carries its own shading.
+void EsSuppressMaterial(inout float roughness, inout float metallic, inout float ao, EsVtSample vt)
+{
+    roughness = mix(0.95, roughness, vt.materialKeep);
+    metallic = mix(0.04, metallic, vt.materialKeep);
+    ao = mix(1.0, ao, vt.materialKeep);
+}
+
 #else
 
-EsVtSample EsSampleVirtualTexture(vec3 stockColor)
+EsVtSample EsSampleVirtualTexture(vec3 stockColor, vec3 sphereTextureNormal)
 {
     return EsNoVt();
 }
 
 #define ES_SUPPRESS_DETAIL(detail, absolute, base, vt)
+
+vec3 EsSuppressNormal(vec3 detailWorldNormal, vec3 meshTextureNormal, EsVtSample vt)
+{
+    return detailWorldNormal;
+}
+
+void EsSuppressMaterial(inout float roughness, inout float metallic, inout float ao, EsVtSample vt)
+{
+}
 
 #endif // ES_VT
 

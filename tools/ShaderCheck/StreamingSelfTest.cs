@@ -22,6 +22,8 @@ internal static class StreamingSelfTest
         PageCoordinatePrecision(check);
         ClipStackMatchesBuilder(check);
         CoverageFillSynthetic(check);
+        TwoClassFill(check);
+        BaseCompositeReplay(check);
         EngineOverStarbase(options, check);
     }
 
@@ -170,6 +172,83 @@ internal static class StreamingSelfTest
         var rgba2 = new byte[PageLayout.PageBytes];
         alone.Load(key, rgba2);
         check(!CoverageFillSource.IsOpaque(rgba2) && alone.FilledPages == 0, "coverage fill: no other layer below -> page left transparent (stock shows)");
+    }
+
+    /// <summary>
+    /// Two classes (format.md §4): with base max level B = 10 a detail page never fills from L10 or coarser, so it
+    /// keeps alpha &lt; 1 where only the base has data (the shader composites the base there); within the detail class
+    /// it still fills (an L13 page from another detail layer's L12).
+    /// </summary>
+    private static void TwoClassFill(Action<bool, string> check)
+    {
+        var fine = new SyntheticLayer(12, (key, x, y) => x < 128 ? (x, 0, 0, 0) : (50, 60, 70, 255));
+        var coarse = new SyntheticLayer(10, (key, x, y) => (x, 200, 30, 255));
+        var source = new CoverageFillSource(new FirstHitStack([fine, coarse]), [fine, coarse], baseMaxLevel: 10);
+        PageKey key = new(3, 12, 456 * 4 + 2, 777 * 4 + 1);
+        var rgba = new byte[PageLayout.PageBytes];
+        source.Load(key, rgba);
+        bool neverBase = true;
+        var rng = new Random(11);
+        for (int i = 0; i < 2000; i++)
+        {
+            int level = rng.Next(11, 19);
+            var k = new PageKey(3, level, rng.Next(1 << level), rng.Next(1 << level));
+            if (source.FindFillAncestor(k) is { } anc && anc.Level <= 10)
+                neverBase = false;
+        }
+        check(!CoverageFillSource.IsOpaque(rgba) && source.FilledPages == 0 && source.FindFillAncestor(key) == null && neverBase,
+            "two-class fill: with B = 10 a detail page never fills from L10 or coarser (2000 random keys), so it stays transparent there");
+
+        var detail13 = new SyntheticLayer(13, (key, x, y) => x < 128 ? (0, 0, 0, 0) : (50, 60, 70, 255));
+        var detail12 = new SyntheticLayer(12, (key, x, y) => (90, 90, 90, 255));
+        var within = new CoverageFillSource(new FirstHitStack([detail13, detail12, coarse]), [detail13, detail12, coarse], baseMaxLevel: 10);
+        PageKey k13 = new(3, 13, 456 * 8 + 5, 777 * 8 + 3);
+        var rgba13 = new byte[PageLayout.PageBytes];
+        within.Load(k13, rgba13);
+        check(within.FindFillAncestor(k13)?.Level == 12 && CoverageFillSource.IsOpaque(rgba13),
+            "two-class fill: within the detail class an L13 page still fills from another detail layer's L12");
+    }
+
+    /// <summary>
+    /// fp32 replay of EsSampleComposited's base "over" (straight alpha) and its per-contribution detail suppression,
+    /// against a double reference: no NaN at a = 0, alpha monotonic in both inputs, colour exact where fine.a = 1.
+    /// </summary>
+    private static void BaseCompositeReplay(Action<bool, string> check)
+    {
+        static float Smooth(float e0, float e1, float x)
+        {
+            float t = Math.Clamp((x - e0) / (e1 - e0), 0f, 1f);
+            return t * t * (3f - 2f * t);
+        }
+
+        double worst = 0;
+        bool finite = true, monotonic = true;
+        for (int i = 0; i <= 50; i++)
+        {
+            float prevA = -1;
+            for (int j = 0; j <= 50; j++)
+            {
+                float fa = i / 50f, ba = j / 50f;
+                float fr = 0.7f, br = 0.2f;
+                float under = ba * (1f - fa);
+                float a = fa + under;
+                float rgb = (fr * fa + br * under) / MathF.Max(a, 1e-4f);
+                float suppress = fa * Smooth(11f, 14f, 17f) + under * Smooth(11f, 14f, 10f);
+                finite &= float.IsFinite(rgb) && float.IsFinite(a) && float.IsFinite(suppress);
+                monotonic &= a >= prevA - 1e-7f;
+                prevA = a;
+                double aD = fa + (double)ba * (1 - fa);
+                double rgbD = aD > 0 ? (0.7 * fa + 0.2 * ba * (1 - fa)) / aD : 0;
+                if (aD > 1e-3)
+                    worst = Math.Max(worst, Math.Abs(rgb - rgbD));
+                if (fa >= 0.999f)
+                    worst = Math.Max(worst, Math.Abs(rgb - fr));
+                // A base contribution at L10 suppresses nothing: only fine coverage counts.
+                worst = Math.Max(worst, Math.Abs(suppress - fa));
+            }
+        }
+        check(finite && monotonic && worst < 1e-5,
+            $"base composite replay (51x51 alpha ramps): finite, alpha monotonic, worst error {worst:E1} (< 1e-5), base at L10 keeps the stock detail");
     }
 
     /// <summary>

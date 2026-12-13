@@ -162,6 +162,15 @@ internal static class DebugWindow
         float match = VtRuntime.ColourMatch;
         if (ImGui.SliderFloat("Colour match", ref match, 0f, 1f))
             VtRuntime.ColourMatch = match;
+        float suppress = VtRuntime.MaterialSuppression;
+        if (ImGui.SliderFloat("Stock material suppression", ref suppress, 0f, 1f))
+            VtRuntime.MaterialSuppression = suppress;
+        bool bicubic = VtRuntime.BicubicMagnify;
+        if (ImGui.Checkbox("Bicubic magnification", ref bicubic))
+            VtRuntime.BicubicMagnify = bicubic;
+        bool baseComposite = VtRuntime.BaseComposite;
+        if (ImGui.Checkbox("Base layer under detail (shader)", ref baseComposite))
+            VtRuntime.BaseComposite = baseComposite;
 
         var pool = engine.Residency.Pool;
         VtRuntime.FrameStats last = VtRuntime.Last;

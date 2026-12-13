@@ -60,6 +60,20 @@ public sealed record EarthStreamConfig
     /// <summary>Overall imagery opacity, 0..1 (A/B against stock without a restart).</summary>
     public float ImageryOpacity { get; init; } = 1f;
 
+    /// <summary>Base-class max level for the two-class composite: <see cref="BaseLevelAuto"/> = from the layers,
+    /// -1 = off (old behaviour: IO-side fill from any coarser layer), else 5..18.</summary>
+    public int BaseMaxLevel { get; init; } = BaseLevelAuto;
+    public const int BaseLevelAuto = -2;
+
+    /// <summary>Catmull-Rom magnification of close-up imagery (false = plain bilinear).</summary>
+    public bool BicubicMagnify { get; init; } = true;
+
+    /// <summary>0..1: suppress the stock biome normal, roughness, metal and AO detail under imagery.</summary>
+    public float MaterialSuppression { get; init; } = 1f;
+
+    /// <summary>Stock colour-map mip the shader colour match compares against (0..12).</summary>
+    public float StockMatchMip { get; init; } = 2f;
+
     /// <summary>Id of the body EarthStream draws on.</summary>
     public string Body { get; init; } = "Earth";
 
@@ -199,6 +213,18 @@ public sealed record EarthStreamConfig
                 case "detailFadeEndLevel":
                     config = config with { DetailFadeEndLevel = Math.Clamp(ReadFloat(key, value, config.DetailFadeEndLevel, warnings), 0f, 24f) };
                     break;
+                case "baseMaxLevel":
+                    config = config with { BaseMaxLevel = ReadBaseLevel(key, value, config.BaseMaxLevel, warnings) };
+                    break;
+                case "magnify":
+                    config = config with { BicubicMagnify = ReadMagnify(key, value, config.BicubicMagnify, warnings) };
+                    break;
+                case "materialSuppression":
+                    config = config with { MaterialSuppression = Math.Clamp(ReadFloat(key, value, config.MaterialSuppression, warnings), 0f, 1f) };
+                    break;
+                case "stockMatchMip":
+                    config = config with { StockMatchMip = Math.Clamp(ReadFloat(key, value, config.StockMatchMip, warnings), 0f, 12f) };
+                    break;
                 case "imageryOpacity":
                     config = config with { ImageryOpacity = Math.Clamp(ReadFloat(key, value, config.ImageryOpacity, warnings), 0f, 1f) };
                     break;
@@ -227,6 +253,25 @@ public sealed record EarthStreamConfig
         "vt" or "streaming" or "imagery" => ShaderVariant.Streaming,
         _ => null,
     };
+
+    private static int ReadBaseLevel(string key, TomlValue value, int fallback, List<string> warnings)
+    {
+        if (value is TomlString s && s.Value.Trim().Equals("auto", StringComparison.OrdinalIgnoreCase))
+            return BaseLevelAuto;
+        if (value is TomlLong l && (l.Value == -1 || (l.Value >= 5 && l.Value <= 18)))
+            return (int)l.Value;
+        warnings.Add($"'{key}' = {value.SerializedValue} is not \"auto\", -1 or a level 5..18; keeping {(fallback == BaseLevelAuto ? "auto" : fallback.ToString())}");
+        return fallback;
+    }
+
+    private static bool ReadMagnify(string key, TomlValue value, bool fallback, List<string> warnings)
+    {
+        string? text = value is TomlString s ? s.Value.Trim().ToLowerInvariant() : null;
+        if (text is "bicubic" or "catmull-rom" or "catmullrom") return true;
+        if (text is "bilinear" or "linear") return false;
+        warnings.Add($"'{key}' = {value.SerializedValue} is not \"bicubic\" or \"bilinear\"; keeping {(fallback ? "bicubic" : "bilinear")}");
+        return fallback;
+    }
 
     private static string ReadHotkey(string key, TomlValue value, string fallback, List<string> warnings)
     {

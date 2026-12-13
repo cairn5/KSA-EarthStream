@@ -14,7 +14,8 @@ kind = "albedo"
 encoding = "srgb"                 # pages are sRGB-encoded colour, straight (not premultiplied) alpha
 source_type = "rgb8"
 glob = "imagery/noaa_14632/*.tif"
-bands = [1, 2, 3]                 # RGBN: drop NIR
+bands = [1, 2, 3]                 # RGBN: colour from 1-3; NIR (4) only draws the waterline
+nir_band = 4
 # EPSG:6343 = NAD83(2011) / UTM 14N. Shift to WGS84 (~ITRF2014) properly: ~1.1 m at Starbase.
 datum_shift = "itrf2014_to_nad83_2011"
 datum_epoch = 2023.0              # flown winter 2022-23
@@ -28,6 +29,13 @@ licence = "CC0"
 cutout_polygons = "naip_override_polygons.json"
 cutout_feather_m = 12.0
 max_sub = 4
+# Blending (research 04). Alpha is coverage x footprint feather x open-sea cut x cutouts, each a
+# function of ground position from the fields `bake.py fields` writes; colour fits from `bake.py fit`.
+feather_m = 250.0                 # alpha 0 at the footprint edge -> 1 at 250 m inside
+water_cut = "sea"                 # "sea" (open Gulf only), "all" (inland water too, for A/B), "none"
+water_feather_m = 10.0            # across the waterline
+# NOAA stays the colour reference of the site; it is only pulled to Landsat near the outer edge.
+edge_pull = { reference = "gulf_landsat202507", sigma_m = 400.0, taper_m = 1500.0 }
 
 [layers.starbase_naip2024]
 kind = "albedo"
@@ -35,6 +43,7 @@ encoding = "srgb"
 source_type = "rgb8"
 glob = "imagery/naip_2024/*.tif"
 bands = [1, 2, 3]
+nir_band = 4
 # EPSG:26914 says plain NAD83, but NAIP coordinates are the current NAD83(2011) realisation.
 datum_shift = "itrf2014_to_nad83_2011"
 datum_epoch = 2024.8              # flown 2024-10-14
@@ -43,11 +52,15 @@ max_level = 17
 priority = 90
 attribution = "USDA FPAC Business Center, NAIP 2024 (Texas, 60 cm, flown 2024-10-14)"
 licence = "Public domain"
-# Per-channel histogram match (in linear light) into the NOAA layer over their overlap,
-# outside the override polygons, so the NAIP patches do not stand out.
-colour_match_to = "starbase_noaa2022"
-colour_match_level = 14
 max_sub = 4
+feather_m = 250.0
+water_cut = "sea"
+water_feather_m = 10.0
+# Robust global gain/offset to NOAA (land, clear of the cutouts) plus a 60 m low-pass gain field
+# near NOAA's edge and cutouts; then a 400 m pull to Landsat near the outer edge, and fully more than
+# 1.5 km outside NOAA (the south flats follow Landsat at low frequency, not NOAA's colour).
+colour_fit = { reference = "starbase_noaa2022", sigma_m = 60.0, taper_m = 300.0, global_match = true }
+edge_pull = { reference = "gulf_landsat202507", sigma_m = 400.0, taper_m = 1500.0, beyond_m = 1500.0 }
 
 [layers.gulf_landsat202507]
 kind = "albedo"
@@ -62,6 +75,15 @@ priority = 10
 attribution = "OpenLandMap / OpenGeoHub: Landsat ARD v2 bimonthly-monthly composite, July 2025 (30 m), derived from USGS Landsat"
 licence = "CC-BY-4.0"
 max_sub = 4
+feather_m = 25000.0               # soft edge of the regional box over stock
+water_cut = "none"                # OLM nodata is already all water
+# ...but its 30 m coast is blocky: where the aerials are sea-cut, cut Landsat at the same waterline so its
+# beach pixels do not show seaward of the aerial beach (the cut is 1 outside those fields).
+shore_from = ["starbase_noaa2022", "starbase_naip2024"]
+water_feather_m = 10.0
+# Pulled to stock Earth_Diffuse near its footprint edge only; the Gulf interior keeps Landsat's look.
+# Stock land is 2-3x darker than this tone curve, so the gain may go down to 0.25 at the edge.
+colour_fit = { reference = "stock", sigma_m = 25000.0, taper_m = 150000.0, global_match = false, clamp = [0.25, 4.0] }
   [layers.gulf_landsat202507.tone]
   # reflectance -> display-linear; see colour.reflectance_tone
   gain = 3.2

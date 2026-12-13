@@ -113,6 +113,7 @@ public static class ParamsBuilder
         block.SetFloat4(ParamsLayout.SlotVtParams, VtBlockState.MinLevel, vt.MaxLevel, vt.LevelBias, VtBlockState.TableSize);
         block.SetFloat4(ParamsLayout.SlotVtBlend, vt.DetailFadeStartLevel, vt.DetailFadeEndLevel, vt.ColourMatch, vt.ColourGain);
         block.SetFloat4(ParamsLayout.SlotVtFaces, vt.Face, -1f, -1f, vt.Opacity);
+        block.SetFloat4(ParamsLayout.SlotVtBlend2, vt.BaseMaxLevel, vt.MagnifyFilter, vt.MaterialSuppression, vt.StockMatchMip);
         for (int t = 0; t < ParamsLayout.ClipOriginCount; t++)
         {
             ref readonly VtBlockState.Origin o = ref vt.Origins[t];
@@ -200,6 +201,15 @@ public sealed class VtBlockState
     public float ColourMatch { get; set; }
     public float ColourGain { get; set; } = 1f;
     public float Opacity { get; set; } = 1f;
+
+    /// <summary>Highest level of the base class (layers starting at <see cref="MinLevel"/>); -1 = composite off.</summary>
+    public int BaseMaxLevel { get; set; } = -1;
+    /// <summary>0 = bilinear magnification, 1 = Catmull-Rom when the imagery is magnified past about 1.2x.</summary>
+    public float MagnifyFilter { get; set; } = 1f;
+    /// <summary>0..1: how far the stock biome normal, roughness, metal and AO are suppressed under imagery.</summary>
+    public float MaterialSuppression { get; set; } = 1f;
+    /// <summary>Mip of the stock colour map the shader colour match compares against (2 = about 12 km texels).</summary>
+    public float StockMatchMip { get; set; } = 2f;
 
     public Origin[] Origins { get; } = new Origin[ParamsLayout.ClipOriginCount];
 }

@@ -20,7 +20,13 @@ namespace EarthStream.Streaming;
 /// water stays water at every level), so they are skipped. The ancestor is itself filled first, recursively, so
 /// NOAA L18 fills from the NOAA+NAIP L17 composite, which fills from Landsat L10.</para>
 /// <para>The upsample is bilinear in the stored sRGB bytes, straight alpha (the baker bleeds colour into
-/// transparent texels, so this does not darken edges), and it covers the gutter too.</para>
+/// transparent texels, so this does not darken edges), and it covers the gutter too. The "over" itself is in linear
+/// light (<see cref="LinearBlend"/>).</para>
+/// <para>Two classes (format.md §4, research 04 §3): with a base max level B (the highest level of the layers that
+/// start at the clip-stack minimum, i.e. Landsat's L10), a page finer than B fills only from ancestors finer than B.
+/// Detail pages therefore keep alpha &lt; 1 wherever only the base has data (footprint feathers, outside the aerial
+/// footprint, the open-sea cut), and the shader composites the base under them per texel. The shader then knows
+/// which texels are 30 m data, so suppressing the stock biome detail no longer makes a band at page edges.</para>
 /// </remarks>
 public sealed class CoverageFillSource : IPageSource
 {
@@ -33,13 +39,18 @@ public sealed class CoverageFillSource : IPageSource
 
     /// <param name="stack">The composited source (normally a <see cref="LayerStack"/>).</param>
     /// <param name="layers">The individual layers inside it, any order; used to find the fill level.</param>
-    public CoverageFillSource(IPageSource stack, IReadOnlyList<IPageSource> layers)
+    /// <param name="baseMaxLevel">Base-class max level B; pages finer than B never fill from B or coarser. -1 = off.</param>
+    public CoverageFillSource(IPageSource stack, IReadOnlyList<IPageSource> layers, int baseMaxLevel = -1)
     {
         _stack = stack;
         _layers = layers;
+        BaseMaxLevel = baseMaxLevel;
     }
 
-    public CoverageFillSource(LayerStack stack) : this(stack, stack.Layers) { }
+    public CoverageFillSource(LayerStack stack, int baseMaxLevel = -1) : this(stack, stack.Layers, baseMaxLevel) { }
+
+    /// <summary>Base-class max level B (-1 = no class split: any coarser layer may fill).</summary>
+    public int BaseMaxLevel { get; }
 
     /// <summary>Pages filled from an ancestor so far (for the stats line).</summary>
     public long FilledPages => Interlocked.Read(ref _filled);
@@ -96,7 +107,9 @@ public sealed class CoverageFillSource : IPageSource
         for (int i = 0; i < _layers.Count && i < 64; i++)
             if (_layers[i].HasPage(key)) here |= 1UL << i;
 
-        for (int level = key.Level - 1; level >= 0; level--)
+        // A detail page (finer than B) fills only within the detail class; the shader adds the base under it.
+        int coarsest = BaseMaxLevel >= 0 && key.Level > BaseMaxLevel ? BaseMaxLevel + 1 : 0;
+        for (int level = key.Level - 1; level >= coarsest; level--)
         {
             PageKey ancestor = key.AncestorAt(level);
             for (int i = 0; i < _layers.Count && i < 64; i++)
@@ -154,7 +167,7 @@ public sealed class CoverageFillSource : IPageSource
                     int bottom = ancestorRgba[a10 + ch] * (256 - wx) + ancestorRgba[a11 + ch] * wx;
                     under[ch] = (top * (256 - wy) + bottom * wy + 32768) >> 16;
                 }
-                CompositeOver(rgba.Slice(o, 4), under);
+                LinearBlend.Over(rgba.Slice(o, 4), (byte)under[0], (byte)under[1], (byte)under[2], (byte)under[3]);
             }
         }
     }
@@ -177,19 +190,6 @@ public sealed class CoverageFillSource : IPageSource
             index[i] = i0;
             weight[i] = (int)Math.Round((image - i0) * 256.0);
         }
-    }
-
-    /// <summary>top = top over under, straight alpha, integer arithmetic rounded to nearest.</summary>
-    private static void CompositeOver(Span<byte> top, ReadOnlySpan<int> under)
-    {
-        int aT = top[3], aU = under[3];
-        if (aU == 0) return;
-        int wT = aT * 255;            // top weight, in units of 1/(255 · 255)
-        int wU = aU * (255 - aT);     // under weight
-        int sum = wT + wU;
-        for (int c = 0; c < 3; c++)
-            top[c] = (byte)((top[c] * wT + under[c] * wU + sum / 2) / sum);
-        top[3] = (byte)((sum + 127) / 255);
     }
 
     /// <summary>A tiny thread-safe LRU of filled ancestor pages, copied in and out under a lock.</summary>

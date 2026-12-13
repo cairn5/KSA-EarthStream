@@ -19,6 +19,7 @@ internal static class PoolSamplingSelfTest
     {
         Constants(check);
         Replay(check);
+        CatmullRom(check);
     }
 
     private static void Constants(Action<bool, string> check)
@@ -150,5 +151,69 @@ internal static class PoolSamplingSelfTest
         float reach = 0.5f * MathF.Pow(2f, MathF.Ceiling(lod));
         float ex = MathF.Abs(majorX) * spread + reach, ey = MathF.Abs(majorY) * spread + reach;
         return cx - ex < 0 || cx + ex > Size || cy - ey < 0 || cy + ey > Size;
+    }
+
+    /// <summary>
+    /// fp32 replay of EsPoolCatmullRom: the 9 bilinear taps reproduce cubic convolution (a = -0.5) on a random image
+    /// (checked against the 16-tap direct form), reproduce a linear ramp exactly, and every tap's bilinear footprint
+    /// stays inside the 256² image for any centre on the payload.
+    /// </summary>
+    private static void CatmullRom(Action<bool, string> check)
+    {
+        var rng = new Random(5);
+        var img = new float[Size, Size];
+        for (int y = 0; y < Size; y++)
+            for (int x = 0; x < Size; x++)
+                img[y, x] = (float)rng.NextDouble();
+
+        static float Bilinear(float[,] im, float px, float py)
+        {
+            float x = px - 0.5f, y = py - 0.5f;
+            int x0 = (int)MathF.Floor(x), y0 = (int)MathF.Floor(y);
+            float fx = x - x0, fy = y - y0;
+            float a = im[y0, x0] * (1 - fx) + im[y0, x0 + 1] * fx;
+            float b = im[y0 + 1, x0] * (1 - fx) + im[y0 + 1, x0 + 1] * fx;
+            return a * (1 - fy) + b * fy;
+        }
+
+        static (float W0, float W1, float W2, float W3) Weights(float f) =>
+            (f * (-0.5f + f * (1f - 0.5f * f)), 1f + f * f * (-2.5f + 1.5f * f), f * (0.5f + f * (2f - 1.5f * f)), f * f * (-0.5f + 0.5f * f));
+
+        double worstDirect = 0, worstRamp = 0;
+        bool inside = true;
+        for (int s = 0; s < 20_000; s++)
+        {
+            float cx = 8f + (float)rng.NextDouble() * 240f, cy = 8f + (float)rng.NextDouble() * 240f;
+            float px = cx - 0.5f, py = cy - 0.5f;
+            float ix = MathF.Floor(px), iy = MathF.Floor(py);
+            var wx = Weights(px - ix);
+            var wy = Weights(py - iy);
+            float[] tx = [ix - 0.5f, ix + 0.5f + wx.W2 / (wx.W1 + wx.W2), ix + 2.5f];
+            float[] ty = [iy - 0.5f, iy + 0.5f + wy.W2 / (wy.W1 + wy.W2), iy + 2.5f];
+            float[] kx = [wx.W0, wx.W1 + wx.W2, wx.W3];
+            float[] ky = [wy.W0, wy.W1 + wy.W2, wy.W3];
+            float sum = 0, ramp = 0;
+            for (int j = 0; j < 3; j++)
+                for (int i = 0; i < 3; i++)
+                {
+                    float reach = TapReach(0f);
+                    float qx = MathF.Min(MathF.Max(tx[i], reach), Size - reach);
+                    float qy = MathF.Min(MathF.Max(ty[j], reach), Size - reach);
+                    inside &= qx - 0.5f >= 0 && qx + 0.5f <= Size && qy - 0.5f >= 0 && qy + 0.5f <= Size && qx == tx[i] && qy == ty[j];
+                    sum += Bilinear(img, qx, qy) * kx[i] * ky[j];
+                    ramp += (2f * qx + 3f * qy) * kx[i] * ky[j]; // bilinear of a linear ramp is the ramp itself
+                }
+            // Direct 16-tap cubic convolution.
+            float direct = 0;
+            float[] dwx = [wx.W0, wx.W1, wx.W2, wx.W3], dwy = [wy.W0, wy.W1, wy.W2, wy.W3];
+            for (int j = 0; j < 4; j++)
+                for (int i = 0; i < 4; i++)
+                    direct += img[(int)iy - 1 + j, (int)ix - 1 + i] * dwx[i] * dwy[j];
+            worstDirect = Math.Max(worstDirect, Math.Abs(sum - direct));
+            worstRamp = Math.Max(worstRamp, Math.Abs(ramp - (2f * cx + 3f * cy)));
+        }
+        check(inside && worstDirect < 1e-4 && worstRamp < 2e-3,
+            $"Catmull-Rom magnification (20000 centres): 9-tap form = 16-tap cubic convolution (worst {worstDirect:E1}), "
+            + $"linear ramp exact (worst {worstRamp:E1}), all taps inside the page image without clamping");
     }
 }

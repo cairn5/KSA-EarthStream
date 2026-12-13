@@ -45,6 +45,8 @@
   "source": ["..."], "built": "2026-12-13T..Z", "builderVersion": "0.1" }
 ```
 
+Optional keys, which readers may ignore: `feather` `{ "edgeM": 250 }`; `waterCut` `{ "mode": "sea"|"all"|"none", "featherM": 10, "source": "ndwi+polygon" }`; `colourFit` `{ "reference": "<layer>"|"stock", "global": [[g, o] x3], "localSigmaM": .., "taperM": .., "gainFields": [..] }`.
+
 - `kind`: `albedo`, `night` or `water`.
 - `format` in v0: `rgba8-deflate`. Later: `bc1-zstd`, `bc7-zstd`, `bc4-zstd`.
 - `priority`: higher wins when layers overlap. Starbase is 100, global is 10.
@@ -59,8 +61,8 @@
 
 - `flags` bit0 = `constant`: the blob is 4 bytes of RGBA and the whole page is that colour (e.g. all-nodata or all-black night).
 - `rgba8-deflate` blob: zlib (RFC 1950) stream of 256·256·4 bytes, row-major, row 0 first.
-- **Alpha** = coverage: 255 means data, 0 means no data, so the runtime falls back to the next layer or stock. Partial values are feather/blend.
-- **Water:** v0 keeps no water bit. A later `water` layer holds it.
+- **Alpha** = coverage weight, straight (not premultiplied) and linear (not sRGB-encoded): 255 means the layer fully covers the texel, 0 means it does not (the runtime shows the layers beneath, or stock). Values in between are blend weights. Footprint-edge feathers, cutouts and the open-sea cut are baked into alpha. Every alpha factor is a function of ground position only: it is evaluated per texel from lat/lon and prefiltered over the texel's ground size, so a point has the same alpha at every level and in every gutter. Never derive alpha from per-page image operations.
+- **Water:** open sea (water connected to the ocean, seaward of the shoreline) has alpha 0 in albedo layers, feathered across the waterline. Inland water stays as imagery unless the layer's `waterCut.mode` is `"all"`. A per-texel water class is still not stored; a later `water` layer holds it.
 
 **`coverage.json`** (optional, per layer): a list of `{ "level": L, "face": f, "x0": .., "y0": .., "x1": .., "y1": .. }` rectangles of present pages, so the runtime can skip requests for pages that are not there.
 
@@ -72,6 +74,7 @@
 - **Levels L0..L4 of every layer are pinned resident**, so there is never a hole.
 - Pages load on IO worker threads (pack index plus inflate) and are uploaded on the main thread in the `PlanetRenderer.OnPreRender` prefix, at most K per frame.
 - The shader samples the finest resident ancestor through an indirection (page-table) texture.
+- Albedo layers form two classes: **base** layers start at the clip-stack minimum level (L5); all others are **detail** layers. The IO workers composite each page within its class by priority (straight-alpha "over", in linear light) and fill only from ancestors of the same class. The shader composites the base class under the detail class per texel, so coverage and stock-detail suppression stay per contribution.
 
 ## 5. Units and frames
 

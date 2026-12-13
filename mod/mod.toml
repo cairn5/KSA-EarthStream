@@ -57,12 +57,26 @@ maxLevel = 18
 levelBias = 0.0
 # Frames a newly arrived page takes to fade in over its parent.
 fadeFrames = 8
-# 0..1: pull the imagery's coarse luminance towards the stock Earth texture, softening the coverage edge.
+# 0..1: pull the imagery's per-channel colour at coarse scale towards the stock Earth texture (the stock colour map at
+# mip stockMatchMip against the imagery's L5 table). The baked layers are already fitted to the stock (bake.py fit),
+# so this is a safety knob for a pyramid baked without fits.
 colourMatch = 0.0
+# Stock mip compared by colourMatch (2 = ~6 km at the stock's 4096² faces).
+stockMatchMip = 2.0
 # Multiplier on the imagery colour.
 colourGain = 1.0
 # Biome detail tiling fades out under imagery as the drawn level goes from start to end.
 detailFadeStartLevel = 11.0
 detailFadeEndLevel = 14.0
+# Finest level of the base imagery class (the layers that start at the coarsest level: Landsat). Detail layers
+# (aerials) stop filling from their ancestors above it; the shader composites the base under them per texel.
+# "auto" = from the pyramid; -1 = off (one class, the old behaviour); else 5..18.
+baseMaxLevel = "auto"
+# Imagery magnification filter when the drawn level is at the pyramid's finest: "bicubic" (Catmull-Rom, sharper)
+# or "bilinear".
+magnify = "bicubic"
+# 0..1: how much the stock terrain material (detail normal, roughness, AO) is suppressed under imagery that is
+# finer than the detail fade start. 0 = stock material everywhere.
+materialSuppression = 1.0
 # Overall imagery opacity, 0..1 (also a slider in the window).
 imageryOpacity = 1.0

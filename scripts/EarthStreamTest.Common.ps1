@@ -721,3 +721,45 @@ function Get-EsGameDir([string]$StarMapExe) {
     } catch { }
     return $script:EsDefaultGameDir
 }
+
+# Sets keys of one TOML table in a deployed mod.toml (only the copy in the test profile, never the
+# worktree's). $Pairs: ordered key -> already-formatted TOML value text. A key that is present in the
+# table is rewritten in place (its trailing comment dropped); a missing one is added right after the
+# table header. Returns the list of "key = value" lines applied.
+function Set-EsModTomlKeys([string]$TomlPath, [string]$Table, $Pairs) {
+    if (-not (Test-Path -LiteralPath $TomlPath -PathType Leaf)) { throw "mod.toml not found: $TomlPath" }
+    $lines = [System.Collections.Generic.List[string]]::new()
+    foreach ($l in [System.IO.File]::ReadAllLines($TomlPath)) { $lines.Add($l) }
+    $header = -1; $end = $lines.Count
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        $t = $lines[$i].Trim()
+        if ($t -match '^\[\s*([^\]]+?)\s*\]$') {
+            if ($header -ge 0) { $end = $i; break }
+            if ($Matches[1] -eq $Table) { $header = $i }
+        }
+    }
+    if ($header -lt 0) { throw "[$Table] not found in $TomlPath" }
+    $applied = @()
+    foreach ($key in $Pairs.Keys) {
+        if ($key -notmatch '^[A-Za-z][A-Za-z0-9_]*$') { throw "Bad key '$key'." }
+        $text = "$key = $($Pairs[$key])"
+        $found = $false
+        for ($i = $header + 1; $i -lt $end; $i++) {
+            if ($lines[$i] -match "^\s*$([regex]::Escape($key))\s*=") { $lines[$i] = $text; $found = $true; break }
+        }
+        if (-not $found) { $lines.Insert($header + 1, $text); $end++ }
+        $applied += $text
+    }
+    [System.IO.File]::WriteAllText($TomlPath, (($lines -join "`n") + "`n"), [System.Text.UTF8Encoding]::new($false))
+    return $applied
+}
+
+# "key=value" from the command line -> TOML value text: true/false and numbers stay bare, anything
+# else becomes a literal (single-quoted) string, so Windows paths keep their backslashes.
+function ConvertTo-EsTomlValue([string]$Value) {
+    $v = $Value.Trim()
+    if ($v -match '^(true|false)$') { return $v.ToLowerInvariant() }
+    if ($v -match '^-?\d+(\.\d+)?$') { return $v }
+    if ($v.Contains("'")) { throw "Value $v contains a single quote; not supported." }
+    return "'$v'"
+}

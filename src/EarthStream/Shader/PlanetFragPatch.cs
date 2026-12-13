@@ -44,6 +44,12 @@ public static class PlanetFragPatch
     public const string DetailAnchor =
         "vec3 absoluteColor = mix(colorMap.rgb, (rawDiffuse * 0.5 + 0.5) / averageLuminosity, detailStrength);";
 
+    /// <summary>The biome normal back in world space (Planet.frag:241); under imagery the mesh normal replaces it.</summary>
+    public const string DetailNormalAnchor = "vec3 detailWorldNormal = normalize(blendedNormal * mat3(pushConsts.textureMatrix));";
+
+    /// <summary>The last material default blend (Planet.frag:255); roughness, metal and AO go to defaults under imagery.</summary>
+    public const string MaterialAnchor = "ao = mix(1.0f, ao, detailStrength);";
+
     /// <summary>Final albedo before lighting, after the stock biome-material blend.</summary>
     public const string SurfaceAnchor = "vec3 surfaceColor = blendedDiffuse.xyz;";
 
@@ -62,13 +68,17 @@ public static class PlanetFragPatch
         [
             new SpliceAnchor("declarations", DeclarationsAnchor, SplicePosition.After, declarations),
             new SpliceAnchor("colormap", ColorMapAnchor, SplicePosition.After,
-                "    EsVtSample esVt = EsSampleVirtualTexture(colorMap); // EarthStream"),
+                "    EsVtSample esVt = EsSampleVirtualTexture(colorMap, sphereTextureNormal); // EarthStream"),
             new SpliceAnchor("vertexcolor", VertexColorAnchor, SplicePosition.After,
                 "    colorMap = EsApplyVirtualTexture(colorMap, esVt); // EarthStream"),
             // detailColor = (raw·ds + 1)·c and absoluteColor = mix(c, X, ds) are both linear in ds, so scaling ds by
             // k is exactly mix(c, value, k): the stock lines stay untouched.
             new SpliceAnchor("detail", DetailAnchor, SplicePosition.After,
                 "        ES_SUPPRESS_DETAIL(detailColor, absoluteColor, colorMap.rgb, esVt); // EarthStream"),
+            new SpliceAnchor("detailnormal", DetailNormalAnchor, SplicePosition.After,
+                "    detailWorldNormal = EsSuppressNormal(detailWorldNormal, meshTextureNormal, esVt); // EarthStream"),
+            new SpliceAnchor("material", MaterialAnchor, SplicePosition.After,
+                "    EsSuppressMaterial(roughness, metallic, ao, esVt); // EarthStream"),
             new SpliceAnchor("surface", SurfaceAnchor, SplicePosition.After,
                 "    surfaceColor = EsSurfaceHook(surfaceColor, averageLuminosity, esVt); // EarthStream"),
         ];

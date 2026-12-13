@@ -175,6 +175,7 @@ internal static class SelfTest
             ("ES_SLOT_VT_PARAMS", nameof(ParamsLayout.SlotVtParams)),
             ("ES_SLOT_VT_BLEND", nameof(ParamsLayout.SlotVtBlend)),
             ("ES_SLOT_VT_FACES", nameof(ParamsLayout.SlotVtFaces)),
+            ("ES_SLOT_VT_BLEND2", nameof(ParamsLayout.SlotVtBlend2)),
             ("ES_SLOT_CLIP_ORIGINS", nameof(ParamsLayout.SlotClipOrigins)),
             ("ES_CLIP_ORIGIN_COUNT", nameof(ParamsLayout.ClipOriginCount)),
             ("ES_MAGIC", nameof(ParamsLayout.Magic)),
@@ -230,7 +231,8 @@ internal static class SelfTest
 
         bool tailFits = ParamsLayout.TailByteOffset + ParamsLayout.BlockBytes == ParamsLayout.RequiredRangeBytes
                         && ParamsLayout.SlotClipOrigins + ParamsLayout.ClipOriginCount <= ParamsLayout.SlotCount
-                        && ParamsLayout.SlotVtFaces < ParamsLayout.SlotClipOrigins
+                        && ParamsLayout.SlotVtFaces < ParamsLayout.SlotVtBlend2
+                        && ParamsLayout.SlotVtBlend2 < ParamsLayout.SlotClipOrigins
                         && ParamsLayout.ClipOriginCount == Streaming.ClipStack.TableCount;
         Check(tailFits, $"block = rows {ParamsLayout.FirstRow}..127 = bytes {ParamsLayout.TailByteOffset}..{ParamsLayout.RequiredRangeBytes - 1}; slots do not overlap");
         Check(ParamsLayout.FitsBesideEngineRows(7) && !ParamsLayout.FitsBesideEngineRows(56) && ParamsLayout.FitsBesideEngineRows(55),
@@ -265,7 +267,8 @@ internal static class SelfTest
         Check(block.GetFloat(ParamsLayout.SlotHeader, 1) == 0f && block.GetFloat(ParamsLayout.SlotBody, 3) == 0f,
             "inactive block: no body flag, body slot cleared");
 
-        var vt = new VtBlockState { Ready = true, PoolHandle = 37, TableHandle = 38, Face = 3, MaxLevel = 18, Opacity = 0.75f };
+        var vt = new VtBlockState { Ready = true, PoolHandle = 37, TableHandle = 38, Face = 3, MaxLevel = 18, Opacity = 0.75f,
+                                    BaseMaxLevel = 10, MagnifyFilter = 1f, MaterialSuppression = 0.5f, StockMatchMip = 2f };
         vt.Origins[Streaming.ClipStack.TableIndex(18, 0)] = new VtBlockState.Origin { X = 123456, Y = 54321, Level = 18, Valid = true };
         ParamsBuilder.Fill(block, view, new BlockSettings(true, DebugMode.Off, 0.6f), vt);
         int t18 = ParamsLayout.SlotClipOrigins + Streaming.ClipStack.TableIndex(18, 0);
@@ -274,6 +277,8 @@ internal static class SelfTest
                     && block.GetFloat(ParamsLayout.SlotVtHandles, 1) == ParamsLayout.NoHandle
                     && block.GetFloat(ParamsLayout.SlotVtParams, 0) == 5f && block.GetFloat(ParamsLayout.SlotVtParams, 1) == 18f
                     && block.GetFloat(ParamsLayout.SlotVtFaces, 0) == 3f && block.GetFloat(ParamsLayout.SlotVtFaces, 3) == 0.75f
+                    && block.GetFloat(ParamsLayout.SlotVtBlend2, 0) == 10f && block.GetFloat(ParamsLayout.SlotVtBlend2, 1) == 1f
+                    && block.GetFloat(ParamsLayout.SlotVtBlend2, 2) == 0.5f && block.GetFloat(ParamsLayout.SlotVtBlend2, 3) == 2f
                     && block.GetFloat(t18, 0) == 123456f && block.GetFloat(t18, 1) == 54321f
                     && block.GetFloat(t18, 2) == 1f && block.GetFloat(t18, 3) == 18f
                     && block.GetFloat(ParamsLayout.SlotClipOrigins, 2) == 0f;
@@ -313,16 +318,21 @@ internal static class SelfTest
             : Regex.Matches(r.Source, "^\\s*" + Regex.Escape(call) + ".*// EarthStream\\r?$", RegexOptions.Multiline).Count;
         int Index(string text) => r.Source?.IndexOf(text, StringComparison.Ordinal) ?? -1;
         bool ok = r.Ok
-                  && Hook("EsVtSample esVt = EsSampleVirtualTexture(colorMap);") == 1
+                  && Hook("EsVtSample esVt = EsSampleVirtualTexture(colorMap, sphereTextureNormal);") == 1
                   && Hook("colorMap = EsApplyVirtualTexture(colorMap, esVt);") == 1
                   && Hook("ES_SUPPRESS_DETAIL(detailColor, absoluteColor, colorMap.rgb, esVt);") == 1
+                  && Hook("detailWorldNormal = EsSuppressNormal(detailWorldNormal, meshTextureNormal, esVt);") == 1
+                  && Hook("EsSuppressMaterial(roughness, metallic, ao, esVt);") == 1
                   && Hook("surfaceColor = EsSurfaceHook(surfaceColor, averageLuminosity, esVt);") == 1
                   && Regex.Matches(r.Source!, "^#define ES_DEBUG_OVERLAYS 1$", RegexOptions.Multiline).Count == 1
                   && Regex.Matches(r.Source!, "^#define ES_VT 1$", RegexOptions.Multiline).Count == 1
                   && Index("#define ES_DEBUG_OVERLAYS") < Index("void main()")
-                  && Index("void main()") < Index("EsVtSample esVt = EsSampleVirtualTexture(colorMap); // EarthStream")
-                  && Index("EsVtSample esVt = EsSampleVirtualTexture(colorMap); // EarthStream") < Index("ES_SUPPRESS_DETAIL(detailColor, absoluteColor, colorMap.rgb, esVt); // EarthStream");
-        Check(ok, "real Core Planet.frag: all 5 anchors found once (vt variant), library before main(), hooks in order"
+                  && Index("void main()") < Index("EsVtSample esVt = EsSampleVirtualTexture(colorMap, sphereTextureNormal); // EarthStream")
+                  && Index("EsVtSample esVt = EsSampleVirtualTexture(colorMap, sphereTextureNormal); // EarthStream") < Index("ES_SUPPRESS_DETAIL(detailColor, absoluteColor, colorMap.rgb, esVt); // EarthStream")
+                  && Index("ES_SUPPRESS_DETAIL(detailColor, absoluteColor, colorMap.rgb, esVt); // EarthStream") < Index("detailWorldNormal = EsSuppressNormal(detailWorldNormal, meshTextureNormal, esVt); // EarthStream")
+                  && Index("detailWorldNormal = EsSuppressNormal(detailWorldNormal, meshTextureNormal, esVt); // EarthStream") < Index("EsSuppressMaterial(roughness, metallic, ao, esVt); // EarthStream")
+                  && Index("EsSuppressMaterial(roughness, metallic, ao, esVt); // EarthStream") < Index("surfaceColor = EsSurfaceHook(surfaceColor, averageLuminosity, esVt); // EarthStream");
+        Check(ok, "real Core Planet.frag: all 7 anchors found once (vt variant), library before main(), hooks in order"
             + (r.Ok ? "" : ": " + string.Join("; ", r.Errors)));
     }
 

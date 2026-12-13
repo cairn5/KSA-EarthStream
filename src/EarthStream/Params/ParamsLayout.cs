@@ -45,13 +45,19 @@ public static class ParamsLayout
     public const int SlotVtBlend = 12;
     /// <summary>xyz face of clip-stack face slot 0/1/2 (-1 = unused), w overall imagery opacity.</summary>
     public const int SlotVtFaces = 13;
+    /// <summary>
+    /// x base-class max level B (-1 = no base composite in the shader), y magnification filter (0 bilinear, 1 Catmull-Rom),
+    /// z stock material/normal suppression under imagery (0..1), w stock colour-map mip for the shader colour match.
+    /// </summary>
+    public const int SlotVtBlend2 = 14;
     /// <summary>Slot of table t = (level - 5) * 3 + faceSlot: x origin x, y origin y (pages), z 1 if valid, w level.</summary>
     public const int SlotClipOrigins = 16;
     public const int ClipOriginCount = 42; // 14 levels x 3 face slots
 
     public const uint Magic = 0x31305345u; // "ES01" little-endian
-    /// <summary>2: VT slots 10..13 and the clip-origin slots carry data.</summary>
-    public const uint LayoutVersion = 2u;
+    /// <summary>2: VT slots 10..13 and the clip-origin slots carry data. 3: slot 14 (two-class composite, magnification,
+    /// material suppression, stock-match mip).</summary>
+    public const uint LayoutVersion = 3u;
     /// <summary>Stored as the float -1: handles travel as exact float values (see <see cref="ParamsBlock"/>).</summary>
     public const float NoHandle = -1f;
 

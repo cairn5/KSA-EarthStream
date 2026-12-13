@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 
 import numpy as np
 
-from . import BUILDER_VERSION, colour, pack, resample
+from . import BUILDER_VERSION, colour, cubemap, pack, resample
 from .layers import Layer
 from .pages import PAGE_SIZE, Page, page_latlon_bounds, pages_covering_latlon_points
 from .sources import create_mip_files, finish_mips, mip1_strip_tasks, build_mip1_strip
@@ -118,10 +118,26 @@ def _init_worker(layers):
         _LAYERS[layer.name] = layer
 
 
+def texel_ground_size(page: Page) -> float:
+    """Ground size (m) of one texel at the page centre (gnomonic stretch included): the square
+    root of the texel's area, from its two edge vectors."""
+    from .pages import PAYLOAD
+    n = 1 << page.level
+    du = 1.0 / (PAYLOAD * n)
+    u0, v0 = (page.x + 0.5) / n, (page.y + 0.5) / n
+    lat, lon = cubemap.face_uv_to_latlon(page.face, np.array([u0, u0 + du, u0]), np.array([v0, v0, v0 + du]))
+    k = np.cos(np.radians(lat[0]))
+    ex = np.array([(lon[1] - lon[0]) * k, lat[1] - lat[0]]) * 111_320.0
+    ey = np.array([(lon[2] - lon[0]) * k, lat[2] - lat[0]]) * 111_320.0
+    return float(np.sqrt(abs(ex[0] * ey[1] - ex[1] * ey[0])))
+
+
 def composite(layer: Layer, page: Page, ids, apply_cutouts: bool = True):
     """Weighted-mean mosaic of the layer's sources on one page.
 
     Returns (rgb_linear_unpremultiplied (256,256,3), alpha (256,256)) or None if empty.
+    With apply_cutouts the layer's alpha factors (footprint feather, open-sea cut, cutouts; all
+    functions of ground position, prefiltered over the texel) multiply the coverage.
     Same-layer tiles normally abut (alphas sum to 1 across a seam) or overlap with the same
     imagery; summing premultiplied colour and coverage, then dividing, handles both.
     """
@@ -137,9 +153,9 @@ def composite(layer: Layer, page: Page, ids, apply_cutouts: bool = True):
     a = acc[..., 3]
     rgb = acc[..., :3] / np.maximum(a, 1e-6)[..., None]
     alpha = np.minimum(a, 1.0)
-    if apply_cutouts and layer.cutouts:
+    if apply_cutouts and (layer.cutouts or layer.edge is not None or layer.shores):
         lat, lon = resample.texel_latlon(page)
-        alpha = alpha * layer.cut_factor(lat, lon).astype(np.float32)
+        alpha = alpha * layer.alpha_factor(lat, lon, texel_ground_size(page)).astype(np.float32)
     if alpha.max() < ALPHA_EPS:
         return None
     return rgb, alpha
@@ -183,7 +199,8 @@ def render_page(layer: Layer, page: Page, ids) -> np.ndarray | None:
     a8 = colour.quantise8(alpha)
     if not a8.any():
         return None
-    enc = layer.encode(rgb)
+    lat, lon = resample.texel_latlon(page) if layer.gains else (None, None)
+    enc = layer.encode(rgb, lat, lon)
     enc = fill_transparent(enc, a8 > 0)
     out = np.empty((PAGE_SIZE, PAGE_SIZE, 4), np.uint8)
     out[..., :3] = colour.quantise8(enc)
@@ -204,66 +221,6 @@ def _bake_job(args):
             blob, flags = pack.encode_page(rgba)
             results.append((key, blob, flags, time.perf_counter() - t0))
     return results
-
-
-# ---- colour matching (NAIP -> NOAA) -------------------------------------------------------
-
-def _match_job(args):
-    layer_name, ref_name, key, ids, ref_ids = args
-    layer, ref = _LAYERS[layer_name], _LAYERS[ref_name]
-    page = Page.from_key(key)
-    a = composite(layer, page, ids, apply_cutouts=False)
-    b = composite(ref, page, ref_ids, apply_cutouts=False)
-    if a is None or b is None:
-        return None
-    ok = (a[1] > 0.999) & (b[1] > 0.999)
-    if ref.cutouts:
-        lat, lon = resample.texel_latlon(page)
-        far = np.ones(ok.shape, bool)
-        for c in ref.cutouts:   # stay well clear of the override areas (different era)
-            far &= c.factor(lat, lon, 60.0) >= 1.0
-        ok &= far
-    ok[::2] = False             # every other row is plenty and halves the payload
-    if not ok.any():
-        return None
-    return a[0][ok], b[0][ok]
-
-
-def colour_match(layer: Layer, ref: Layer, workers: int, n_quantiles: int = 129):
-    """Per-channel quantile mapping of `layer` onto `ref` in linear light."""
-    L = int(layer.cfg.get("colour_match_level", 14))
-    p_layer = plan_pages(layer, [L])[L]
-    p_ref = plan_pages(ref, [L])[L]
-    common = sorted(set(p_layer) & set(p_ref))
-    if not common:
-        log(f"{layer.name}: no overlap with {ref.name}; colour match skipped")
-        return None
-    jobs = [(layer.name, ref.name, p.key, p_layer[p], p_ref[p]) for p in common]
-    xs, ys = [], []
-    with ProcessPoolExecutor(max_workers=workers, initializer=_init_worker, initargs=([layer, ref],)) as ex:
-        for r in ex.map(_match_job, jobs, chunksize=2):
-            if r is not None:
-                xs.append(r[0])
-                ys.append(r[1])
-    if not xs:
-        log(f"{layer.name}: overlap with {ref.name} has no clean texels; colour match skipped")
-        return None
-    x = np.concatenate(xs)
-    y = np.concatenate(ys)
-    q = np.linspace(0, 1, n_quantiles)
-    lut_in = np.stack([np.quantile(x[:, c], q) for c in range(3)])
-    lut_out = np.stack([np.quantile(y[:, c], q) for c in range(3)])
-    # np.interp needs strictly increasing inputs; nudge flat runs (e.g. clipped whites).
-    lut_in = np.maximum.accumulate(lut_in + np.arange(n_quantiles)[None, :] * 1e-7, axis=1)
-    d = {"in": lut_in.tolist(), "out": lut_out.tolist(), "level": L, "pages": len(common),
-         "texels": int(len(x)), "reference": ref.name,
-         "mean_in": x.mean(axis=0).tolist(), "mean_ref": y.mean(axis=0).tolist()}
-    os.makedirs(layer.work_dir, exist_ok=True)
-    with open(os.path.join(layer.work_dir, "colour_match.json"), "w") as f:
-        json.dump(d, f)
-    log(f"{layer.name}: colour match from {len(x)} texels on {len(common)} L{L} pages; "
-        f"mean linear {np.round(x.mean(0), 4)} -> {np.round(y.mean(0), 4)}")
-    return {"in": lut_in.astype(np.float32), "out": lut_out.astype(np.float32)}
 
 
 # ---- the bake -------------------------------------------------------------------------
@@ -315,13 +272,9 @@ def bake_layer(layer: Layer, workers: int, levels=None, force: bool = False, bbo
         ensure_mips(ex_layer, workers)
     t_mips = time.time()
 
-    ref_name = layer.cfg.get("colour_match_to")
-    if ref_name:
-        ref = next((l for l in extra_layers if l.name == ref_name), None)
-        if ref is not None and ref.sources:
-            layer.lut = colour_match(layer, ref, workers)
-        else:
-            log(f"{layer.name}: reference layer {ref_name} has no sources; baking without colour match")
+    layer.load_fields(require=True)
+    if layer.field_digests:
+        log(f"{layer.name}: blending fields {sorted(layer.field_digests)}")
     t_match = time.time()
 
     plan = plan_pages(layer, levels, bbox)
@@ -470,7 +423,7 @@ def bake_layer(layer: Layer, workers: int, levels=None, force: bool = False, bbo
         "layer": layer.name, "sources": len(layer.sources),
         "planned": planned, "baked": len(todo), "reused": len(reused),
         "pages": len(present), "bytes": total_bytes,
-        "seconds": {"mips": round(t_mips - t_start, 1), "colour_match": round(t_match - t_mips, 1),
+        "seconds": {"mips": round(t_mips - t_start, 1), "fields": round(t_match - t_mips, 1),
                     "bake": round(t_bake - t_match, 1), "pack": round(t_end - t_bake, 1),
                     "total": round(t_end - t_start, 1),
                     "cpu_per_page_ms": round(1000 * page_time / max(done, 1), 1)},
@@ -529,7 +482,20 @@ def write_layer_json(layer: Layer, keys):
     if layer.cutouts:
         meta["cutouts"] = {"featherM": float(cfg.get("cutout_feather_m", 10.0)),
                            "polygons": [c.name for c in layer.cutouts]}
-    if layer.lut is not None:
-        meta["colourMatch"] = cfg.get("colour_match_to")
+    if layer.edge is not None:
+        meta["feather"] = {"edgeM": float(cfg["feather_m"])}
+    meta["waterCut"] = {"mode": cfg.get("water_cut", "none"),
+                        "featherM": float(cfg.get("water_feather_m", 10.0)) if layer.shore is not None else 0.0,
+                        "source": ("ndwi+polygon" if cfg.get("nir_band") else "polygon") if layer.shore is not None
+                                  else ("source nodata" if cfg.get("source_type") == "reflectance" else "none")}
+    if cfg.get("shore_from"):
+        meta["waterCut"]["borrowedFrom"] = list(cfg["shore_from"])
+        meta["waterCut"]["featherM"] = float(cfg.get("water_feather_m", 10.0))
+    cf = cfg.get("colour_fit")
+    if cf or layer.gains or layer.global_fit is not None:
+        meta["colourFit"] = {"reference": (cf or {}).get("reference"),
+                             "global": None if layer.global_fit is None else np.round(layer.global_fit, 5).tolist(),
+                             "localSigmaM": (cf or {}).get("sigma_m"), "taperM": (cf or {}).get("taper_m"),
+                             "gainFields": [g.name for g in layer.gains]}
     with open(os.path.join(layer.out_dir, "layer.json"), "w") as f:
         json.dump(meta, f, indent=2)

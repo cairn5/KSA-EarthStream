@@ -4,6 +4,11 @@
     python tools/baker/bake.py bake starbase_noaa2022 [--levels 11-18] [--workers 14] [--force] [--bbox lat0,lat1,lon0,lon1]
     python tools/baker/bake.py bake all
     python tools/baker/bake.py osm-polygons            # regenerate config/naip_override_polygons.json
+    python tools/baker/bake.py sea-polygons            # regenerate config/sea_polygons.json from OSM coastline
+    python tools/baker/bake.py stock                   # dump Earth_Diffuse mips via the game's Ktx.dll (read only)
+    python tools/baker/bake.py fields <layer>|all      # footprint-edge and open-sea distance fields
+    python tools/baker/bake.py fit                     # colour fits: Landsat<-stock, NAIP<-NOAA, aerials<-Landsat
+    python tools/baker/bake.py seamcheck [--pyramid-old DIR]  # offline runtime composite renders
     python tools/baker/bake.py validate [--workers N]  # orientation + reprojection checks, writes previews
     python tools/baker/bake.py preview <layer>         # contact sheet + level mosaics
     python tools/baker/bake.py info <layer>
@@ -49,12 +54,49 @@ def cmd_bake(args, config):
     reports = []
     for name in names:
         layer = layers.load_layer(name, config)
-        extra = []
-        ref = layer.cfg.get("colour_match_to")
-        if ref:
-            extra.append(layers.load_layer(ref, config))
-        reports.append(engine.bake_layer(layer, args.workers, parse_levels(args.levels), args.force, bbox, extra))
+        reports.append(engine.bake_layer(layer, args.workers, parse_levels(args.levels), args.force, bbox))
     print(json.dumps(reports, indent=1))
+
+
+def cmd_sea_polygons(args, config):
+    from esbaker import water
+    print(f"wrote {water.write_sea_polygons(config['paths']['osm'])}")
+
+
+def cmd_stock(args, config):
+    from esbaker import stock
+    for p in stock.dump(config["paths"]["work"]):
+        print(f"wrote {p}")
+
+
+def cmd_fields(args, config):
+    import os
+    from esbaker import coverage, water
+    names = ["starbase_noaa2022", "starbase_naip2024", "gulf_landsat202507"] if args.layers == ["all"] else args.layers
+    prev = os.path.join(config["paths"]["previews"], "..", "blend")
+    for name in names:
+        layer = layers.load_layer(name, config, with_fields=False)
+        if float(layer.cfg.get("feather_m", 0)) > 0:
+            f = coverage.build_edge_field(layer)
+            f.save(os.path.join(layer.fields_dir, "edge.npz"))
+            engine.log(f"{name}: edge field {f.shape} {f.meta}")
+        if layer.cfg.get("water_cut", "none") != "none":
+            f = water.build_shore_field(layer, preview_dir=os.path.normpath(prev))
+            f.save(os.path.join(layer.fields_dir, "shore.npz"))
+            engine.log(f"{name}: shore field {f.shape} {f.meta}")
+
+
+def cmd_fit(args, config):
+    import os
+    from esbaker import colourfit
+    prev = os.path.normpath(os.path.join(config["paths"]["previews"], "..", "blend"))
+    print(json.dumps(colourfit.run_all(config, config["paths"]["work"], prev), indent=1, default=str))
+
+
+def cmd_seamcheck(args, config):
+    from esbaker import seamcheck
+    for p in seamcheck.run(config, args.pyramid_old, args.out):
+        print(f"wrote {p}")
 
 
 def cmd_osm_polygons(args, config):
@@ -96,6 +138,14 @@ def main():
     b.add_argument("--force", action="store_true", help="ignore the incremental state and rebake every page")
     b.add_argument("--bbox", help="lat_min,lat_max,lon_min,lon_max: only pages touching this box")
     sub.add_parser("osm-polygons")
+    sub.add_parser("sea-polygons")
+    sub.add_parser("stock")
+    fl = sub.add_parser("fields")
+    fl.add_argument("layers", nargs="+")
+    sub.add_parser("fit")
+    sc = sub.add_parser("seamcheck")
+    sc.add_argument("--pyramid-old", default="D:/KSAData/pyramid", help="pyramid to compare against")
+    sc.add_argument("--out", default="D:/KSAData/previews/blend")
     v = sub.add_parser("validate")
     v.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     p = sub.add_parser("preview")
@@ -108,7 +158,8 @@ def main():
         if getattr(args, k):
             config["paths"][k] = getattr(args, k)
     {"list": cmd_list, "bake": cmd_bake, "osm-polygons": cmd_osm_polygons, "validate": cmd_validate,
-     "preview": cmd_preview, "info": cmd_info}[args.cmd](args, config)
+     "preview": cmd_preview, "info": cmd_info, "sea-polygons": cmd_sea_polygons, "stock": cmd_stock,
+     "fields": cmd_fields, "fit": cmd_fit, "seamcheck": cmd_seamcheck}[args.cmd](args, config)
 
 
 if __name__ == "__main__":

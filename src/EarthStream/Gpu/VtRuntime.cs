@@ -65,6 +65,10 @@ internal static class VtRuntime
     public static float Opacity { get => Block.Opacity; set => Block.Opacity = value; }
     public static float LevelBias { get => Block.LevelBias; set => Block.LevelBias = value; }
     public static float ColourMatch { get => Block.ColourMatch; set => Block.ColourMatch = value; }
+    public static float MaterialSuppression { get => Block.MaterialSuppression; set => Block.MaterialSuppression = value; }
+    public static bool BicubicMagnify { get => Block.MagnifyFilter > 0.5f; set => Block.MagnifyFilter = value ? 1f : 0f; }
+    /// <summary>The shader's base composite can be switched off for an A/B; the IO-side fill keeps its class split.</summary>
+    public static bool BaseComposite { get => Block.BaseMaxLevel >= 0; set => Block.BaseMaxLevel = value ? (Source?.BaseMaxLevel ?? -1) : -1; }
 
     public static bool Install(Harmony harmony, EarthStreamConfig config)
     {
@@ -101,6 +105,9 @@ internal static class VtRuntime
         Block.DetailFadeStartLevel = config.DetailFadeStartLevel;
         Block.DetailFadeEndLevel = config.DetailFadeEndLevel;
         Block.Opacity = config.ImageryOpacity;
+        Block.MagnifyFilter = config.BicubicMagnify ? 1f : 0f;
+        Block.MaterialSuppression = config.MaterialSuppression;
+        Block.StockMatchMip = config.StockMatchMip;
         Block.MaxLevel = Math.Min(config.MaxLevel, ClipStack.MaxLevel);
 
         harmony.Patch(target, prefix: new HarmonyMethod(typeof(VtRuntime), nameof(OnPreRenderPrefix)));
@@ -281,7 +288,12 @@ internal static class VtRuntime
             FadeFrames = _config.FadeFrames,
         };
 
-        CoverageFillSource source = _catalog!.CreateAlbedoSource()
+        int baseMax = _config.BaseMaxLevel == EarthStreamConfig.BaseLevelAuto
+            ? _catalog!.AutoBaseMaxLevel(ClipStack.MinLevel)
+            : _config.BaseMaxLevel;
+        Block.BaseMaxLevel = baseMax;
+        Log.Info($"Imagery streaming: base-class max level {(baseMax < 0 ? "off" : "L" + baseMax)}.");
+        CoverageFillSource source = _catalog!.CreateAlbedoSource(baseMax)
             ?? throw new InvalidOperationException("the layer catalog has no albedo layer");
         StreamingEngine? engine = null;
         VtGpu gpu;

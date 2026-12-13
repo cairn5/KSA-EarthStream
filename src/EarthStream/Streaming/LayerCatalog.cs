@@ -61,10 +61,24 @@ public sealed class LayerCatalog : IDisposable
     /// The albedo layers as one page source: composited by priority on the IO workers and gap-filled from coarser
     /// levels of lower layers (<see cref="CoverageFillSource"/>). Null if there is no albedo layer.
     /// </summary>
-    public CoverageFillSource? CreateAlbedoSource()
+    public CoverageFillSource? CreateAlbedoSource(int baseMaxLevel = -1)
     {
         PackLayer[] albedo = OfKind("albedo").ToArray();
-        return albedo.Length == 0 ? null : new CoverageFillSource(LayerStack.FromPackLayers(albedo));
+        return albedo.Length == 0 ? null : new CoverageFillSource(LayerStack.FromPackLayers(albedo), baseMaxLevel);
+    }
+
+    /// <summary>
+    /// The base-class max level B (format.md §4): the highest maxLevel of the albedo layers that start at
+    /// <paramref name="clipMinLevel"/>, provided some other albedo layer (a detail layer) goes finer. -1 if there is no
+    /// such split, in which case the IO-side fill behaves as before and the shader skips the base lookup.
+    /// </summary>
+    public int AutoBaseMaxLevel(int clipMinLevel)
+    {
+        PackLayer[] albedo = OfKind("albedo").ToArray();
+        int b = albedo.Where(l => l.Info.MinLevel <= clipMinLevel).Select(l => l.Info.MaxLevel).DefaultIfEmpty(-1).Max();
+        if (b < 0) return -1;
+        bool detail = albedo.Any(l => l.Info.MinLevel > b);
+        return detail ? b : -1;
     }
 
     public void Dispose()

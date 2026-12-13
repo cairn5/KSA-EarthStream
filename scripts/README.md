@@ -26,6 +26,10 @@ powershell -ExecutionPolicy Bypass -File scripts\new-test-profile.ps1 -Mods .\dr
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\deploy-test.ps1 -ModDir .\mod, .\driver-mod
 powershell -ExecutionPolicy Bypass -File scripts\run-windowed.ps1 -Scenario smoke -TimeoutSec 180
+
+# Imagery runs: the worktree's mod.toml ships safeMode = true; switch it off in the deployed copy only,
+# and optionally point it at another pyramid (any [EarthStream] key works with -Set key=value).
+powershell -ExecutionPolicy Bypass -File scripts\deploy-test.ps1 -ModDir .\mod, .\driver-mod -SafeMode false -Set "pyramid=D:\KSAData\pyramid_blend"
 powershell -ExecutionPolicy Bypass -File scripts\run-windowed.ps1 -Scenario starbase-checker -TimeoutSec 400
 ```
 
