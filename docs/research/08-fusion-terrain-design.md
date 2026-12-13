@@ -1,33 +1,42 @@
 # 08 · Data fusion, terrain and site props: design
 
-Status: design only, nothing built. Agreed with Oliver on 13 Dec 2026.
+Status: design, agreed with Oliver on 13 Dec 2026. Revised the same day: two tiers instead of three, a C# baker in the client, no AI in the client, no save migration. Step 1 (heights and water) is designed in `09-heights-water-design.md`.
 
 ## The idea in one paragraph
 
-Every place on Earth gets the same ladder of detail. Each stage fills in from the best source available for that spot, and falls back to the coarser stage where nothing better exists. Starbase gets no special treatment in the engine. Hand-tuned extras (lidar trees, lidar roofs, cleaned-up imagery) are limited to a few manually baked sites, because that's where players spend their time.
+Every place on Earth gets the same treatment: the client fetches the best public source for each spot on demand, bakes it, and keeps it on disk. Where nothing better exists, the coarser level shows. Starbase gets no special treatment in the engine. A few hand-baked sites add extras on top of the same base (lidar roofs and trees, cleaned photos, props), because that's where players spend their time.
 
 ## Decisions
 
 | # | Decision |
 |---|---|
 | F1 | **Ground belongs to EarthStream.** KSAStarship stops shipping ground (the slab, and the 65 m assumption). Until that branch merges, EarthStream hides the slab (`hideGroundObjects`, done 13 Dec). |
-| F2 | **Lidar only at manually baked sites** for now: the six stock launch sites. Everywhere else uses imagery, AI maps and global elevation. |
-| F3 | **When sources disagree, the image wins over OSM.** OSM is the fallback where the image says nothing. When two sources disagree, the newer one wins. |
+| F2 | **Lidar only at manually baked sites** for now: the six stock launch sites. Everywhere else uses imagery, existing AI-made maps and published elevation. |
+| F3 | **When sources disagree, the image wins over OSM**, and the newer source wins. On demand, "the image" means the existing AI-traced footprints (Overture: OSM plus Microsoft and Google). Our own image checks run only at hand-baked sites. |
 | F4 | **Heights are streamed into the stock mesh** ("idea 2"). The planet mesh is only replaced later, if this proves not good enough. |
 | F5 | **Heights and water land together.** Carving the real coast without fixing the sea mask would leave holes, and vice versa. |
 | F6 | **Props** (cars, trucks, containers) are our own low-poly models in a few colours. They're placed where the image shows them, else from OSM parking areas. |
-| F7 | **KSAStarship work goes on its own branch** in that repo, `feature/earthstream-ground`, merged only when EarthStream's heights are ready. |
+| F7 | **KSAStarship work goes on its own branch** in that repo, `feature/earthstream-ground`, merged only when EarthStream's heights are ready. No save migration (it's an alpha): recover craft at Pad A first. |
+| F8 | **Two tiers, not three.** On demand is the top tier for everyone: the best public source per spot, as sharp as an average connection can stream. Hand-baked sites are that same base plus extras, colour-fitted to it, so there is no island of sharpness. |
+| F9 | **The client baker is C#, inside the mod.** Players need no Python. Python stays as the tool for hand-baked sites. |
+| F10 | **No AI in the client.** Imagery, heights, colour and water are signal processing; vegetation and footprints come from maps others already made with AI. Our own models, if any, run offline at hand-baked sites, and can start as hand-drawn polygons. |
 
-## 1. The detail ladder (every area)
+## 1. The two tiers (F8)
 
-| Stage | Imagery | Heights | Buildings | Vegetation |
+| | Imagery | Heights | Buildings | Vegetation |
 |---|---|---|---|---|
-| Stock | KSA colour map, about 5 km | KSA heightmap, about 2.4 km | none | stock random |
-| Shipped base | Landsat or Sentinel-2 composite, 30-50 m | Copernicus 30 m | none | land cover 10 m |
-| On demand | Sentinel-2, 10 m | 3DEP 1 m in the US, else 30 m | footprints (image, else OSM), generic heights | canopy height map, about 1 m |
-| Hand-baked site | aerials, 0.25-0.6 m, cleaned | lidar ground, 0.5-1 m | lidar roofs, photo materials, props | lidar trees |
+| **Fallback** (always there) | KSA colour map, about 5 km; shipped 30-50 m base | KSA heightmap, about 2.4 km; Copernicus 30 m | none | stock random, thinned by land cover |
+| **On demand** (everyone, everywhere) | national aerials where published (US NAIP 0.6 m, England, France, Netherlands, NZ ...), else Sentinel-2 10 m | 1 m elevation where published (US 3DEP ...), else 30 m | existing footprints, generic heights | canopy height map, about 1 m |
+| **Hand-baked extras** (a few sites) | sharper aerials (0.25 m), stale objects painted out | lidar ground, sea-bed depths | lidar roofs, photo materials, props | lidar trees |
 
-"On demand" means the user's client fetches and bakes an area as the camera or the trajectory prediction approaches it, then keeps it on disk. Hand-baked sites are built from a **recipe** (sources, colour fits, fix-up polygons), and the client runs it.
+- The client fetches and bakes an area as the camera or the trajectory prediction approaches, then keeps it on disk. Players revisit the same places, so the cache pays for itself.
+- A hand-bake is fitted in colour to the on-demand layer under it and feathered at its edge. Most of its difference is 3D content.
+- Some sharp steps stay, because data stops at borders: at Starbase the US side has 0.6 m aerials and Mexico only 10 m.
+- Streaming budget (estimates): 0.6 m aerials at 300 m altitude and 250 m/s need roughly 0.5-1 MB/s. A 10 x 10 km landing zone is about 50 MB. A 50 x 50 km home area is 1-2 GB on disk; the default cache is 20-50 GB.
+
+### The C# baker (F9)
+
+About 3,800 lines of the Python baker need porting (reprojection, resampling, colour fit, water, clutter masks); the pack writer is already C#. New pieces, all written ourselves: a reader for cloud-optimised GeoTIFFs with a JPEG decoder, the map projections and datum shifts, and a range-request downloader with a cache. Roughly 6-8k lines of C#. Every C# page is checked against the Python bake.
 
 ## 2. When sources disagree (F3)
 
@@ -42,7 +51,7 @@ There are three kinds of mismatch:
 2. **Photo vs the 3D world.** The photo shows things that are no longer there, such as the old vertical tanks under today's tank farm, or the tower's shadow and lean painted on the ground. At bake time, we mark those pixels and repaint them with nearby ground texture.
 3. **Photo vs photo** (NOAA 2023 vs NAIP 2024). Detect the changes between the two, and let the newer photo win there. This replaces the hand-drawn override polygons we use today.
 
-**Model.** A segmentation model with a permissive licence (Segment Anything 2, Apache-2.0), run offline at bake time and never in the game. No AGPL detectors (e.g. YOLO) and no non-commercial models, so a free release stays possible.
+**Where this runs.** Only offline, at hand-baked sites (F10). It can start as hand-drawn polygons, as today. If we add a model later: a permissive licence only (Segment Anything 2, Apache-2.0), no AGPL detectors and no non-commercial models, so a free release stays possible.
 
 ## 3. Newer Starbase aerials
 
@@ -75,7 +84,7 @@ Branch `feature/earthstream-ground` in the KSAStarship repo:
 
 - Remove the slab from the launch site. The mount stands on EarthStream's ground.
 - Drop the 65 m assumption (ocean checks, site contact, spawn heights).
-- Migrate saves with craft at Starbase OLM A, or document that they need recovering first.
+- No save migration: document that craft at Starbase OLM A must be recovered first.
 - Merge only together with EarthStream's height release.
 
 ## 6. Props (F6)
@@ -96,9 +105,9 @@ Branch `feature/earthstream-ground` in the KSAStarship repo:
 
 ## 7. Order of work
 
-1. Heights and water at Starbase, with the KSAStarship branch (F4, F5, F7).
-2. Sentinel-2 on-demand base layer and the client-side baker.
-3. Image recognition for buildings and changes (F3).
+1. Heights and water at Starbase, with the KSAStarship branch (F4, F5, F7). Design 09.
+2. The C# client baker and the on-demand tier: aerials and Sentinel-2, then elevation (F8, F9).
+3. Footprint buildings on demand; image checks at hand-baked sites (F3).
 4. Props (F6).
 5. The other five launch sites as recipes.
 
@@ -110,7 +119,7 @@ Branch `feature/earthstream-ground` in the KSAStarship repo:
 
 Later:
 - **Night lights** (NASA Black Marble) need a free NASA Earthdata account. Only you can create it.
-- **Image recognition** needs PyTorch and the SAM 2 weights, about 3-4 GB, in `D:\KSAData\venv`. I'll ask before downloading.
+- **Image recognition**, only if we add a model for hand-baked sites: PyTorch and the SAM 2 weights, about 3-4 GB. I'll ask before downloading.
 
 ## Other launch sites (to confirm when each recipe is written)
 
@@ -122,7 +131,7 @@ Later:
 | Kourou ELA-4 | IGN orthophoto (to check) | unknown |
 | Baikonur | Sentinel-2 only | none (Copernicus 30 m) |
 
-## Open questions for Oliver
+## Answered on 13 Dec
 
-1. **Client-side baker:** rewrite it in C# inside the mod, so users need no Python (recommended), or ship the Python tools?
-2. **KSAStarship saves at OLM A:** write a migration, or tell players to recover craft first?
+1. **Client-side baker:** C#, inside the mod (F9).
+2. **KSAStarship saves at OLM A:** no migration (F7).
