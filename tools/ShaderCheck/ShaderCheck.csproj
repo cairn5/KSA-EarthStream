@@ -26,6 +26,7 @@
     <Compile Include="..\..\src\EarthStream\Streaming\StreamingEngine.cs" Link="Linked\StreamingEngine.cs" />
     <Compile Include="..\..\src\EarthStream\Config\EarthStreamConfig.cs" Link="Linked\EarthStreamConfig.cs" />
     <Compile Include="..\..\src\EarthStream\Gpu\PoolSampling.cs" Link="Linked\PoolSampling.cs" />
+    <Compile Include="..\..\src\EarthStream\Shader\ClutterPatch.cs" Link="Linked\ClutterPatch.cs" />
   </ItemGroup>
 
   <!-- The engine library the linked streaming code is written against. -->

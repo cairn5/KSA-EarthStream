@@ -66,6 +66,25 @@ Optional keys, which readers may ignore: `feather` `{ "edgeM": 250 }`; `waterCut
 
 **`coverage.json`** (optional, per layer): a list of `{ "level": L, "face": f, "x0": .., "y0": .., "x1": .., "y1": .. }` rectangles of present pages, so the runtime can skip requests for pages that are not there.
 
+## 3b. Clutter density masks (`<layer>\clutter_L<level>.esmk`)
+
+One mask per albedo layer (research 05), baked by `tools\clutter` from the layer's own sources and its pages' alpha. The mod uses them to thin the game's stock ground clutter under the imagery.
+
+- **Grid:** one rectangle of the face-uv payload grid at one level, without gutters. Texel `(i, j)` is centred at `u = (x0 + i + 0.5) / (240·2^L)`, `v = (y0 + j + 0.5) / (240·2^L)`, so it is payload texel `(x0 + i) mod 240` of page `(x0 + i) div 240` (likewise for v). Row 0 is the smallest v. Width and height are at most 16384.
+- **Channels (RG8 UNORM):**
+  - R = vegetation density 0..255: the fraction of the texel's ground that is vegetated, by a per-layer index (NDVI from the NIR band for the aerials, (G - R)/(G + R) for Landsat) through a per-layer smoothstep. Water, sand, roofs, roads and pads are 0.
+  - G = coverage 0..255: the layer's albedo alpha at that level (so feathers, sea cut and cutouts carry over) times the fraction of valid source pixels.
+- **File** (integers little-endian):
+
+  | Offset | Content |
+  |---|---|
+  | 0 | magic `"ESCM"`, uint32 version = 1 |
+  | 8 | uint32 face, level, x0, y0, width, height, channels (= 2) |
+  | 36 | zlib (RFC 1950) stream of height × width × 2 bytes, row-major |
+
+- **`clutter.json`** beside it records the index parameters, sources, build time and per-mask statistics. Readers may ignore it.
+- **Runtime composite:** masks are taken in layer priority order (highest first). With coverage g and density r of a layer, a candidate is kept with probability `Σ left·g·cap·smoothstep(lo, hi, r) + left_end`, where `left` starts at 1 and is multiplied by `1 - g` after each layer; ground no layer covers keeps the stock density.
+
 ## 4. Runtime residency (summary; details live in the code)
 
 - Every frame the runtime picks a wanted set of page keys:

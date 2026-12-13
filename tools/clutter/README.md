@@ -1,0 +1,33 @@
+# tools/clutter: clutter density masks
+
+Bakes one RG8 mask per imagery layer (format.md §3b, research 05) that the mod uses to thin the game's
+stock trees, shrubs and grass where the photo covers the ground. Everything is local: raw sources from
+`D:\KSAData\raw` (found through the baker's `tools\baker\config\layers.toml`) and the layer's own baked
+pages for the coverage.
+
+```powershell
+# Bake every layer in config\clutter.toml into every pyramid listed there (D:\KSAData\pyramid, pyramid_blend)
+D:\KSAData\venv\Scripts\python.exe tools\clutter\clutter.py bake
+D:\KSAData\venv\Scripts\python.exe tools\clutter\clutter.py bake --layers gulf_landsat202507 --pyramid D:\KSAData\pyramid
+
+# Map NAIP's NDVI onto NOAA's scale (quantile match over the overlap); copy gain/offset into config\clutter.toml
+D:\KSAData\venv\Scripts\python.exe tools\clutter\clutter.py calibrate --layer starbase_naip2024 --reference starbase_noaa2022
+
+# Previews in D:\KSAData\previews\clutter: imagery | density (red) with partial coverage (blue) | keep for
+# the Grass-like (0.15..0.45) and Tree-like (0.6..0.9) thresholds (white = stock clutter kept)
+D:\KSAData\venv\Scripts\python.exe tools\clutter\clutter.py preview --max-side 900
+
+D:\KSAData\venv\Scripts\python.exe -m pytest -q tools\clutter\tests
+```
+
+How a texel's density is made:
+1. Each source file is read once at full resolution in strips; every pixel gets `veg = smoothstep(lo, hi,
+   gain·index + offset)` and a validity bit; k×k blocks are averaged into an intermediate raster
+   (cached as .npz under `D:\KSAData\work\clutter`).
+2. Each mask texel takes 3×3 sample points, mapped exactly to each source's pixel grid every 8 texels
+   (bilinear between), and taps the intermediate rasters bilinearly; sources are composited "over".
+3. R = vegetated fraction, G = albedo alpha at the mask level × source coverage.
+
+Sizes with the defaults: Starbase NOAA and NAIP at L14 (~2.8 m texels, 1-2.3 MB each deflated),
+Gulf Landsat at L7 (~350 m texels, ~5 MB). Baking all three into both pyramids takes about 8 minutes
+the first time (mostly reading the 72 Landsat tiles), seconds once the intermediate rasters are cached.

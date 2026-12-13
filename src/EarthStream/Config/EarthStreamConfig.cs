@@ -1,3 +1,4 @@
+using EarthStream.Core.Clutter;
 using EarthStream.Params;
 using EarthStream.Shader;
 using Tomlet;
@@ -73,6 +74,31 @@ public sealed record EarthStreamConfig
 
     /// <summary>Stock colour-map mip the shader colour match compares against (0..12).</summary>
     public float StockMatchMip { get; init; } = 2f;
+
+    /// <summary>
+    /// Thin the stock ground clutter (trees, shrubs, grass) where imagery covers the ground, by the baked vegetation
+    /// masks (research 05). Needs the imagery (not safe mode, shaderVariant "vt", streaming on).
+    /// </summary>
+    public bool ClutterMask { get; init; } = true;
+
+    /// <summary>Policy for ecotypes without their own entry.</summary>
+    public const string ClutterOtherKey = "Other";
+
+    /// <summary>
+    /// Per-ecotype thinning (Astronomicals.xml ecotype keys): under full imagery coverage a candidate is kept with
+    /// probability cap · smoothstep(lo, hi, vegetation density). mod.toml: clutterTree = [lo, hi, cap] or false.
+    /// </summary>
+    public IReadOnlyDictionary<string, ClutterPolicy> ClutterPolicies { get; init; } = DefaultClutterPolicies();
+
+    public static Dictionary<string, ClutterPolicy> DefaultClutterPolicies() => new(StringComparer.OrdinalIgnoreCase)
+    {
+        // Real Starbase/Boca Chica has no forest: pines only on the densest vegetation, and sparsely.
+        ["Tree"] = new ClutterPolicy(0.55f, 0.95f, 0.30f, true),
+        ["SmallTree"] = new ClutterPolicy(0.45f, 0.90f, 0.50f, true),
+        ["Shrub"] = new ClutterPolicy(0.20f, 0.60f, 1.00f, true),
+        ["Grass"] = new ClutterPolicy(0.15f, 0.45f, 1.00f, true),
+        [ClutterOtherKey] = new ClutterPolicy(0.30f, 0.70f, 1.00f, true),
+    };
 
     /// <summary>Id of the body EarthStream draws on.</summary>
     public string Body { get; init; } = "Earth";
@@ -228,6 +254,19 @@ public sealed record EarthStreamConfig
                 case "imageryOpacity":
                     config = config with { ImageryOpacity = Math.Clamp(ReadFloat(key, value, config.ImageryOpacity, warnings), 0f, 1f) };
                     break;
+                case "clutterMask":
+                    config = config with { ClutterMask = ReadBool(key, value, config.ClutterMask, warnings) };
+                    break;
+                case var k when k.StartsWith("clutter", StringComparison.Ordinal) && k.Length > "clutter".Length:
+                {
+                    string ecotype = k["clutter".Length..];
+                    var policies = new Dictionary<string, ClutterPolicy>(config.ClutterPolicies, StringComparer.OrdinalIgnoreCase);
+                    ClutterPolicy fallback = policies.TryGetValue(ecotype, out ClutterPolicy existing) ? existing
+                        : policies.GetValueOrDefault(ClutterOtherKey, ClutterPolicy.Disabled);
+                    policies[ecotype] = ReadClutterPolicy(key, value, fallback, warnings);
+                    config = config with { ClutterPolicies = policies };
+                    break;
+                }
                 default:
                     warnings.Add($"unknown key '{key}' in [{TableName}] ignored");
                     break;
@@ -270,6 +309,26 @@ public sealed record EarthStreamConfig
         if (text is "bicubic" or "catmull-rom" or "catmullrom") return true;
         if (text is "bilinear" or "linear") return false;
         warnings.Add($"'{key}' = {value.SerializedValue} is not \"bicubic\" or \"bilinear\"; keeping {(fallback ? "bicubic" : "bilinear")}");
+        return fallback;
+    }
+
+    private static ClutterPolicy ReadClutterPolicy(string key, TomlValue value, ClutterPolicy fallback, List<string> warnings)
+    {
+        if (value is TomlBoolean b)
+            return fallback with { Enabled = b.Value };
+        if (value is TomlArray array && array.Count == 3)
+        {
+            var n = new float[3];
+            for (int i = 0; i < 3; i++)
+            {
+                if (array[i] is TomlDouble d) n[i] = (float)d.Value;
+                else if (array[i] is TomlLong l) n[i] = l.Value;
+                else { n[0] = float.NaN; break; }
+            }
+            if (n.All(x => x >= 0f && x <= 1f) && n[1] > n[0])
+                return new ClutterPolicy(n[0], n[1], n[2], true);
+        }
+        warnings.Add($"'{key}' = {value.SerializedValue} is not [lo, hi, cap] (each 0..1, hi > lo) or true/false; keeping {fallback}");
         return fallback;
     }
 

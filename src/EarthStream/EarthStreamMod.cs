@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.Loader;
+using EarthStream.Clutter;
 using EarthStream.Config;
 using EarthStream.Gpu;
 using EarthStream.Gui;
@@ -111,6 +112,40 @@ public sealed class EarthStreamMod
         catch (Exception ex)
         {
             Log.Error($"Imagery streaming could not start; the planet keeps its stock texture: {ex}");
+            return;
+        }
+
+        InstallClutterMask(modDir, config);
+    }
+
+    /// <summary>
+    /// Clutter thinning under imagery (research 05). Only with the imagery itself; any problem leaves clutter stock.
+    /// </summary>
+    private static void InstallClutterMask(string modDir, EarthStreamConfig config)
+    {
+        if (!config.ClutterMask)
+        {
+            Log.Info("clutterMask = false: stock ground clutter everywhere.");
+            return;
+        }
+        if (!config.Streaming || config.Variant != ShaderVariant.Streaming)
+        {
+            Log.Info("Clutter mask not installed: it needs the imagery (streaming = true, shaderVariant = \"vt\").");
+            return;
+        }
+        string library = Path.Combine(modDir, ClutterPatch.LibraryRelativePath);
+        if (!File.Exists(library))
+        {
+            Log.Warning($"{library} is missing; ground clutter stays stock.");
+            return;
+        }
+        try
+        {
+            ClutterRuntime.Install(_harmony!, config, File.ReadAllText(library));
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Clutter mask could not install; ground clutter stays stock: {ex}");
         }
     }
 
@@ -138,6 +173,7 @@ public sealed class EarthStreamMod
         try
         {
             DebugWindow.Draw();
+            ClutterRuntime.OnGuiFrame();
         }
         catch (Exception ex)
         {

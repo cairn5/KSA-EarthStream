@@ -54,3 +54,11 @@ It logs to `D:\KSAData\raw\fetch_phase1.log` and records status per file in `D:\
 - gulf-overview ran 05:12, exit 0 (D:\KSAData\screens\20261213-051202-gulf-overview).
 - Integration workflow wf_96c5d2c0-816 (script earthstream-integration-day1-wf_96c5d2c0-816.js): research (blend, clutter, buildings, predict) -> sequential game-tested builds that commit "M-<key>:" -> reviews -> final fixes, regression, docs/reports/2026-12-13-integration.md.
 - Defaults taken autonomously: pool stays 1024 pages (344 MiB); no L0..L4 bake for now (stock colour map shows where no imagery); datum A kept.
+
+## M-clutter (build task "clutter", research 05)
+- Masks baked into both pyramids (`clutter_L14.esmk` for NOAA and NAIP, `clutter_L7.esmk` for Landsat). Previews: D:\KSAData\previews\clutter.
+- Mod: the placement shaders get a spliced kill test (ClutterPatch), the masks go to the GPU (ClutterGpu), and the handle and policy ride in EcotypeData padding. Config: `clutterMask` and `clutter<Ecotype>`. Window: on/off and per-ecotype cap. Fail-soft restores stock.
+- Offline gate green, including ShaderCheck: 6 compute variants compile through the game's shaderc, and the reflection checks pass.
+- Game runs NOT done. The subagent got the run approval only through workflow-computed text, so it held the runs and the deploy for Oliver's direct yes. To do:
+  1. `deploy-test.ps1 -ModDir .\mod -SafeMode false`
+  2. `run-windowed.ps1` with starbase-checker, starbase-descent and gulf-overview, ~5-7 min each.

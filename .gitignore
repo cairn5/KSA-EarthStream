@@ -19,3 +19,5 @@ mod/*.dll
 mod/*.pdb
 driver-mod/
 tools/pointcloud/__pycache__/
+.pytest_cache/
+*.esmk

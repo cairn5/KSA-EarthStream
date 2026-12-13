@@ -34,6 +34,7 @@ internal static class SelfTest
         HookTargets(options);
         StreamingSelfTest.Run(options, Check);
         PoolSamplingSelfTest.Run(Check);
+        ClutterSelfTest.Run(options, Check);
         Console.WriteLine(_failures == 0 ? "Self-test: all passed." : $"Self-test: {_failures} failure(s).");
         return _failures;
     }

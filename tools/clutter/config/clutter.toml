@@ -1,0 +1,50 @@
+# EarthStream clutter density masks (research 05 section 3.1, format.md section 3b).
+# Source files and their georeferencing come from the baker's tools/baker/config/layers.toml;
+# this file only says how each layer's vegetation is measured and at which level the mask is stored.
+#
+# Per source pixel: veg = smoothstep(lo, hi, gain * index + offset); the mask's R channel is the
+# fraction of vegetated ground in each texel (area average over k x k blocks, then sub x sub taps).
+
+[paths]
+work = "D:/KSAData/work/clutter"
+previews = "D:/KSAData/previews/clutter"
+# Every pyramid the masks are written into (the mod reads the one its `pyramid` key points at).
+pyramids = ["D:/KSAData/pyramid", "D:/KSAData/pyramid_blend"]
+
+[layers.starbase_noaa2022]
+index = "ndvi"          # bands 1 (red) and 4 (NIR)
+red_band = 1
+nir_band = 4
+# Winter 2022-23, uncalibrated NIR: bare sand and salt flats ~0.0-0.1, dormant brush on the lomas
+# ~0.15-0.25, green grass 0.3+; tidal water and the Gulf are negative.
+lo = 0.08
+hi = 0.28
+k = 4                   # 0.25 m -> 1 m intermediate
+level = 14              # ~2.8 m texels at Starbase
+sub = 3
+
+[layers.starbase_naip2024]
+index = "ndvi"
+red_band = 1
+nir_band = 4
+# NAIP's NDVI runs lower than NOAA's; gain/offset map it onto NOAA's scale (clutter.py calibrate,
+# quantile match over the overlap), then NOAA's thresholds apply.
+gain = 1.02            # calibrate 2026-12-13: quantiles 0.50..0.98 of 373k overlap samples
+offset = 0.178
+lo = 0.08
+hi = 0.28
+k = 3                   # 0.6 m -> 1.8 m
+level = 14
+sub = 3
+
+[layers.gulf_landsat202507]
+index = "grndi"         # (G - R) / (G + R) on reflectance; Landsat has no NIR on disk
+# July 2025: Houston's built-up core and bare fields are below ~-0.08, dry South Texas brush around
+# -0.05..0, the East Texas pine forest and riparian woods ~0.06-0.12. Lenient on purpose: at 350 m
+# texels this is a land-cover hint, and close to the ground the 30 m Landsat photo looks better with
+# the stock trees than bare; only the clearly unvegetated ground (city, fields, beaches) is cleared.
+lo = -0.08
+hi = 0.04
+k = 6                   # 27 m -> ~165 m
+level = 7               # ~350 m texels
+sub = 3

@@ -1,3 +1,4 @@
+using EarthStream.Clutter;
 using EarthStream.Gpu;
 using EarthStream.Params;
 using EarthStream.Shader;
@@ -48,6 +49,7 @@ internal static class FailSoft
 
         TryStep("stopping imagery streaming", () => VtRuntime.Stop("EarthStream switched off after an error"));
         TryStep("restoring Planet.frag", PlanetShaderSwap.Restore);
+        TryStep("restoring stock clutter", ClutterRuntime.OnFailSoft);
     }
 
     private static void TryStep(string what, Action step)

@@ -1,0 +1,181 @@
+using EarthStream.Core.Clutter;
+
+namespace EarthStream.Core.Tests;
+
+public static class ClutterTests
+{
+    private static ClutterMask Uniform(int face, int level, int x0, int y0, int w, int h, byte r, byte g)
+    {
+        var data = new byte[w * h * 2];
+        for (int i = 0; i < w * h; i++)
+        {
+            data[2 * i] = r;
+            data[2 * i + 1] = g;
+        }
+        return new ClutterMask(face, level, x0, y0, w, h, data);
+    }
+
+    /// <summary>Direction at the centre of mask texel (i, j).</summary>
+    private static Vec3d TexelDir(ClutterMask m, double i, double j)
+    {
+        double n = 240.0 * Math.Pow(2, m.Level);
+        return CubeMap.FaceUvToDirection(m.Face, (m.X0 + i + 0.5) / n, (m.Y0 + j + 0.5) / n);
+    }
+
+    private static float Keep(IReadOnlyList<ClutterRegion> regions, IReadOnlyList<ClutterMask> masks, Vec3d d, ClutterPolicy p) =>
+        ClutterReplay.Keep(regions, masks, (float)d.X, (float)d.Y, (float)d.Z, p);
+
+    private static ClutterRegion RegionOf(ClutterMask m, int priority = 100, string name = "a") =>
+        new(m.Face, m.Level, m.X0, m.Y0, m.Width, m.Height, 1, priority, name);
+
+    [Test]
+    public static void MaskFileRoundTrips()
+    {
+        var rng = new Random(3);
+        var data = new byte[37 * 21 * 2];
+        rng.NextBytes(data);
+        var mask = new ClutterMask(3, 14, 1717983, 999529, 37, 21, data);
+        using var ms = new MemoryStream();
+        ClutterMask.Write(ms, mask);
+        ms.Position = 0;
+        ClutterMask back = ClutterMask.Read(ms);
+        Assert.Equal(3, back.Face);
+        Assert.Equal(14, back.Level);
+        Assert.Equal(1717983, back.X0);
+        Assert.Equal(999529, back.Y0);
+        Assert.Equal(37, back.Width);
+        Assert.Equal(21, back.Height);
+        Assert.True(back.Data.AsSpan().SequenceEqual(data));
+    }
+
+    [Test]
+    public static void MaskFileRejectsBadInput()
+    {
+        Assert.Throws<InvalidDataException>(() => ClutterMask.Read(new MemoryStream("NOPE0000000000000000000000000000000000"u8.ToArray())));
+        var mask = Uniform(3, 2, 0, 0, 4, 4, 1, 2);
+        using var ms = new MemoryStream();
+        ClutterMask.Write(ms, mask);
+        byte[] bytes = ms.ToArray();
+        // Claim a bigger image than the payload holds.
+        bytes[24] = 8;
+        Assert.Throws<InvalidDataException>(() => ClutterMask.Read(new MemoryStream(bytes)));
+        // A rectangle that leaves the face (L2 has 960 texels per edge).
+        Assert.Throws<InvalidDataException>(() => new ClutterMask(3, 2, 958, 0, 4, 4, new byte[32]));
+    }
+
+    [Test]
+    public static void PolicyPacksAndUnpacks()
+    {
+        var p = new ClutterPolicy(0.2f, 0.6f, 0.4f, true);
+        uint w = p.Pack();
+        Assert.Equal(51u, w & 0xFF);
+        Assert.Equal(153u, (w >> 8) & 0xFF);
+        Assert.Equal(102u, (w >> 16) & 0xFF);
+        Assert.True((w & ClutterPolicy.EnabledBit) != 0);
+        ClutterPolicy back = ClutterPolicy.Unpack(w);
+        Assert.Near(0.2, back.Lo, 0.5 / 255);
+        Assert.Near(0.6, back.Hi, 0.5 / 255);
+        Assert.Near(0.4, back.Cap, 0.5 / 255);
+        Assert.Equal(0u, new ClutterPolicy(0.2f, 0.6f, 1f, false).Pack() & ClutterPolicy.EnabledBit);
+        // hi never ends up <= lo after quantising
+        ClutterPolicy tight = ClutterPolicy.Unpack(new ClutterPolicy(0.5f, 0.5f, 1f, true).Pack());
+        Assert.True(tight.Hi > tight.Lo);
+    }
+
+    [Test]
+    public static void DirectorySortsByPriorityAndTerminates()
+    {
+        var regions = ClutterDirectory.Order(
+        [
+            new ClutterRegion(3, 7, 10, 20, 30, 40, 5, 10, "gulf"),
+            new ClutterRegion(3, 14, 1, 2, 3, 4, 6, 100, "noaa"),
+            new ClutterRegion(3, 14, 5, 6, 7, 8, 7, 90, "naip"),
+        ]);
+        Assert.Equal("noaa", regions[0].Name);
+        Assert.Equal("naip", regions[1].Name);
+        Assert.Equal("gulf", regions[2].Name);
+        float[] t = ClutterDirectory.Build(regions);
+        Assert.Equal(64, t.Length);
+        Assert.Equal(3f, t[0]); Assert.Equal(14f, t[1]); Assert.Equal(1f, t[2]); Assert.Equal(2f, t[3]);
+        Assert.Equal(3f, t[4]); Assert.Equal(4f, t[5]); Assert.Equal(6f, t[6]);
+        Assert.Equal(7f, t[17]); Assert.Equal(10f, t[18]); Assert.Equal(5f, t[22]);
+        Assert.Equal(-1f, t[24]);
+        Assert.Equal(-1f, t[8 * 7]);
+        // Integers up to 2^24 survive float32 exactly (L14 x0 at Starbase is ~1.7M).
+        Assert.Equal(1717983f, (float)1717983);
+    }
+
+    [Test]
+    public static void KeepFollowsDensityCoverageAndCap()
+    {
+        var full = new ClutterPolicy(0.2f, 0.6f, 1f, true);
+        ClutterMask bare = Uniform(3, 10, 100000, 60000, 16, 16, 0, 255);
+        ClutterMask green = Uniform(3, 10, 100000, 60000, 16, 16, 255, 255);
+        ClutterMask half = Uniform(3, 10, 100000, 60000, 16, 16, 0, 128);
+        ClutterMask none = Uniform(3, 10, 100000, 60000, 16, 16, 0, 0);
+        Vec3d d = TexelDir(bare, 8, 8);
+        Assert.Near(0, Keep([RegionOf(bare)], [bare], d, full), 1e-5, "bare ground under full coverage");
+        Assert.Near(1, Keep([RegionOf(green)], [green], d, full), 1e-5, "full vegetation");
+        Assert.Near(0.3, Keep([RegionOf(green)], [green], d, full with { Cap = 0.3f }), 1e-5, "cap");
+        Assert.Near(1 - 128 / 255.0, Keep([RegionOf(half)], [half], d, full), 1e-5, "half coverage keeps half the stock");
+        Assert.Near(1, Keep([RegionOf(none)], [none], d, full), 1e-6, "no coverage is stock");
+        // Outside the rectangle and on another face: stock.
+        Assert.Near(1, Keep([RegionOf(bare)], [bare], TexelDir(bare, 40, 8), full), 1e-6, "outside the mask");
+        Vec3d other = CubeMap.FaceUvToDirection(2, 0.5, 0.5);
+        Assert.Near(1, Keep([RegionOf(bare)], [bare], other, full), 1e-6, "other face");
+    }
+
+    [Test]
+    public static void KeepCompositesRegionsInPriorityOrder()
+    {
+        var p = new ClutterPolicy(0.2f, 0.6f, 1f, true);
+        // High-priority aerial: bare, 60 % coverage; under it a fully covering green regional layer.
+        ClutterMask aerial = Uniform(3, 12, 400000, 240000, 8, 8, 0, 153);
+        ClutterMask regional = Uniform(3, 10, 100000, 60000, 4, 4, 255, 255);
+        Vec3d d = TexelDir(aerial, 4, 4);
+        float k = Keep([RegionOf(aerial, 100, "aerial"), RegionOf(regional, 10, "regional")], [aerial, regional], d, p);
+        Assert.Near(0.6 * 0 + 0.4 * 1, k, 1e-4, "aerial share 0, the rest from the regional layer");
+    }
+
+    [Test]
+    public static void KeepBilinearIsPremultiplied()
+    {
+        // Two texels: dense vegetation with coverage, and nothing (coverage 0). Halfway between them the density must
+        // stay that of the covered texel (premultiplied), with half the coverage.
+        var data = new byte[] { 255, 255, 0, 0 };
+        var m = new ClutterMask(3, 12, 400000, 240000, 2, 1, data);
+        var p = new ClutterPolicy(0.2f, 0.6f, 1f, true);
+        float k = Keep([RegionOf(m)], [m], TexelDir(m, 0.5, 0), p);
+        Assert.Near(1.0, k, 1e-3, "0.5 coverage x density 1 + 0.5 left");
+        var bare = new ClutterMask(3, 12, 400000, 240000, 2, 1, [0, 255, 0, 0]);
+        float kb = Keep([RegionOf(bare)], [bare], TexelDir(bare, 0.5, 0), p);
+        Assert.Near(0.5, kb, 1e-3, "0.5 coverage x density 0 + 0.5 left");
+    }
+
+    [Test]
+    public static void HashIsUniformAndDecorrelated()
+    {
+        var bins = new int[16];
+        int n = 0, below = 0;
+        for (uint x = 0; x < 256; x++)
+        {
+            for (uint y = 0; y < 256; y++)
+            {
+                // GroundClutterCommon.glsl GetInstanceHashCoord: cell seed from the cell position, mixed with the sub-cell.
+                uint cellX = 5000 + x / 16, cellY = 7000 + y / 16, sx = x % 16, sy = y % 16;
+                uint seed = unchecked(cellX * 0x1f123bb5u ^ cellY * 0x5bd1e995u);
+                uint hx = unchecked((sx * 17u + sy * 131u) ^ seed), hy = unchecked((sx * 269u + sy * 23u) ^ (seed * 0x9e3779b9u));
+                float h = ClutterReplay.Hash01(hx, hy);
+                Assert.True(h >= 0f && h < 1f);
+                bins[(int)(h * 16)]++;
+                n++;
+                if (h < 0.3f) below++;
+            }
+        }
+        // Chi-square over 16 bins (15 degrees of freedom; 99.9 % quantile ~37.7). The game's own hash coordinates are
+        // structured, so allow some headroom over a perfect source.
+        double e = n / 16.0, chi = bins.Sum(b => (b - e) * (b - e) / e);
+        Assert.AtMost(45, chi, "chi-square of 16 bins");
+        Assert.Near(0.3, below / (double)n, 0.01, "keep 0.3 keeps ~30 %");
+    }
+}

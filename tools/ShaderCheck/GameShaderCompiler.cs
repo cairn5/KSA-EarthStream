@@ -23,15 +23,24 @@ internal static class GameShaderCompiler
     }
 
     /// <param name="debugName">The "file name" shaderc sees; relative includes resolve against its folder.</param>
-    public static ShaderCompileResult CompileFragment(string source, string debugName, bool rayQueries)
+    public static ShaderCompileResult CompileFragment(string source, string debugName, bool rayQueries) =>
+        Compile(source, debugName, rayQueries, ShaderKind.FragmentShader, []);
+
+    /// <summary>A compute shader with extra macros (e.g. SNAP_TO_MESH), as ComputePipelineWrapper.BuildPipeline compiles it.</summary>
+    public static ShaderCompileResult CompileCompute(string source, string debugName, bool rayQueries, params string[] macros) =>
+        Compile(source, debugName, rayQueries, ShaderKind.ComputeShader, macros);
+
+    private static ShaderCompileResult Compile(string source, string debugName, bool rayQueries, ShaderKind kind, string[] macros)
     {
         using CompileOptions options = ShaderCompilerResolve.GetCompileOptionsWithIncludeCallback();
         if (rayQueries)
             options.AddMacroDefinition("RAY_QUERIES_SUPPORTED"u8, ReadOnlySpan<byte>.Empty);
+        foreach (string macro in macros)
+            options.AddMacroDefinition(Encoding.UTF8.GetBytes(macro), ReadOnlySpan<byte>.Empty);
 
         byte[] code = Encoding.UTF8.GetBytes(source);
         byte[] name = NativeText.Utf8Z(debugName);
-        using CompilationResult result = ShaderModuleUtils.Compiler.CompileIntoSpv(code, ShaderKind.FragmentShader, name, "main"u8, options);
+        using CompilationResult result = ShaderModuleUtils.Compiler.CompileIntoSpv(code, kind, name, "main"u8, options);
         CompilationStatus status = result.GetCompilationStatus();
         return new ShaderCompileResult(
             status == CompilationStatus.Success,

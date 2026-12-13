@@ -80,3 +80,17 @@ magnify = "bicubic"
 materialSuppression = 1.0
 # Overall imagery opacity, 0..1 (also a slider in the window).
 imageryOpacity = 1.0
+
+# ---- Ground clutter under imagery (research 05). Needs the imagery (safeMode = false, "vt", streaming on). ----
+# true = thin the stock trees, shrubs and grass where imagery covers the ground, by the baked vegetation masks
+# (<pyramid>\<layer>\clutter_L<level>.esmk, tools\clutter). Where no imagery covers the ground the stock clutter
+# is unchanged. If anything about the game's clutter shaders or data has changed, clutter stays stock.
+clutterMask = true
+# Per ecotype (Astronomicals.xml keys): [lo, hi, cap], each 0..1. Under full imagery coverage a stock candidate is kept
+# with probability cap * smoothstep(lo, hi, vegetation density of the photo); false = leave that ecotype stock.
+# clutterOther applies to ecotypes without their own key.
+clutterTree = [0.55, 0.95, 0.30]
+clutterSmallTree = [0.45, 0.90, 0.50]
+clutterShrub = [0.20, 0.60, 1.0]
+clutterGrass = [0.15, 0.45, 1.0]
+clutterOther = [0.30, 0.70, 1.0]

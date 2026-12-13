@@ -1,6 +1,8 @@
 using System.Globalization;
 using Brutal.ImGuiApi;
+using EarthStream.Clutter;
 using EarthStream.Config;
+using EarthStream.Core.Clutter;
 using EarthStream.Gpu;
 using EarthStream.Params;
 using EarthStream.Shader;
@@ -144,6 +146,28 @@ internal static class DebugWindow
         }
 
         DrawStreaming();
+        DrawClutter();
+    }
+
+    private static void DrawClutter()
+    {
+        if (!ClutterRuntime.Installed)
+            return;
+        ImGui.Separator();
+        ImGui.Text($"Clutter mask: {ClutterRuntime.Status}");
+        bool on = ClutterRuntime.Enabled;
+        if (ImGui.Checkbox("Thin trees/shrubs/grass under imagery", ref on))
+            ClutterRuntime.SetEnabled(on); // regenerates clutter on the next frame
+        foreach (ClutterRegion r in ClutterRuntime.Regions)
+            ImGui.Text(string.Create(CultureInfo.InvariantCulture, $"  {r.Name}: L{r.Level} {r.Width}x{r.Height} (priority {r.Priority})"));
+        foreach ((string ecotype, ClutterPolicy p) in ClutterRuntime.CurrentPolicies.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+        {
+            float cap = p.Cap;
+            if (ImGui.SliderFloat($"{ecotype} cap##clutter", ref cap, 0f, 1f))
+                ClutterRuntime.SetPolicy(ecotype, p with { Cap = cap }, regenerate: false);
+            if (ImGui.IsItemDeactivatedAfterEdit()) // apply once, on release
+                ClutterRuntime.SetPolicy(ecotype, ClutterRuntime.CurrentPolicies[ecotype], regenerate: true);
+        }
     }
 
     private static void DrawStreaming()
