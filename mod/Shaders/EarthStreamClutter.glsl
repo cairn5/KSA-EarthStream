@@ -8,8 +8,8 @@
 // Parameters arrive in the per-ecotype EcotypeData UBO fields the game leaves unused:
 //   textureHandles.padding1 = bindless handle of the 16x1 RGBA32F region directory + 1 (0 = EarthStream off: stock)
 //   textureHandles.padding2 = policy: bits 0-7 lo, 8-15 hi, 16-23 cap (each /255), bit 24 enabled
-// Directory texel 2r = (face, level, x0, y0), 2r+1 = (width, height, mask handle, 0); regions in layer priority order,
-// face -1 ends the list. A mask is RG8: R vegetation density, G imagery coverage, on the face-uv payload grid.
+// Directory texel 2r = (face, level, x0, y0), 2r+1 = (width, height, mask handle, strength); regions in layer priority
+// order, face -1 ends the list. Strength 0..1 scales how far a layer thins: 1 applies the policy in full, 0 is stock. A mask is RG8: R vegetation density, G imagery coverage, on the face-uv payload grid.
 // Every fetch uses texelFetch (manual bilinear), so the result does not depend on the sampler and the C# replay
 // (EarthStream.Core.Clutter.ClutterReplay) matches it. All handles are dynamically uniform.
 
@@ -61,7 +61,8 @@ float EsClutterKeepFraction(uint directory, vec3 dir, float lo, float hi, float 
         vec2 s1 = s01 + (s11 - s01) * f.x;
         vec2 s = s0 + (s1 - s0) * f.y;
         float density = s.x / max(s.y, 1e-4);
-        keep += left * s.y * cap * smoothstep(lo, hi, density);
+        float st = clamp(b.w, 0.0, 1.0);
+        keep += left * s.y * (1.0 - st * (1.0 - cap * smoothstep(lo, hi, density)));
         left *= 1.0 - s.y;
     }
     return keep + left;                               // ground no imagery covers keeps the stock density

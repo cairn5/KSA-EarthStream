@@ -31,6 +31,11 @@ powershell -ExecutionPolicy Bypass -File scripts\run-windowed.ps1 -Scenario smok
 # and optionally point it at another pyramid (any [EarthStream] key works with -Set key=value).
 powershell -ExecutionPolicy Bypass -File scripts\deploy-test.ps1 -ModDir .\mod, .\driver-mod -SafeMode false -Set "pyramid=D:\KSAData\pyramid_blend"
 powershell -ExecutionPolicy Bypass -File scripts\run-windowed.ps1 -Scenario starbase-checker -TimeoutSec 400
+
+# Buildings ship off (buildings = false) until the first buildings run passes; turn them on in the
+# deployed copy for starbase-buildings. -Set also takes a one-entry inline table as written:
+powershell -ExecutionPolicy Bypass -File scripts\deploy-test.ps1 -ModDir .\mod, .\driver-mod -SafeMode false -Set "pyramid=D:\KSAData\pyramid_blend,buildings=true"
+powershell -ExecutionPolicy Bypass -File scripts\deploy-test.ps1 -ModDir .\mod, .\driver-mod -SafeMode false -Set "clutterLayerStrength={ gulf_landsat202507 = 0.4 }"
 ```
 
 Start with `smoke`. It boots, waits until the game is in flight, takes one nadir screenshot of

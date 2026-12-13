@@ -467,14 +467,14 @@ internal static class SelfTest
               && EarthStreamConfig.ParseDebugMode("level") == DebugMode.LevelHeat,
             "streaming keys: vt variant, residency/level modes, pool clamped to 8192 with a warning, integer bias, pyramid path");
 
-        Check(config.Buildings && !effective.Buildings && config.BuildingsRenderer == BuildingsRenderer.PartModel
+        Check(!config.Buildings && !effective.Buildings && config.BuildingsRenderer == BuildingsRenderer.PartModel
               && config.BuildingsSetPath == Path.Combine(@"D:\KSAData", "buildings", "starbase_merged"),
-            $"mod.toml ships buildings on (off in safe mode), PartModel renderer, set {config.BuildingsSetPath}");
+            $"mod.toml ships buildings off until the first in-game buildings run (and off in safe mode), PartModel renderer, set {config.BuildingsSetPath}");
         warnings.Clear();
         EarthStreamConfig b = EarthStreamConfig.Parse(
-            "[EarthStream]\nbuildings = false\nbuildingsRenderer = \"static\"\nbuildingsMaxKm = 900\nbuildingsSet = 'E:\\b'\n", warnings);
+            "[EarthStream]\nbuildings = true\nbuildingsRenderer = \"static\"\nbuildingsMaxKm = 900\nbuildingsSet = 'E:\\b'\n", warnings);
         EarthStreamConfig lego = EarthStreamConfig.Parse("[EarthStream]\nbuildingsRenderer = \"lego\"\n", warnings);
-        Check(!b.Buildings && b.BuildingsRenderer == BuildingsRenderer.StaticObject && b.BuildingsMaxKm == 200
+        Check(b.Buildings && b.BuildingsRenderer == BuildingsRenderer.StaticObject && b.BuildingsMaxKm == 200
               && b.BuildingsSetPath == @"E:\b" && lego.BuildingsRenderer == BuildingsRenderer.PartModel && warnings.Count == 1,
             "buildings keys: switch, renderer (\"lego\" refused with a warning), max distance clamped to 200 km, rooted set path");
     }

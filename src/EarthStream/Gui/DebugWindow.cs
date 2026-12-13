@@ -191,7 +191,7 @@ internal static class DebugWindow
         if (ImGui.Checkbox("Thin trees/shrubs/grass under imagery", ref on))
             ClutterRuntime.SetEnabled(on); // regenerates clutter on the next frame
         foreach (ClutterRegion r in ClutterRuntime.Regions)
-            ImGui.Text(string.Create(CultureInfo.InvariantCulture, $"  {r.Name}: L{r.Level} {r.Width}x{r.Height} (priority {r.Priority})"));
+            ImGui.Text(string.Create(CultureInfo.InvariantCulture, $"  {r.Name}: L{r.Level} {r.Width}x{r.Height} (priority {r.Priority}, strength {r.ClampedStrength:0.##})"));
         foreach ((string ecotype, ClutterPolicy p) in ClutterRuntime.CurrentPolicies.OrderBy(kv => kv.Key, StringComparer.Ordinal))
         {
             float cap = p.Cap;

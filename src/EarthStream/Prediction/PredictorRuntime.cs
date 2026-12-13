@@ -99,14 +99,19 @@ internal static class PredictorRuntime
             Log.Warning($"Predictor: engine state not readable ({ex.Message}); thrust is detected from the accelerometer gates only.");
         }
         if (config.PredictTelemetry)
-            _telemetry = new TelemetryWriter(TelemetryPath(modDir));
+        {
+            if (TelemetryPath() is { } telemetryPath)
+                _telemetry = new TelemetryWriter(telemetryPath);
+            else
+                Log.Warning("Predictor: the game's log folder was not found; telemetry is off (it is never written into the mod folder).");
+        }
         harmony.Patch(target, postfix: new HarmonyMethod(typeof(PredictorRuntime), nameof(ApplyVehicleSolversPostfix)));
         _installed = true;
         Status = "waiting for a vehicle that can reach the ground";
     }
 
-    /// <summary>EarthStream-telemetry-&lt;stamp&gt;.jsonl in the game's log folder (run-windowed copies it), else the mod folder.</summary>
-    private static string TelemetryPath(string modDir)
+    /// <summary>EarthStream-telemetry-&lt;stamp&gt;.jsonl in the game's log folder (run-windowed copies it); null if there is none.</summary>
+    private static string? TelemetryPath()
     {
         string name = $"EarthStream-telemetry-{DateTime.Now:yyyyMMdd-HHmmss}.jsonl";
         try
@@ -117,9 +122,9 @@ internal static class PredictorRuntime
         }
         catch
         {
-            // Fall through to the mod folder.
+            // No log folder: no telemetry.
         }
-        return Path.Combine(modDir, name);
+        return null;
     }
 
     /// <summary>
@@ -383,7 +388,7 @@ internal static class PredictorRuntime
         var coverage = new (int Have, int Total)[8];
         if (VtRuntime.Source is { } source)
             for (int level = 11; level <= 18; level++)
-                coverage[level - 11] = PrefetchBridge.ImpactCoverage(engine.Residency.Pool, source, dir, level);
+                coverage[level - 11] = PrefetchBridge.ImpactCoverage(engine.Residency.Pool, source, dir, level, _body?.MeanRadius ?? 6_371_000);
         var (lat, lon) = Core.CubeMap.DirectionToLatLon(dir);
         string resident = string.Join(" ", coverage.Select((c, i) => $"L{i + 11} {c.Have}/{c.Total}"));
         LastImpactSummary = string.Create(CultureInfo.InvariantCulture, $"impact ({how}) at {lat:F5}, {lon:F5}: plan error {error:F0} m; resident {resident}");

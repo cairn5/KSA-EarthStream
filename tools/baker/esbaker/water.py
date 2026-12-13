@@ -77,6 +77,10 @@ def sea_polygon_from_coastline(chain_latlon, offshore_deg: float = 0.06):
     return ring
 
 
+# Derived from OSM natural=coastline ways: share-alike, credit OpenStreetMap.
+OSM_LICENCE = "ODbL 1.0, (c) OpenStreetMap contributors (https://www.openstreetmap.org/copyright)"
+
+
 def write_sea_polygons(osm_path: str, path: str | None = None, landward_buffer_m: float = 60.0) -> str:
     from .layers import CONFIG_DIR
     path = path or os.path.join(CONFIG_DIR, SEA_POLYGONS)
@@ -91,7 +95,8 @@ def write_sea_polygons(osm_path: str, path: str | None = None, landward_buffer_m
     doc = {"description": "Open-sea region east of the Starbase beach: sea side of the OSM natural=coastline "
                           "chain, closed offshore. A region where sea may be, not the waterline; each aerial "
                           "layer finds its own waterline from NDWI inside it.",
-           "source": os.path.basename(osm_path), "landward_buffer_m": landward_buffer_m, "polygons": polys}
+           "source": os.path.basename(osm_path), "licence": OSM_LICENCE,
+           "landward_buffer_m": landward_buffer_m, "polygons": polys}
     with open(path, "w", encoding="utf-8") as f:
         json.dump(doc, f, indent=1)
     return path

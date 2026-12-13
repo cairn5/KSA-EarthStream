@@ -190,6 +190,10 @@ public sealed class PredictionWorker : IDisposable
                 Volatile.Write(ref _lastError, null);
             }
         }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            // Cancelled on purpose (idle, vehicle switch, shutdown): not an error; the previous result stays.
+        }
         catch (Exception ex)
         {
             // Fail soft: the mod keeps its last good plan and reports the error once on its side.

@@ -101,9 +101,17 @@ public sealed record EarthStreamConfig
     };
 
     /// <summary>
-    /// Draw the merged building set (research 06, M7): visual-only meshes placed on the game terrain. Off in safe mode.
+    /// Per-layer thinning strength 0..1 by layer name, overriding the layer's clutter.json "strength" (default 1):
+    /// 1 applies the ecotype policies in full under that layer, 0 leaves its stock clutter.
+    /// mod.toml: clutterLayerStrength = { gulf_landsat202507 = 0.4 }.
     /// </summary>
-    public bool Buildings { get; init; } = true;
+    public IReadOnlyDictionary<string, float> ClutterLayerStrength { get; init; } = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Draw the merged building set (research 06, M7): visual-only meshes placed on the game terrain. Off in safe mode,
+    /// and off by default until a windowed buildings run has passed (mod.toml buildings = true turns it on).
+    /// </summary>
+    public bool Buildings { get; init; }
 
     /// <summary>Building set folder (manifest.json + tiles\), relative to <see cref="DataRoot"/> unless rooted.</summary>
     public string BuildingsSet { get; init; } = @"buildings\starbase_merged";
@@ -312,6 +320,9 @@ public sealed record EarthStreamConfig
                 case "clutterMask":
                     config = config with { ClutterMask = ReadBool(key, value, config.ClutterMask, warnings) };
                     break;
+                case "clutterLayerStrength":
+                    config = config with { ClutterLayerStrength = ReadLayerStrengths(key, value, config.ClutterLayerStrength, warnings) };
+                    break;
                 case var k when k.StartsWith("clutter", StringComparison.Ordinal) && k.Length > "clutter".Length:
                 {
                     string ecotype = k["clutter".Length..];
@@ -437,6 +448,26 @@ public sealed record EarthStreamConfig
         }
         warnings.Add($"'{key}' = {value.SerializedValue} is not [lo, hi, cap] (each 0..1, hi > lo) or true/false; keeping {fallback}");
         return fallback;
+    }
+
+    private static IReadOnlyDictionary<string, float> ReadLayerStrengths(string key, TomlValue value, IReadOnlyDictionary<string, float> fallback,
+        List<string> warnings)
+    {
+        if (value is not TomlTable table)
+        {
+            warnings.Add($"'{key}' should be an inline table like {{ gulf_landsat202507 = 0.4 }}; keeping the layers' own strengths");
+            return fallback;
+        }
+        var result = new Dictionary<string, float>(fallback, StringComparer.OrdinalIgnoreCase);
+        foreach ((string layer, TomlValue v) in table)
+        {
+            double? n = v switch { TomlDouble d => d.Value, TomlLong l => l.Value, _ => null };
+            if (n is { } x && x >= 0 && x <= 1)
+                result[layer] = (float)x;
+            else
+                warnings.Add($"'{key}.{layer}' = {v.SerializedValue} is not a number 0..1; ignored");
+        }
+        return result;
     }
 
     private static string ReadHotkey(string key, TomlValue value, string fallback, List<string> warnings)

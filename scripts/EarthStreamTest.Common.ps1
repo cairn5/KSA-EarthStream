@@ -754,12 +754,14 @@ function Set-EsModTomlKeys([string]$TomlPath, [string]$Table, $Pairs) {
     return $applied
 }
 
-# "key=value" from the command line -> TOML value text: true/false and numbers stay bare, anything
-# else becomes a literal (single-quoted) string, so Windows paths keep their backslashes.
+# "key=value" from the command line -> TOML value text: true/false and numbers stay bare, inline
+# tables and arrays ({...} / [...]) are passed through as written, anything else becomes a literal
+# (single-quoted) string, so Windows paths keep their backslashes.
 function ConvertTo-EsTomlValue([string]$Value) {
     $v = $Value.Trim()
     if ($v -match '^(true|false)$') { return $v.ToLowerInvariant() }
     if ($v -match '^-?\d+(\.\d+)?$') { return $v }
+    if ($v -match '^\{.*\}$' -or $v -match '^\[.*\]$') { return $v }
     if ($v.Contains("'")) { throw "Value $v contains a single quote; not supported." }
     return "'$v'"
 }

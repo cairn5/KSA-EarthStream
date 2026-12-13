@@ -3,8 +3,9 @@ namespace EarthStream.Core.Clutter;
 /// <summary>
 /// Per-ecotype thinning policy, packed into one uint for the EcotypeData UBO's spare <c>Padding2</c>
 /// (mod/Shaders/EarthStreamClutter.glsl): bits 0-7 lo, 8-15 hi, 16-23 cap (each /255), bit 24 enabled.
-/// Under full imagery coverage a candidate survives with probability cap · smoothstep(lo, hi, density);
-/// where no imagery covers the ground the stock density is kept.
+/// Under full imagery coverage of a strength-1 layer a candidate survives with probability cap · smoothstep(lo, hi,
+/// density) (a weaker layer moves that towards 1, see <see cref="ClutterRegion"/>); where no imagery covers the
+/// ground the stock density is kept.
 /// </summary>
 public readonly record struct ClutterPolicy(float Lo, float Hi, float Cap, bool Enabled)
 {
@@ -28,11 +29,20 @@ public readonly record struct ClutterPolicy(float Lo, float Hi, float Cap, bool 
     public override string ToString() => Enabled ? $"density {Lo:0.##}..{Hi:0.##}, cap {Cap:0.##}" : "off";
 }
 
-/// <summary>One mask region as the shader's directory lists it.</summary>
-public readonly record struct ClutterRegion(int Face, int Level, int X0, int Y0, int Width, int Height, int MaskHandle, int Priority, string Name);
+/// <summary>
+/// One mask region as the shader's directory lists it. <paramref name="Strength"/> (0..1) is the layer's thinning
+/// strength: under full coverage the keep fraction is 1 - Strength · (1 - cap · smoothstep(lo, hi, density)), so
+/// 1 applies the ecotype policy in full and 0 leaves the stock density (clutter.json "strength", mod.toml
+/// clutterLayerStrength).
+/// </summary>
+public readonly record struct ClutterRegion(int Face, int Level, int X0, int Y0, int Width, int Height, int MaskHandle, int Priority, string Name,
+    float Strength = 1f)
+{
+    public float ClampedStrength => float.IsFinite(Strength) ? Math.Clamp(Strength, 0f, 1f) : 1f;
+}
 
 /// <summary>
-/// The 16x1 RGBA32F directory texture: texel 2r = (face, level, x0, y0), texel 2r+1 = (width, height, mask handle, 0),
+/// The 16x1 RGBA32F directory texture: texel 2r = (face, level, x0, y0), texel 2r+1 = (width, height, mask handle, strength),
 /// regions sorted by layer priority, highest first; face -1 ends the list. Every value is an integer well below
 /// 2^24, so float32 holds it exactly.
 /// </summary>
@@ -61,7 +71,7 @@ public static class ClutterDirectory
             }
             ClutterRegion g = ordered[r];
             texels[a] = g.Face; texels[a + 1] = g.Level; texels[a + 2] = g.X0; texels[a + 3] = g.Y0;
-            texels[b] = g.Width; texels[b + 1] = g.Height; texels[b + 2] = g.MaskHandle; texels[b + 3] = 0f;
+            texels[b] = g.Width; texels[b + 1] = g.Height; texels[b + 2] = g.MaskHandle; texels[b + 3] = g.ClampedStrength;
         }
         return texels;
     }
@@ -105,8 +115,9 @@ public static class ClutterReplay
     }
 
     /// <summary>
-    /// Keep fraction at a direction: Σ over regions (priority order) of left · coverage · cap · smoothstep(lo, hi,
-    /// density), plus whatever coverage is left at the end (stock density). Masks are matched to regions by index.
+    /// Keep fraction at a direction: Σ over regions (priority order) of left · coverage · (1 - strength · (1 - cap ·
+    /// smoothstep(lo, hi, density))), plus whatever coverage is left at the end (stock density). Masks are matched to
+    /// regions by index.
     /// </summary>
     public static float Keep(IReadOnlyList<ClutterRegion> regions, IReadOnlyList<ClutterMask> masks, float x, float y, float z, ClutterPolicy p)
     {
@@ -133,7 +144,8 @@ public static class ClutterReplay
             (float a1, float b1) = Lerp(Premul(ix, jy), Premul(jx, jy), fx);
             (float rgS, float cov) = Lerp((a0, b0), (a1, b1), fy);
             float density = rgS / MathF.Max(cov, 1e-4f);
-            keep += left * cov * p.Cap * Smoothstep(p.Lo, hi, density);
+            float st = g.ClampedStrength;
+            keep += left * cov * (1f - st * (1f - p.Cap * Smoothstep(p.Lo, hi, density)));
             left *= 1f - cov;
         }
         return keep + left;

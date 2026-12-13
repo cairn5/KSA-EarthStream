@@ -36,9 +36,23 @@ def imagery_for(mask: maskfile.Mask, pack_path: str) -> np.ndarray:
     return out
 
 
+# The mod's shipped Grass and Tree policies (EarthStreamConfig.DefaultClutterPolicies): lo, hi, cap.
+GRASS = (0.15, 0.45, 1.0)
+TREE = (0.55, 0.95, 0.30)
+
+
+def keep_fraction(r: np.ndarray, g: np.ndarray, policy, strength: float = 1.0) -> np.ndarray:
+    """What the mod keeps of the stock clutter (ClutterReplay.Keep for one region)."""
+    lo, hi, cap = policy
+    t = np.clip((r - lo) / (hi - lo), 0, 1)
+    under = 1.0 - strength * (1.0 - cap * t * t * (3 - 2 * t))
+    return g * under + (1 - g)
+
+
 def render(mask: maskfile.Mask, pack_path: str, out_path: str, max_side: int = 1600,
-           thresholds=((0.15, 0.45), (0.6, 0.9))):
-    """Three panels side by side: imagery, density overlay, and the keep fraction of two policies."""
+           policies=(GRASS, TREE), strength: float = 1.0):
+    """Four panels side by side: imagery, density overlay, and the mod's keep fraction for the Grass and Tree
+    policies at the layer's strength (white = all stock clutter kept, black = none)."""
     img = imagery_for(mask, pack_path).astype(np.float32)
     r = mask.data[..., 0].astype(np.float32) / 255.0
     g = mask.data[..., 1].astype(np.float32) / 255.0
@@ -47,9 +61,8 @@ def render(mask: maskfile.Mask, pack_path: str, out_path: str, max_side: int = 1
     edge = (g > 0.02) & (g < 0.98)
     over[edge] = over[edge] * 0.5 + np.array([0, 160, 255]) * 0.5
     panels = [img, over]
-    for lo, hi in thresholds:
-        t = np.clip((r - lo) / (hi - lo), 0, 1)
-        keep = g * t * t * (3 - 2 * t) + (1 - g)
+    for policy in policies:
+        keep = keep_fraction(r, g, policy, strength)
         panels.append(np.repeat((keep * 255)[..., None], 3, -1))
     sheet = np.concatenate([p.astype(np.uint8) for p in panels], axis=1)
     im = Image.fromarray(sheet)

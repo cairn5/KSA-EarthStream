@@ -126,6 +126,26 @@ public static class ClutterTests
     }
 
     [Test]
+    public static void LayerStrengthScalesTheThinning()
+    {
+        var tree = new ClutterPolicy(0.55f, 0.95f, 0.30f, true);
+        ClutterMask bare = Uniform(3, 10, 100000, 60000, 16, 16, 0, 255);
+        ClutterMask green = Uniform(3, 10, 100000, 60000, 16, 16, 255, 255);
+        Vec3d d = TexelDir(bare, 8, 8);
+        ClutterRegion Weak(ClutterMask m, float st) => RegionOf(m) with { Strength = st };
+        Assert.Near(0, Keep([Weak(bare, 1f)], [bare], d, tree), 1e-5, "strength 1 = the policy in full");
+        Assert.Near(0.6, Keep([Weak(bare, 0.4f)], [bare], d, tree), 1e-5, "strength 0.4 on bare ground keeps 60 %");
+        Assert.Near(1 - 0.4 * 0.7, Keep([Weak(green, 0.4f)], [green], d, tree), 1e-5, "strength 0.4 under the cap");
+        Assert.Near(1, Keep([Weak(bare, 0f)], [bare], d, tree), 1e-6, "strength 0 is stock");
+        Assert.Near(0, Keep([Weak(bare, 7f)], [bare], d, tree), 1e-5, "strength clamps to 1");
+        Assert.Near(0, Keep([Weak(bare, float.NaN)], [bare], d, tree), 1e-5, "NaN strength reads as 1");
+        // The directory carries the strength in texel 2r+1 .w.
+        float[] t = ClutterDirectory.Build([Weak(bare, 0.4f)]);
+        Assert.Near(0.4, t[7], 1e-7, "directory .w");
+        Assert.Equal(1f, ClutterDirectory.Build([RegionOf(bare)])[7]);
+    }
+
+    [Test]
     public static void KeepCompositesRegionsInPriorityOrder()
     {
         var p = new ClutterPolicy(0.2f, 0.6f, 1f, true);

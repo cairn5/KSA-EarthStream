@@ -31,6 +31,7 @@ class LayerSpec:
     level: int
     sub: int
     params: rasters.IndexParams
+    strength: float = 1.0  # 0..1, how far the mod thins under this layer (format.md §3b, clutter.json)
 
     @staticmethod
     def from_cfg(name: str, cfg: dict) -> "LayerSpec":
@@ -40,7 +41,10 @@ class LayerSpec:
             red_band=int(cfg.get("red_band", 1)), green_band=int(cfg.get("green_band", 2)), nir_band=int(cfg.get("nir_band", 4)))
         if p.hi <= p.lo:
             raise ValueError(f"{name}: hi must be > lo")
-        return LayerSpec(name, int(cfg["level"]), int(cfg.get("sub", 3)), p)
+        strength = float(cfg.get("strength", 1.0))
+        if not 0.0 <= strength <= 1.0:
+            raise ValueError(f"{name}: strength must be 0..1")
+        return LayerSpec(name, int(cfg["level"]), int(cfg.get("sub", 3)), p, strength)
 
 
 def sources_for(name: str, baker_config: dict):
@@ -118,7 +122,7 @@ def bake_layer(spec: LayerSpec, baker_config: dict, pyramid: str, work: str, log
         log(f"  wrote {name}: {size / 1e6:.1f} MB, mean density under coverage {written[-1]['meanDensityCovered']:.3f}")
 
     summary = {
-        "layer": spec.name, "masks": written, "index": spec.params.__dict__, "sub": spec.sub,
+        "layer": spec.name, "strength": spec.strength, "masks": written, "index": spec.params.__dict__, "sub": spec.sub,
         "sources": [os.path.basename(p) for s in srcs for p in s.paths],
         "built": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "builderVersion": "0.1",
         "seconds": round(time.time() - t0, 1),

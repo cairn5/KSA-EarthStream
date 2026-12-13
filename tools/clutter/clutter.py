@@ -104,7 +104,8 @@ def cmd_preview(args, cfg, bcfg):
             m = maskfile.read_mask(os.path.join(layer_dir, fn))
             pack = os.path.join(layer_dir, f"f{m.face}", f"L{m.level}.pack")
             out = os.path.join(out_dir, f"{tag}_{name}_{os.path.splitext(fn)[0]}.jpg")
-            preview.render(m, pack, out, max_side=args.max_side)
+            strength = float(cfg["layers"].get(name, {}).get("strength", 1.0))
+            preview.render(m, pack, out, max_side=args.max_side, strength=strength)
             print(out)
     return 0
 

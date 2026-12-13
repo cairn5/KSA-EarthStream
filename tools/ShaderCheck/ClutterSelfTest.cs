@@ -32,6 +32,61 @@ internal static class ClutterSelfTest
         Splices(core, library, check);
         HookTargets(options, check);
         MaskAddressing(options, check);
+        LayerStrength(options, check);
+    }
+
+    /// <summary>
+    /// Per-layer strength (review of M-clutter): the config key parses, and with each layer's baked clutter.json
+    /// strength the shipped Tree and Grass policies keep most of the stock clutter under Landsat (the 800 km Gulf
+    /// footprint) while the aerials still thin in full.
+    /// </summary>
+    private static void LayerStrength(Options options, Action<bool, string> check)
+    {
+        var warnings = new List<string>();
+        EarthStream.Config.EarthStreamConfig c = EarthStream.Config.EarthStreamConfig.Parse(
+            "[EarthStream]\nclutterLayerStrength = { gulf_landsat202507 = 0.25, x = 2 }\nclutterTree = [0.5, 0.9, 0.3]\n", warnings);
+        check(c.ClutterLayerStrength.TryGetValue("GULF_landsat202507", out float st) && st == 0.25f && !c.ClutterLayerStrength.ContainsKey("x")
+              && warnings.Count == 1 && c.ClutterPolicies["Tree"].Lo == 0.5f && !c.ClutterPolicies.ContainsKey("LayerStrength"),
+            "clutterLayerStrength parses as a per-layer table (out-of-range entry refused) and is not taken for an ecotype");
+
+        if (!Directory.Exists(options.PyramidDir))
+            return;
+        EarthStream.Config.EarthStreamConfig shipped = EarthStream.Config.EarthStreamConfig.Parse(
+            File.ReadAllText(Path.Combine(options.ModDir, "mod.toml")), []);
+        ClutterPolicy tree = shipped.ClutterPolicies["Tree"], grass = shipped.ClutterPolicies["Grass"];
+        foreach (string dir in Directory.EnumerateDirectories(options.PyramidDir).Order(StringComparer.OrdinalIgnoreCase))
+        {
+            string json = Path.Combine(dir, "clutter.json");
+            string[] masks = Directory.EnumerateFiles(dir, "*" + ClutterMask.Extension).ToArray();
+            if (!File.Exists(json) || masks.Length == 0)
+                continue;
+            float strength = 1f;
+            using (var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(json)))
+                if (doc.RootElement.TryGetProperty("strength", out var e))
+                    strength = (float)e.GetDouble();
+            ClutterMask m = ClutterMask.Read(masks[0]);
+            // Mean keep over fully covered texels, straight from the mask (the replay's per-texel formula).
+            double kt = 0, kg = 0;
+            long n = 0;
+            for (int j = 0; j < m.Height; j++)
+                for (int i = 0; i < m.Width; i++)
+                {
+                    (float r, float g) = m.Texel(i, j);
+                    if (g <= 0.9f)
+                        continue;
+                    kt += 1 - strength * (1 - tree.Cap * ClutterReplay.Smoothstep(tree.Lo, tree.Hi, r));
+                    kg += 1 - strength * (1 - grass.Cap * ClutterReplay.Smoothstep(grass.Lo, grass.Hi, r));
+                    n++;
+                }
+            if (n == 0)
+                continue;
+            string name = Path.GetFileName(dir);
+            bool landsat = m.Level <= 9;
+            check(landsat ? kt / n >= 0.6 && kg / n >= 0.6 : strength >= 0.99f,
+                string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                    $"{name}: strength {strength:0.##}, mean keep under full coverage trees {kt / n:F2}, grass {kg / n:F2}")
+                + (landsat ? " (base layer: at least 0.6)" : " (aerial: thins in full)"));
+        }
     }
 
     private static void Splices(string core, string library, Action<bool, string> check)

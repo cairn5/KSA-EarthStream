@@ -39,7 +39,7 @@ internal sealed class ClutterGpu : IDisposable
                 ClutterMask mask = m.Mask;
                 int handle = gpu.Upload($"EarthStream_ClutterMask_{m.Layer}_L{mask.Level}", renderer, mask.Width, mask.Height,
                     VkFormat.R8G8UNorm, mask.Data, stagingPool, commandBuffer);
-                regions.Add(new ClutterRegion(mask.Face, mask.Level, mask.X0, mask.Y0, mask.Width, mask.Height, handle, m.Priority, m.Layer));
+                regions.Add(new ClutterRegion(mask.Face, mask.Level, mask.X0, mask.Y0, mask.Width, mask.Height, handle, m.Priority, m.Layer, m.Strength));
             }
             List<ClutterRegion> ordered = ClutterDirectory.Order(regions);
             float[] directory = ClutterDirectory.Build(ordered);

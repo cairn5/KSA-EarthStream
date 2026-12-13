@@ -30,4 +30,14 @@ How a texel's density is made:
 
 Sizes with the defaults: Starbase NOAA and NAIP at L14 (~2.8 m texels, 1-2.3 MB each deflated),
 Gulf Landsat at L7 (~350 m texels, ~5 MB). Baking all three into both pyramids takes about 8 minutes
-the first time (mostly reading the 72 Landsat tiles), seconds once the intermediate rasters are cached.
+the first time (mostly reading the 72 Landsat tiles); a Landsat-only re-bake of both pyramids took
+about 6.5 minutes on 2026-12-13 even with the cache.
+
+Per-layer strength (`strength` in config\clutter.toml, written to clutter.json; mod.toml
+`clutterLayerStrength` overrides it): under full coverage the mod keeps `1 - s·(1 - cap·smoothstep(lo,
+hi, R))` of the stock clutter. The aerials use s = 1. Gulf Landsat uses s = 0.4, because at s = 1 the
+shipped Tree policy kept only ~7 % of the trees over the whole 800 km footprint (mean R 0.36 where
+coverage > 0.9). Measured with s = 0.4 (ShaderCheck selftest prints it): trees keep 0.63 and grass 0.78
+on average under Landsat. Under NOAA and NAIP at s = 1, trees keep 0.06 and grass 0.25-0.28.
+The previews' last two panels show the mod's actual keep for the Grass and Tree policies at the
+layer's strength.

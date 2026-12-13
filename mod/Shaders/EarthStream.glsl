@@ -440,6 +440,8 @@ vec4 EsSamplePool(int poolHandle, vec3 coord, vec2 gx, vec2 gy, float magnify)
     float cubic = magnify * (1.0 - smoothstep(0.5, 0.8333, majorLen));
     if (taps < 1.5 && cubic > 0.0)
     {
+        if (cubic >= 1.0)
+            return EsPoolCatmullRom(poolHandle, centre, coord.z); // fully magnified: skip the unused bilinear tap
         vec4 bilinear = EsPoolTap(poolHandle, centre, coord.z, 0.0);
         return mix(bilinear, EsPoolCatmullRom(poolHandle, centre, coord.z), cubic);
     }

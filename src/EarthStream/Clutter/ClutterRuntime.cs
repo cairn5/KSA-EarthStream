@@ -42,6 +42,7 @@ internal static class ClutterRuntime
     private static EarthStreamConfig? _config;
     private static string _library = "";
     private static Task<List<LoadedMask>>? _load;
+    private static bool _loadGaveUp; // the mask load timed out, faulted or found nothing: later placements return at once
     private static ClutterGpu? _gpu;
     private static readonly HashSet<GroundClutterPlacementData> Users = new(ReferenceEqualityComparer.Instance);
     private static readonly Dictionary<string, bool> Spliced = new(StringComparer.Ordinal);
@@ -94,10 +95,11 @@ internal static class ClutterRuntime
 
         // The masks are small (a few MB deflated); read them now, off the main thread, and wait for them in H2.
         string pyramid = config.PyramidPath;
+        IReadOnlyDictionary<string, float> strengths = config.ClutterLayerStrength;
         _load = Task.Run(() =>
         {
             var warnings = new List<string>();
-            List<LoadedMask> masks = ClutterMasks.Load(pyramid, warnings);
+            List<LoadedMask> masks = ClutterMasks.Load(pyramid, warnings, strengths);
             foreach (string w in warnings)
                 Log.Warning("Clutter mask: " + w);
             return masks;
@@ -160,15 +162,23 @@ internal static class ClutterRuntime
                 own?.Dispose();
             }
 
+            VkPipeline pipeline;
             try
             {
-                __result = CreatePipeline(renderer, pipelineLayout, module, specializationInfo);
+                pipeline = CreatePipeline(renderer, pipelineLayout, module, specializationInfo);
             }
             finally
             {
                 // A pipeline does not need its module once created (the stock options path destroys its own too).
                 renderer.Device.DestroyShaderModule(module, null);
             }
+            if (pipeline.IsNull())
+            {
+                // Never hand the renderer a null pipeline: let the stock method build this one.
+                Log.WarnOnce("clutter-nullpipe-" + key, $"Spliced {path} ({key}) gave a null pipeline; it stays stock and the clutter mask is off.");
+                return true;
+            }
+            __result = pipeline;
             Spliced[key] = true;
             return false;
         }
@@ -214,14 +224,25 @@ internal static class ClutterRuntime
             if (__instance.CelestialId != _config.Body)
                 return;
             Users.Add(__instance);
-            if (_gpu != null)
+            if (_gpu != null || _loadGaveUp)
                 return;
             List<LoadedMask>? masks = null;
-            if (_load != null && _load.Wait(TimeSpan.FromSeconds(20)))
-                masks = _load.Result;
+            string? failure = null;
+            try
+            {
+                if (_load != null && _load.Wait(TimeSpan.FromSeconds(20)))
+                    masks = _load.Result;
+            }
+            catch (AggregateException ex)
+            {
+                failure = ex.InnerException?.Message ?? ex.Message;
+            }
             if (masks == null || masks.Count == 0)
             {
-                Status = masks == null ? "stock (masks still loading after 20 s)" : "stock (no clutter masks in the pyramid)";
+                // Wait once per run, not once per placement (each wait would hold the render thread).
+                _loadGaveUp = true;
+                Status = failure != null ? $"stock (mask load failed: {failure})"
+                    : masks == null ? "stock (masks still loading after 20 s)" : "stock (no clutter masks in the pyramid)";
                 Log.WarnOnce("clutter-nomasks", $"Clutter mask: {Status}.");
                 return;
             }

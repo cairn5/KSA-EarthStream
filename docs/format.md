@@ -82,8 +82,8 @@ One mask per albedo layer (research 05), baked by `tools\clutter` from the layer
   | 8 | uint32 face, level, x0, y0, width, height, channels (= 2) |
   | 36 | zlib (RFC 1950) stream of height × width × 2 bytes, row-major |
 
-- **`clutter.json`** beside it records the index parameters, sources, build time and per-mask statistics. Readers may ignore it.
-- **Runtime composite:** masks are taken in layer priority order (highest first). With coverage g and density r of a layer, a candidate is kept with probability `Σ left·g·cap·smoothstep(lo, hi, r) + left_end`, where `left` starts at 1 and is multiplied by `1 - g` after each layer; ground no layer covers keeps the stock density.
+- **`clutter.json`** beside it records the index parameters, sources, build time and per-mask statistics, and the layer's thinning `strength` (0..1, default 1 when missing). The mod reads only `strength`; mod.toml `clutterLayerStrength` overrides it per layer.
+- **Runtime composite:** masks are taken in layer priority order (highest first). With coverage g, density r and strength s of a layer, a candidate is kept with probability `Σ left·g·(1 - s·(1 - cap·smoothstep(lo, hi, r))) + left_end`, where `left` starts at 1 and is multiplied by `1 - g` after each layer; ground no layer covers keeps the stock density. s = 1 applies the ecotype policy in full, s = 0 leaves the stock clutter. The region directory carries s in texel `2r+1` `.w`.
 
 ## 4. Runtime residency (summary; details live in the code)
 

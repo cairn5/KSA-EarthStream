@@ -9,7 +9,7 @@ from rasterio.crs import CRS
 
 from esbaker import cubemap
 from esbaker.sources import RGB8Source
-from esclutter import bake, maskfile, rasters, vegindex
+from esclutter import bake, maskfile, preview, rasters, vegindex
 from esclutter import grid as mg
 
 
@@ -143,3 +143,18 @@ def test_part_files_are_skipped(tmp_path):
     (d / "b.tif.part").write_bytes(b"partial")
     srcs = bl.discover_sources("x", {"source_type": "rgb8", "glob": "imagery/*.tif*"}, {"raw": str(tmp_path)})
     assert [s.name for s in srcs] == ["a"]
+
+
+def test_layer_strength_and_keep_fraction():
+    cfg = {"index": "grndi", "lo": -0.08, "hi": 0.04, "level": 7, "strength": 0.4}
+    spec = bake.LayerSpec.from_cfg("gulf", cfg)
+    assert spec.strength == 0.4
+    assert bake.LayerSpec.from_cfg("x", {k: v for k, v in cfg.items() if k != "strength"}).strength == 1.0
+    with pytest.raises(ValueError):
+        bake.LayerSpec.from_cfg("bad", dict(cfg, strength=1.5))
+    r = np.array([0.0, 1.0, 0.0], np.float32)
+    g = np.array([1.0, 1.0, 0.0], np.float32)
+    k = preview.keep_fraction(r, g, preview.TREE, 0.4)
+    # bare ground keeps 1 - 0.4, full vegetation 1 - 0.4 * (1 - cap), uncovered ground stays stock
+    assert np.allclose(k, [0.6, 1 - 0.4 * 0.7, 1.0])
+    assert np.allclose(preview.keep_fraction(r, g, preview.TREE, 1.0), [0.0, 0.3, 1.0])

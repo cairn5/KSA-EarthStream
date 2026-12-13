@@ -63,7 +63,8 @@ try {
 
     # Parse the key edits before touching anything, so a bad -Set fails the deploy up front.
     $pairs = [ordered]@{}
-    if ($SafeMode) { $pairs['safeMode'] = $SafeMode }
+    # ValidateSet ignores case: write the TOML boolean in lower case ('False' would not parse).
+    if ($SafeMode) { $pairs['safeMode'] = $SafeMode.ToLowerInvariant() }
     foreach ($item in $Set) {
         foreach ($kv in ($item -split ',')) {
             if (-not $kv.Trim()) { continue }

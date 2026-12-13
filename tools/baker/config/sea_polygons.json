@@ -1,6 +1,7 @@
 {
  "description": "Open-sea region east of the Starbase beach: sea side of the OSM natural=coastline chain, closed offshore. A region where sea may be, not the waterline; each aerial layer finds its own waterline from NDWI inside it.",
  "source": "starbase_osm_map_20261212.json",
+ "licence": "ODbL 1.0, (c) OpenStreetMap contributors (https://www.openstreetmap.org/copyright)",
  "landward_buffer_m": 60.0,
  "polygons": [
   {

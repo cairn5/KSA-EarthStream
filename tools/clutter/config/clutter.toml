@@ -40,9 +40,13 @@ sub = 3
 [layers.gulf_landsat202507]
 index = "grndi"         # (G - R) / (G + R) on reflectance; Landsat has no NIR on disk
 # July 2025: Houston's built-up core and bare fields are below ~-0.08, dry South Texas brush around
-# -0.05..0, the East Texas pine forest and riparian woods ~0.06-0.12. Lenient on purpose: at 350 m
-# texels this is a land-cover hint, and close to the ground the 30 m Landsat photo looks better with
-# the stock trees than bare; only the clearly unvegetated ground (city, fields, beaches) is cleared.
+# -0.05..0, the East Texas pine forest and riparian woods ~0.06-0.12. At 350 m texels this is a
+# land-cover hint only, and the 30 m Landsat photo looks better with stock trees than bare, so the
+# layer thins gently (strength below). Measured on the L7 mask (coverage > 0.9, mean density 0.36):
+# with the shipped policies at strength 1 trees kept ~7 % of stock on average and most of South Texas
+# went bare; at strength 0.4 trees keep ~63 %, grass ~78 %, and bare ground keeps 60 %. The step in
+# clutter density at the Landsat footprint edge is then at most 40 %, and the alpha feather softens it.
+strength = 0.4
 lo = -0.08
 hi = 0.04
 k = 6                   # 27 m -> ~165 m
