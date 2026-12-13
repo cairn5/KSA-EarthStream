@@ -42,3 +42,9 @@ It logs to `D:\KSAData\raw\fetch_phase1.log` and records status per file in `D:\
 - In-game tests NOT run: another session's run-matrix.ps1 (profiles 1+2) keeps StarMap busy. Idle watcher task b5kk6p2os fires after 5 min idle (5 h max).
 - When idle and still night of 12->13 Dec: new-test-profile.ps1 -Mods .\driver-mod; deploy-test.ps1; run smoke (safeMode=true, checker), then starbase-checker; then set safeMode=false in the DEPLOYED mod.toml for starbase-descent and gulf-overview.
 - After dawn: ask Oliver before any run/deploy.
+
+## In-game runs 2026-12-13 03:56-03:59 (test profile, overnight approval)
+- smoke: exit 0. Planet.frag splice active in game; checker drawn at Starbase.
+- starbase-checker (safe mode): exit 0, 4/4 shots; checker locked to ground 1500 m -> 30 m (M1 gate). Stock tree clutter hides much of the ground.
+- starbase-descent (safeMode=false set in the DEPLOYED mod.toml only): exit 0, 6/6 shots, D:\KSAData\screens\20261213-035845-starbase-descent\sheet.jpg. Not yet reviewed in detail.
+- NOT run: gulf-overview. Usage limit hit. Any further run/deploy needs Oliver's fresh yes.
