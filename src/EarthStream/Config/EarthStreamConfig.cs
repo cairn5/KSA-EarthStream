@@ -93,9 +93,9 @@ public sealed record EarthStreamConfig
     public static Dictionary<string, ClutterPolicy> DefaultClutterPolicies() => new(StringComparer.OrdinalIgnoreCase)
     {
         // Real Starbase/Boca Chica has no forest: pines only on the densest vegetation, and sparsely.
-        ["Tree"] = new ClutterPolicy(0.55f, 0.95f, 0.30f, true),
-        ["SmallTree"] = new ClutterPolicy(0.45f, 0.90f, 0.50f, true),
-        ["Shrub"] = new ClutterPolicy(0.20f, 0.60f, 1.00f, true),
+        ["Tree"] = new ClutterPolicy(0.62f, 0.95f, 0.30f, true),
+        ["SmallTree"] = new ClutterPolicy(0.62f, 0.95f, 0.50f, true),
+        ["Shrub"] = new ClutterPolicy(0.30f, 0.90f, 0.50f, true),
         ["Grass"] = new ClutterPolicy(0.15f, 0.45f, 1.00f, true),
         [ClutterOtherKey] = new ClutterPolicy(0.30f, 0.70f, 1.00f, true),
     };

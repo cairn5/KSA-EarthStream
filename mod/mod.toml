@@ -88,10 +88,13 @@ imageryOpacity = 1.0
 clutterMask = true
 # Per ecotype (Astronomicals.xml keys): [lo, hi, cap], each 0..1. Under full imagery coverage a stock candidate is kept
 # with probability cap * smoothstep(lo, hi, vegetation density of the photo); false = leave that ecotype stock.
-# clutterOther applies to ecotypes without their own key.
-clutterTree = [0.55, 0.95, 0.30]
-clutterSmallTree = [0.45, 0.90, 0.50]
-clutterShrub = [0.20, 0.60, 1.0]
+# clutterOther applies to ecotypes without their own key. Tree and SmallTree start above 0.6, the cap the aerial
+# masks put on green ground (clutter.toml green_cap): green dunes and lomas there keep no stock pines; only "woody"
+# Landsat pixels (R up to 1) keep a few. Shrub (TreeType10-12, conifer-like models, 5 m apart) keeps ~25 % on green
+# ground and none on bare sand: the real dunes and lomas carry grass and low scrub.
+clutterTree = [0.62, 0.95, 0.30]
+clutterSmallTree = [0.62, 0.95, 0.50]
+clutterShrub = [0.30, 0.90, 0.50]
 clutterGrass = [0.15, 0.45, 1.0]
 clutterOther = [0.30, 0.70, 1.0]
 # Per layer: how far the policies above thin under that layer, 0..1 (1 = in full, 0 = stock clutter). Each layer's
