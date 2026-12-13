@@ -1,5 +1,6 @@
 using System.Globalization;
 using Brutal.ImGuiApi;
+using EarthStream.Buildings;
 using EarthStream.Clutter;
 using EarthStream.Config;
 using EarthStream.Core.Clutter;
@@ -114,6 +115,7 @@ internal static class DebugWindow
     private static void DrawContents()
     {
         ImGui.Text($"Planet.frag: {PlanetShaderSwap.Status}");
+        DrawBuildings();
         if (FailSoft.Disabled)
         {
             ImGui.Text($"EarthStream is off after an error ({FailSoft.Reason ?? "unknown"}); see the log. Restart the game to retry.");
@@ -147,6 +149,32 @@ internal static class DebugWindow
 
         DrawStreaming();
         DrawClutter();
+    }
+
+    private static void DrawBuildings()
+    {
+        if (!BuildingRuntime.Installed)
+        {
+            ImGui.Text($"Buildings: {BuildingRuntime.Status}");
+            return;
+        }
+        ImGui.Separator();
+        ImGui.Text($"Buildings: {BuildingRuntime.Status}");
+        bool on = BuildingRuntime.Enabled;
+        if (ImGui.Checkbox("Draw buildings", ref on))
+            BuildingRuntime.Enabled = on;
+        BuildingRuntime.FrameCounts f = BuildingRuntime.Last;
+        ImGui.Text(string.Create(CultureInfo.InvariantCulture,
+            $"meshes {BuildingRuntime.MeshesLoaded}  placed {BuildingRuntime.Placed}  skipped {BuildingRuntime.Skipped}  "
+            + $"site ground {BuildingRuntime.LandmarkHeight:F1} m"));
+        ImGui.Text(string.Create(CultureInfo.InvariantCulture,
+            $"this frame: LOD0 {f.Lod0}  LOD1 {f.Lod1}  culled {f.Culled}  tiles {f.TilesDrawn} drawn, {f.TilesCulled} culled  {f.Milliseconds:F2} ms"));
+        int[] h = BuildingRuntime.SpreadHistogram;
+        ImGui.Text("base spread: " + string.Join("  ", Core.Buildings.BasePlacement.SpreadBinLabels.Select((l, i) => $"{l} {h[i]}")));
+        foreach (string s in BuildingRuntime.SkippedList.Take(5))
+            ImGui.Text("  skipped " + s);
+        foreach (string a in BuildingRuntime.Attribution.Take(1))
+            ImGui.Text(a); // ODbL: OpenStreetMap credit while buildings are drawn
     }
 
     private static void DrawClutter()

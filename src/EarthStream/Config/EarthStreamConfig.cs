@@ -100,6 +100,34 @@ public sealed record EarthStreamConfig
         [ClutterOtherKey] = new ClutterPolicy(0.30f, 0.70f, 1.00f, true),
     };
 
+    /// <summary>
+    /// Draw the merged building set (research 06, M7): visual-only meshes placed on the game terrain. Off in safe mode.
+    /// </summary>
+    public bool Buildings { get; init; } = true;
+
+    /// <summary>Building set folder (manifest.json + tiles\), relative to <see cref="DataRoot"/> unless rooted.</summary>
+    public string BuildingsSet { get; init; } = @"buildings\starbase_merged";
+
+    public string BuildingsSetPath => Path.IsPathRooted(BuildingsSet) ? BuildingsSet : Path.Combine(DataRoot, BuildingsSet);
+
+    /// <summary>Which game renderer draws the buildings: PartModel (cascaded shadows) or StaticObjectModel (pad lighting).</summary>
+    public BuildingsRenderer BuildingsRenderer { get; init; } = BuildingsRenderer.PartModel;
+
+    /// <summary>Buildings cast cascaded shadows (LOD0 only; PartModel renderer only).</summary>
+    public bool BuildingsShadows { get; init; } = true;
+
+    /// <summary>LOD0 out to this distance (m), LOD1 beyond; 0 = the manifest's value.</summary>
+    public double BuildingsLod0M { get; init; }
+
+    /// <summary>Buildings smaller than this many pixels on screen are not drawn; 0 = the manifest's value.</summary>
+    public double BuildingsMinPixels { get; init; }
+
+    /// <summary>Hard draw distance in km; 0 = the manifest's value.</summary>
+    public double BuildingsMaxKm { get; init; }
+
+    /// <summary>Also draw buildings into the vessel reflection probes (6 faces of 128 px).</summary>
+    public bool BuildingsInProbes { get; init; }
+
     /// <summary>Id of the body EarthStream draws on.</summary>
     public string Body { get; init; } = "Earth";
 
@@ -138,7 +166,7 @@ public sealed record EarthStreamConfig
     /// streaming, whatever the other keys say. Without it, the config unchanged.
     /// </summary>
     public EarthStreamConfig Effective() => SafeMode
-        ? this with { Variant = ShaderVariant.DebugOverlays, DebugMode = DebugMode.Checker, Streaming = false }
+        ? this with { Variant = ShaderVariant.DebugOverlays, DebugMode = DebugMode.Checker, Streaming = false, Buildings = false }
         : this;
 
     /// <summary>Parses the [EarthStream] table of a mod.toml text. Problems go to <paramref name="warnings"/>.</summary>
@@ -267,6 +295,30 @@ public sealed record EarthStreamConfig
                     config = config with { ClutterPolicies = policies };
                     break;
                 }
+                case "buildings":
+                    config = config with { Buildings = ReadBool(key, value, config.Buildings, warnings) };
+                    break;
+                case "buildingsSet":
+                    config = config with { BuildingsSet = ReadString(key, value, config.BuildingsSet, warnings) };
+                    break;
+                case "buildingsRenderer":
+                    config = config with { BuildingsRenderer = ReadEnum(key, value, config.BuildingsRenderer, warnings, ParseBuildingsRenderer) };
+                    break;
+                case "buildingsShadows":
+                    config = config with { BuildingsShadows = ReadBool(key, value, config.BuildingsShadows, warnings) };
+                    break;
+                case "buildingsLod0M":
+                    config = config with { BuildingsLod0M = Math.Clamp(ReadFloat(key, value, (float)config.BuildingsLod0M, warnings), 0f, 20_000f) };
+                    break;
+                case "buildingsMinPixels":
+                    config = config with { BuildingsMinPixels = Math.Clamp(ReadFloat(key, value, (float)config.BuildingsMinPixels, warnings), 0f, 64f) };
+                    break;
+                case "buildingsMaxKm":
+                    config = config with { BuildingsMaxKm = Math.Clamp(ReadFloat(key, value, (float)config.BuildingsMaxKm, warnings), 0f, 200f) };
+                    break;
+                case "buildingsInProbes":
+                    config = config with { BuildingsInProbes = ReadBool(key, value, config.BuildingsInProbes, warnings) };
+                    break;
                 default:
                     warnings.Add($"unknown key '{key}' in [{TableName}] ignored");
                     break;
@@ -282,6 +334,13 @@ public sealed record EarthStreamConfig
         "faceuv" or "face-uv" or "face_uv" => DebugMode.FaceUv,
         "level" or "levels" or "heat" or "levelheat" => DebugMode.LevelHeat,
         "residency" or "resident" => DebugMode.Residency,
+        _ => null,
+    };
+
+    public static BuildingsRenderer? ParseBuildingsRenderer(string text) => text.Trim().ToLowerInvariant() switch
+    {
+        "partmodel" or "part" or "parts" => BuildingsRenderer.PartModel,
+        "staticobject" or "static" or "staticobjects" => BuildingsRenderer.StaticObject,
         _ => null,
     };
 
@@ -432,4 +491,13 @@ public sealed record Hotkey(bool Ctrl, bool Shift, bool Alt, string Key)
     }
 
     public override string ToString() => (Ctrl ? "Ctrl+" : "") + (Shift ? "Shift+" : "") + (Alt ? "Alt+" : "") + Key;
+}
+
+/// <summary>The game renderer that draws EarthStream buildings (research 06 §3.4).</summary>
+public enum BuildingsRenderer
+{
+    /// <summary>PartModel (MeshIndirect shaders): casts cascaded shadows, has emissive. The default.</summary>
+    PartModel,
+    /// <summary>StaticObjectModel (StaticObject shaders): lit like the launch pads, no cascaded shadows.</summary>
+    StaticObject,
 }

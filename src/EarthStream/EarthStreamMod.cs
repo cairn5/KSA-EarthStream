@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.Loader;
+using EarthStream.Buildings;
 using EarthStream.Clutter;
 using EarthStream.Config;
 using EarthStream.Gpu;
@@ -70,6 +71,18 @@ public sealed class EarthStreamMod
         ParamsChannel.DebugMode = config.DebugMode;
         ParamsChannel.DebugOpacity = config.DebugOpacity;
         DebugWindow.Configure(config.ShowWindow, config.WindowHotkey);
+
+        // Buildings do not depend on the shader swap: they have their own Harmony id and their own fail-soft, and are
+        // off in safe mode. Installing must happen now, before the game's ModLibrary.Bind (see BuildingRuntime).
+        try
+        {
+            BuildingRuntime.Install(config);
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Buildings could not install; the game draws none: {ex}");
+            BuildingRuntime.Shutdown();
+        }
 
         if (!config.ShaderInjection)
         {
@@ -185,6 +198,7 @@ public sealed class EarthStreamMod
     [StarMapUnload]
     public void OnUnload()
     {
+        BuildingRuntime.Shutdown();
         try
         {
             VtRuntime.Shutdown();

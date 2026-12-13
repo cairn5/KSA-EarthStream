@@ -244,3 +244,23 @@ floor at the band's lower edge (v1), its ceiling at v0. Draw the trim sheet the 
 Meshes derived from OSM are a Produced Work under ODbL: credit "© OpenStreetMap contributors" in the game and
 README. If the footprint geometry itself is ever shipped as data (e.g. a runtime generator), that data must be
 ODbL. USGS rasters are public domain.
+
+## Merged set for the game (M7, research 06)
+
+`merge_buildings.py` joins this tool's LoD1 output with the fitted LoD2 roofs from `tools\roofs`
+(`D:\KSAData\buildings\starbase_lod2`) and writes the set the mod loads, `D:\KSAData\buildings\starbase_merged`:
+
+```
+D:\KSAData\venv\Scripts\python.exe tools\buildings\merge_buildings.py
+D:\KSAData\venv\Scripts\python.exe tools\buildings\preview_buildings.py --build D:\KSAData\buildings\starbase_merged
+```
+
+* Selection per OSM id: LoD2 where its fit passed (RMSE of inliers <= 1 m, >= 50 % of points within 0.5 m, watertight,
+  not a fallback); LoD1 otherwise. Pieces of a building that LoD2 covers as one solid are dropped only when that
+  cover is itself LoD2. Exclusions (`exclusions.json`, KSAStarship's pads and tank farm) are re-checked here.
+* Every building is its own mesh per LOD (LOD0 detailed, LOD1 a plain prism or tank where it is big enough to be
+  seen past 1.5 km), anchored at its footprint centroid, x = 0 at its own ground, with the bottom ring pushed 8 m
+  down as a plinth. The mod samples the game terrain at `terrainSamples` and stands the building on it (datum A).
+* `manifest.json` (version 2) lists tiles, buildings, meshes, keys, LOD settings and the attribution; `report.json`
+  and `buildings.csv` summarise the choice. The merge reads every tile back and fails on any mismatch.
+* Tests: `pytest tools\buildings\tests` (test_merge.py covers the selection, plinth, outlines and glb round trip).

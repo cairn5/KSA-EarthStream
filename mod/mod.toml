@@ -94,3 +94,21 @@ clutterSmallTree = [0.45, 0.90, 0.50]
 clutterShrub = [0.20, 0.60, 1.0]
 clutterGrass = [0.15, 0.45, 1.0]
 clutterOther = [0.30, 0.70, 1.0]
+
+# ---- Buildings (research 06, M7). Visual only: no colliders, nothing in saves. Off in safe mode. ----
+# The merged Starbase set from tools\buildings\merge_buildings.py: OSM footprints, with the fitted LoD2 roofs where
+# they passed. Each building stands on the game's own terrain (sampled under its footprint, with an 8 m plinth
+# below), so it sits where KSA's ground is. Buildings over the launch pads and KSAStarship's structures are left out.
+buildings = true
+# Folder with manifest.json and tiles\, relative to dataRoot unless rooted.
+buildingsSet = 'buildings\starbase_merged'
+# "partmodel" (casts cascaded shadows; default) or "staticobject" (lit like the launch pads, no shadows).
+buildingsRenderer = "partmodel"
+# Near buildings (LOD0) cast shadows.
+buildingsShadows = true
+# 0 = the set's own values: LOD0 out to 1500 m, nothing under 2 px, nothing beyond 40 km.
+buildingsLod0M = 0
+buildingsMinPixels = 0
+buildingsMaxKm = 0
+# Also draw buildings into the small vessel reflection probes.
+buildingsInProbes = false

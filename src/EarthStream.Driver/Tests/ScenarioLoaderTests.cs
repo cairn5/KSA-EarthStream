@@ -83,6 +83,18 @@ public class ScenarioLoaderTests
     }
 
     [Fact]
+    public void StarbaseBuildingsHasObliquesAndAStreetLevelView()
+    {
+        Scenario s = ScenarioLoader.Find(ShippedJson, "starbase-buildings");
+        Assert.Equal(4, s.Poses.Count);
+        Assert.All(s.Poses.Take(3), p => Assert.InRange(p.Altitude, 150, 800));
+        Assert.All(s.Poses.Take(3), p => Assert.InRange(p.Pitch, -45, -15));
+        Assert.Equal(30, s.Poses[3].Altitude);
+        Assert.All(s.Poses, p => Assert.Equal(AltitudeReference.Terrain, p.AltitudeReference));
+        Assert.Equal(35, s.Sun!.ElevationDeg);
+    }
+
+    [Fact]
     public void GulfOverviewHas400And50KmViewsAndOverridesOneTimingValue()
     {
         Scenario s = ScenarioLoader.Find(ShippedJson, "gulf-overview");

@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import collections
 import csv
+import dataclasses
 import json
 import logging
 import sys
@@ -97,27 +98,39 @@ def load_lidar(msh_set: RasterSet, dem_set: RasterSet, footprints, site: Tangent
     return msh, dem, mode
 
 
-def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def add_input_args(ap: argparse.ArgumentParser) -> None:
+    """The inputs shared by build_buildings.py and merge_buildings.py."""
     ap.add_argument("--osm", type=Path, default=Path(r"D:\KSAData\raw\osm\starbase_osm_map_20261212.json"))
     ap.add_argument("--msh-dir", type=Path, default=Path(r"D:\KSAData\raw\elevation\usgs_msh"))
     ap.add_argument("--dem-dir", type=Path, default=Path(r"D:\KSAData\raw\elevation\usgs_1m"))
     ap.add_argument("--exclusions", type=Path, default=HERE / "exclusions.json")
-    ap.add_argument("--out", type=Path, default=Path(r"D:\KSAData\buildings\starbase"))
     ap.add_argument("--site", default="starbase")
     ap.add_argument("--prefix", default="sb", help="tile id prefix")
     ap.add_argument("--tile-size", type=float, default=250.0)
-    ap.add_argument("--ground-mode", choices=["relative", "flat"], default="relative",
-                    help="relative: each building sits at its DEM ground relative to the DEM ground at the tile "
-                         "anchor (real-elevation datum B); flat: every base at 0 (levelled plateau, datum A)")
     ap.add_argument("--keep-outside-dem", action="store_true",
                     help="build footprints with no DEM under them (at Starbase: sheds south of the Rio Grande, "
                          "in Mexico, outside USGS 3DEP coverage) instead of skipping them")
     ap.add_argument("-v", "--verbose", action="store_true")
-    args = ap.parse_args(argv)
-    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, format="%(levelname)s %(message)s")
-    t0 = time.time()
 
+
+@dataclasses.dataclass
+class Collected:
+    """Everything between the OSM extract and the per-building specs (shared with merge_buildings.py)."""
+
+    excl: ExclusionList
+    landmark: dict
+    site: TangentFrame
+    grid: TileGrid
+    footprints: list
+    specs: list
+    report: dict
+    replaced_by_parts: list
+    dem: object = None       # the 1 m DEM mosaic (rasters.Grid) or None
+    msh: object = None
+
+
+def collect(args) -> Collected:
+    """Footprints, skips, exclusions, building:part replacement, lidar statistics and classification."""
     excl = ExclusionList.load(args.exclusions)
     lm = excl.data["landmark"]
     site = TangentFrame(lm["lat"], lm["lon"])
@@ -168,6 +181,23 @@ def main(argv=None):
     log.info("%d footprints -> %d buildings (%d skipped, %d excluded, %d outlines replaced by parts, "
              "%d outside the DEM)", len(footprints), len(specs), len(report["skipped"]), len(report["excluded"]),
              len(dropped), len(report["outsideDem"]))
+    return Collected(excl, lm, site, grid, footprints, specs, report, dropped, dem, msh)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    add_input_args(ap)
+    ap.add_argument("--out", type=Path, default=Path(r"D:\KSAData\buildings\starbase"))
+    ap.add_argument("--ground-mode", choices=["relative", "flat"], default="relative",
+                    help="relative: each building sits at its DEM ground relative to the DEM ground at the tile "
+                         "anchor (real-elevation datum B); flat: every base at 0 (levelled plateau, datum A)")
+    args = ap.parse_args(argv)
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, format="%(levelname)s %(message)s")
+    t0 = time.time()
+    c = collect(args)
+    lm, site, grid, footprints, specs, report, dropped = (
+        c.landmark, c.site, c.grid, c.footprints, c.specs, c.report, c.replaced_by_parts)
+    dem = c.dem
 
     tiles_dir = args.out / "tiles"
     tiles_dir.mkdir(parents=True, exist_ok=True)

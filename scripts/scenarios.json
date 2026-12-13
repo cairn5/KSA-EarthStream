@@ -50,6 +50,18 @@
       ]
     },
     {
+      "name": "starbase-buildings",
+      "description": "M7 buildings: obliques of the Mega Bays (600 m out, 350 m up), the Pad 2 tank farm by OLM-A (400 m, 200 m), the production site / Starfactory (800 m, 420 m), and a 30 m street-level view of Mega Bay 1 from the south. Checks: buildings drawn, standing on the ground, on their imagery footprints, no z-fighting.",
+      "sun": { "elevationDeg": 35, "phase": "morning", "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
+      "timing": { "settleFrames": 240 },
+      "poses": [
+        { "name": "megabays-600m-oblique", "lat": 25.982985, "lon": -97.184255, "alt": 350, "heading": 315, "pitch": -26.6 },
+        { "name": "tank-farm-400m-oblique", "lat": 25.996875, "lon": -97.153259, "alt": 200, "heading": 280, "pitch": -25.6 },
+        { "name": "production-800m-oblique", "lat": 25.992667, "lon": -97.18073, "alt": 420, "heading": 225, "pitch": -26.6 },
+        { "name": "megabay-street-30m", "lat": 25.983825, "lon": -97.187313, "alt": 30, "heading": 340, "pitch": 4 }
+      ]
+    },
+    {
       "name": "gulf-overview",
       "description": "Houston and the Gulf of Mexico coast: 400 km nadir and oblique (regional layer, coastline), 50 km nadir and oblique over Houston and Galveston Bay.",
       "sun": { "elevationDeg": 30, "phase": "morning", "lat": 29.7604, "lon": -95.3698, "ifUnreachable": "noon", "overshootToleranceDeg": 2 },

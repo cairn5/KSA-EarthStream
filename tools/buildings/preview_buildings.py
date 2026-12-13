@@ -32,7 +32,7 @@ from matplotlib.lines import Line2D  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from esbuildings.geo import EARTH_RADIUS_M, TangentFrame  # noqa: E402
-from esbuildings.glb import read_glb  # noqa: E402
+from esbuildings.glb import read_glb, read_glb_meshes  # noqa: E402
 
 log = logging.getLogger("preview")
 SUN = np.array([-0.45, 0.35, 0.82])          # from the north-west, high (east, north, up)
@@ -40,6 +40,9 @@ SUN = SUN / np.linalg.norm(SUN)
 SOURCE_COLOURS = {"osm_height": "#2f7de1", "osm_levels": "#22b5c9", "ndsm": "#2fbf4a", "footprint": "#b05be0",
                   "default": "#e8422f"}
 BAND_COLOURS = [(0.62, 0.66, 0.70), (0.86, 0.80, 0.68), (0.93, 0.94, 0.95), (0.70, 0.69, 0.66), (0.55, 0.55, 0.57)]
+# Manifest v2 (merged set): what each building was made from.
+MERGED_COLOURS = {"lod2": (0.95, 0.62, 0.20), "lod1": (0.75, 0.78, 0.82)}
+MERGED_EDGES = {"lod2": "#ff9a1f", "lod1": "#3fa7ff"}
 
 
 def load_scene(build_dir: Path, lod: int):
@@ -72,6 +75,56 @@ def load_scene(build_dir: Path, lod: int):
     return man, site, tris[above], nrms[above], vs[above]
 
 
+def load_scene_v2(build_dir: Path, lod: int):
+    """Manifest v2: every building's mesh of that LOD (LOD0 if it has no other), placed through its own anchor.
+
+    Each building's x = 0 is put at its own NAVD88 ground (groundNavd88M), so the preview shows the merged set
+    over the imagery as datum B would; v is replaced by the source category (2 = LoD2, 3 = LoD1) for colouring.
+    """
+    man = json.loads((build_dir / "manifest.json").read_text(encoding="utf-8"))
+    site = TangentFrame(man["site"]["origin"]["lat"], man["site"]["origin"]["lon"])
+    s_ax = site.axes
+    meshes = {}
+    for t in man["tiles"]:
+        for name, pos, nrm, uv, tris, _, _ in read_glb_meshes(build_dir / t["file"]):
+            meshes[name] = (pos, nrm, tris)
+    tris_all, nrm_all, src_all = [], [], []
+    for b in man["buildings"]:
+        entry = {m["lod"]: m for m in b["meshes"]}
+        m = entry.get(lod) or entry.get(0)
+        pos, nrm, tris = meshes[m["mesh"]]
+        anchor = TangentFrame(b["anchor"]["lat"], b["anchor"]["lon"])
+        a_ax = anchor.axes
+        ground = b["groundNavd88M"] or 0.0
+        ccf = anchor.origin + (pos.astype(np.float64) + [ground, 0.0, 0.0]) @ a_ax
+        rel = ccf - site.origin
+        e, n = rel @ s_ax[1], rel @ s_ax[2]
+        h = np.linalg.norm(ccf, axis=1) - EARTH_RADIUS_M
+        p = np.stack([e, n, h], axis=1)
+        nn = nrm.astype(np.float64) @ a_ax
+        nn = np.stack([nn @ s_ax[1], nn @ s_ax[2], nn @ s_ax[0]], axis=1)
+        tris_all.append(p[tris])
+        nrm_all.append(nn[tris].mean(axis=1))
+        src_all.append(np.full(len(tris), 2.0 if b["source"] == "lod2" else 3.0))
+    tris, nrms, vs = np.concatenate(tris_all), np.concatenate(nrm_all), np.concatenate(src_all)
+    above = tris[:, :, 2].max(axis=1) > 0.05
+    return man, site, tris[above], nrms[above], vs[above]
+
+
+def footprint_lines_v2(man: dict, site: TangentFrame):
+    """Manifest v2 footprints (simplified, about each anchor), grouped by source."""
+    out: dict[str, list[np.ndarray]] = {}
+    for b in man["buildings"]:
+        if not b["footprint"]:
+            continue
+        anchor = TangentFrame(b["anchor"]["lat"], b["anchor"]["lon"])
+        xy = np.asarray(b["footprint"] + b["footprint"][:1], dtype=np.float64)
+        lat, lon = anchor.unproject_en(xy[:, 0], xy[:, 1])
+        e, n = site.project_en(lat, lon)
+        out.setdefault(b["source"], []).append(np.stack([e, n], axis=1))
+    return out
+
+
 def band_index(v: np.ndarray) -> np.ndarray:
     return np.clip(np.where(v >= 0.5, 4, np.floor(v / 0.125)), 0, 4).astype(int)
 
@@ -79,7 +132,10 @@ def band_index(v: np.ndarray) -> np.ndarray:
 def shade(normals: np.ndarray, v: np.ndarray) -> np.ndarray:
     nl = normals / np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-9)
     lam = np.clip(nl @ SUN, 0.0, 1.0)
-    base = np.asarray(BAND_COLOURS)[band_index(v)]
+    if v.size and v.min() >= 2.0:   # merged set: v carries the source category
+        base = np.where((v == 2.0)[:, None], MERGED_COLOURS["lod2"], MERGED_COLOURS["lod1"])
+    else:
+        base = np.asarray(BAND_COLOURS)[band_index(v)]
     return np.clip(base * (0.35 + 0.65 * lam)[:, None], 0, 1)
 
 
@@ -152,12 +208,15 @@ def topdown(path: Path, title: str, site, tris, nrms, vs, imagery: Imagery, boun
                                      alpha=0.85))
     for src, polys in footprints.items():
         for xy in polys:
-            ax.plot(xy[:, 0], xy[:, 1], color=SOURCE_COLOURS.get(src, "magenta"), lw=0.6)
+            ax.plot(xy[:, 0], xy[:, 1], color={**SOURCE_COLOURS, **MERGED_EDGES}.get(src, "magenta"), lw=0.6)
     ax.set_xlim(e0, e1)
     ax.set_ylim(n0, n1)
     ax.set_axis_off()
-    handles = [Line2D([], [], color=c, lw=2, label=k) for k, c in SOURCE_COLOURS.items()]
-    ax.legend(handles=handles, loc="lower left", fontsize=7, title="footprint: height source", title_fontsize=7)
+    merged = set(footprints) <= set(MERGED_EDGES)
+    legend = MERGED_EDGES if merged else SOURCE_COLOURS
+    handles = [Line2D([], [], color=c, lw=2, label=k) for k, c in legend.items()]
+    ax.legend(handles=handles, loc="lower left", fontsize=7,
+              title="building source" if merged else "footprint: height source", title_fontsize=7)
     ax.text(0.01, 0.99, f"{title}\n{'NOAA 2022 25 cm' if have_img else 'no imagery yet'}; east/north metres from OLM A",
             transform=ax.transAxes, va="top", fontsize=8, color="white",
             bbox=dict(facecolor="black", alpha=0.5, pad=3))
@@ -267,10 +326,15 @@ def main(argv=None):
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     args.out.mkdir(parents=True, exist_ok=True)
 
-    man, site, tris, nrms, vs = load_scene(args.build, args.lod)
+    version = json.loads((args.build / "manifest.json").read_text(encoding="utf-8")).get("version", 1)
+    if version >= 2:
+        man, site, tris, nrms, vs = load_scene_v2(args.build, args.lod)
+        fps = footprint_lines_v2(man, site)
+    else:
+        man, site, tris, nrms, vs = load_scene(args.build, args.lod)
+        fps = footprint_lines(args.build, site, args.osm)
     imagery = Imagery(args.imagery)
     log.info("%d triangles; imagery files: %s", len(tris), [p.name for p in imagery.paths] or "none")
-    fps = footprint_lines(args.build, site, args.osm)
 
     # Overview of the main cluster: a few sheds mapped ~4 km south would otherwise leave
     # most of the picture empty (they are still in the tiles and the CSV).
@@ -285,7 +349,7 @@ def main(argv=None):
         "build_site": ((-3950.0, -3100.0, -1750.0, -850.0), 0.5),
         "village": ((-3050.0, -2450.0, -1000.0, 0.0), 0.5),
     }
-    sfx = f"_lod{args.lod}"
+    sfx = f"_lod{args.lod}" if version < 2 else f"_merged_lod{args.lod}"
     for name, (b, res) in views.items():
         topdown(args.out / f"top_{name}{sfx}.png", f"EarthStream buildings: {name} (LOD{args.lod}, top-down)",
                 site, tris, nrms, vs, imagery, b, res, fps)
