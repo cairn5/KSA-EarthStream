@@ -1,0 +1,38 @@
+# Resume state (2026-12-12 night)
+
+If a usage limit stops any of these, resume with `Workflow({scriptPath, resumeFromRunId})`. Finished agents replay from cache; only unfinished ones run again.
+
+Workflow scripts are under `C:\Users\Oliver\.claude\projects\C--Users-Oliver-Code-VAi\13a00606-370a-46d2-865f-ec566d72c957\workflows\scripts\`.
+
+| Workflow | Run ID | Script | Owns |
+|---|---|---|---|
+| Overnight build (7 components, integrate, game test, report) | wf_9716320c-e8c | earthstream-overnight-build-wf_9716320c-e8c.js | src\, tests\, tools\{ShaderCheck,baker,viewer,buildings}\, scripts\, mod\ |
+| Point-cloud viewer (EPT source) | wf_de7c6043-e0d | earthstream-pointcloud-viewer-wf_c897030f-f1f.js | tools\pointcloud\ |
+| Lidar LoD2 roofs | wf_e45b2a8a-4dc | earthstream-lidar-roofs-wf_e45b2a8a-4dc.js | tools\roofs\ |
+
+## Background downloads
+
+The fetcher is `tools\data\fetch_phase1.py` (it resumes .part files; re-run the same command):
+
+```
+D:\KSAData\venv\Scripts\python.exe -u tools\data\fetch_phase1.py --only noaa,naip,dem1m,copdem,gibs,msh,landsat
+```
+
+It logs to `D:\KSAData\raw\fetch_phase1.log` and records status per file in `D:\KSAData\raw\manifest_phase1.json`.
+
+## After all three workflows finish
+
+1. Commit the worktree (no agent commits).
+2. Merge `tools\roofs` LoD2 output into the `tools\buildings` generator (roofs replace LoD1 prisms per building).
+3. Send Oliver: point-cloud viewer link and screenshots, roof previews, game-test screenshots, and the morning report at `docs\reports\2026-12-13-overnight.md`.
+
+## Approvals
+
+- The windowed game runs and deploys into `C:\Users\Oliver\KSA-TexProfile` were approved for the night of 2026-12-12 only.
+- From then on, ask again before each run or deploy (CLAUDE.md).
+- Never use the Documents profile.
+
+## Do not use
+
+- overpass-api.de: this IP is permanently banned.
+- rockyweb.usgs.gov: returned 429; use the AWS EPT bucket instead.

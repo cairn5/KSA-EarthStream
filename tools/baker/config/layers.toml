@@ -1,0 +1,82 @@
+# EarthStream baker layer definitions. Paths in [paths] may be overridden on the command line.
+# Globs are relative to paths.raw. Files ending in .part are always ignored (still downloading).
+
+[paths]
+raw = "D:/KSAData/raw"
+pyramid = "D:/KSAData/pyramid"
+work = "D:/KSAData/work/baker"
+previews = "D:/KSAData/previews/baker"
+osm = "D:/KSAData/raw/osm/starbase_osm_map_20261212.json"
+
+# ---------------------------------------------------------------------------------------
+[layers.starbase_noaa2022]
+kind = "albedo"
+encoding = "srgb"                 # pages are sRGB-encoded colour, straight (not premultiplied) alpha
+source_type = "rgb8"
+glob = "imagery/noaa_14632/*.tif"
+bands = [1, 2, 3]                 # RGBN: drop NIR
+# EPSG:6343 = NAD83(2011) / UTM 14N. Shift to WGS84 (~ITRF2014) properly: ~1.1 m at Starbase.
+datum_shift = "itrf2014_to_nad83_2011"
+datum_epoch = 2023.0              # flown winter 2022-23
+min_level = 11
+max_level = 18
+priority = 100
+attribution = "NOAA Office for Coastal Management / NGS: 2022-23 Brownsville, TX RGBN orthoimagery (project 14632, InPort 80107)"
+licence = "CC0"
+# Inside these polygons NOAA (early 2023) fades to alpha 0 so the runtime falls back to the
+# lower-priority NAIP 2024 layer, which shows Pad B's tower and the Gigabay.
+cutout_polygons = "naip_override_polygons.json"
+cutout_feather_m = 12.0
+max_sub = 4
+
+[layers.starbase_naip2024]
+kind = "albedo"
+encoding = "srgb"
+source_type = "rgb8"
+glob = "imagery/naip_2024/*.tif"
+bands = [1, 2, 3]
+# EPSG:26914 says plain NAD83, but NAIP coordinates are the current NAD83(2011) realisation.
+datum_shift = "itrf2014_to_nad83_2011"
+datum_epoch = 2024.8              # flown 2024-10-14
+min_level = 11
+max_level = 17
+priority = 90
+attribution = "USDA FPAC Business Center, NAIP 2024 (Texas, 60 cm, flown 2024-10-14)"
+licence = "Public domain"
+# Per-channel histogram match (in linear light) into the NOAA layer over their overlap,
+# outside the override polygons, so the NAIP patches do not stand out.
+colour_match_to = "starbase_noaa2022"
+colour_match_level = 14
+max_sub = 4
+
+[layers.gulf_landsat202507]
+kind = "albedo"
+encoding = "reflectance"
+source_type = "reflectance"
+glob = "global/olm_landsat_v2_202507/*"   # one directory per 1x1 degree tile, red/green/blue.tif inside
+bands = ["red", "green", "blue"]
+scale = 2.5e-5                    # DN -> surface reflectance (OLM ARD v2: reflectance x 40000; nodata 65000 from the files)
+min_level = 5
+max_level = 10
+priority = 10
+attribution = "OpenLandMap / OpenGeoHub: Landsat ARD v2 bimonthly-monthly composite, July 2025 (30 m), derived from USGS Landsat"
+licence = "CC-BY-4.0"
+max_sub = 4
+  [layers.gulf_landsat202507.tone]
+  # reflectance -> display-linear; see colour.reflectance_tone
+  gain = 3.2
+  black = [0.010, 0.012, 0.020]   # per R, G, B: removes most of the blue haze lift
+  exposure_gamma = 0.92
+  knee = 0.80
+
+[layers.night_gibs2016]
+kind = "night"
+encoding = "srgb-grey"            # R = G = B = GIBS overlay composited over black, sRGB-encoded; filtered in linear
+source_type = "gibs"
+glob = "night/gibs_viirs_2016_l7/*.png"
+min_level = 5
+max_level = 9
+priority = 10
+attribution = "NASA EOSDIS GIBS: VIIRS Night Lights 2016 (Suomi NPP / NOAA-20 VIIRS DNB, NASA Earth Observatory)"
+licence = "NASA open data"
+max_sub = 4

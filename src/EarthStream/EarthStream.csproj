@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- EarthStream.dll: the StarMap mod. It splices mod/Shaders/EarthStream.glsl into Core Planet.frag and feeds it
+       per-viewport parameters through the free tail of the UVOffsets UBO.
+       Every build copies the DLL into mod/ and nowhere else. Deploying needs both switches, on purpose:
+         dotnet build src/EarthStream -p:DeployToMods=true -p:ModDeployDir=<profile>\mods\EarthStream
+       There is no default ModDeployDir, and the Documents profile is refused unless AllowDocumentsProfile=true. -->
+  <PropertyGroup>
+    <RootNamespace>EarthStream</RootNamespace>
+    <!-- Keep package versions in source control. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <PlatformTarget>x64</PlatformTarget>
+    <ModFolder>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..\mod'))\</ModFolder>
+    <DeployToMods Condition="'$(DeployToMods)' == ''">false</DeployToMods>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Lib.Harmony" Version="2.4.2" />
+    <PackageReference Include="StarMap.API" Version="0.3.6" />
+  </ItemGroup>
+
+  <!-- The game's own assemblies, never copied: the game loads them. -->
+  <ItemGroup>
+    <Reference Include="$(KsaDir)\KSA.dll;$(KsaDir)\Brutal.*.dll;$(KsaDir)\Planet.*.dll;$(KsaDir)\Tomlet.dll;$(KsaDir)\BepuPhysics.dll;$(KsaDir)\BepuUtilities.dll">
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <!-- Pure engine code (formats, residency, selection), shared with the tools and tested on its own. -->
+  <ItemGroup>
+    <ProjectReference Include="..\EarthStream.Core\EarthStream.Core.csproj" />
+  </ItemGroup>
+
+  <!-- Harmony and StarMap.API come with StarMap; EarthStream.dll and EarthStream.Core.dll go into the mod folder.
+       StarMap resolves a mod's dependencies from the entry assembly's folder (and the mod adds a fallback). -->
+  <Target Name="CopyToModFolder" AfterTargets="Build">
+    <Copy SourceFiles="$(TargetPath);$(TargetDir)EarthStream.Core.dll" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
+    <Message Importance="high" Text="EarthStream.dll and EarthStream.Core.dll copied to $(ModFolder)" />
+  </Target>
+
+  <!-- Opt-in copy of the whole mod folder into an explicitly named profile mod folder. -->
+  <Target Name="DeployToMods" AfterTargets="CopyToModFolder" Condition="'$(DeployToMods)' == 'true'">
+    <Error Condition="'$(ModDeployDir)' == ''"
+           Text="DeployToMods=true needs an explicit ModDeployDir (the profile's mods\EarthStream folder). There is no default." />
+    <Error Condition="$([System.String]::Copy('$(ModDeployDir)').Replace('/', '\').ToLowerInvariant().Contains('documents\my games\kitten space agency')) And '$(AllowDocumentsProfile)' != 'true'"
+           Text="ModDeployDir points into the Documents\My Games profile. Use a test profile, or pass AllowDocumentsProfile=true if you really mean it." />
+    <ItemGroup>
+      <_EarthStreamModFiles Include="$(ModFolder)**\*" Exclude="$(ModFolder).gitignore;$(ModFolder)**\*.pdb" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_EarthStreamModFiles)"
+          DestinationFiles="@(_EarthStreamModFiles->'$(ModDeployDir)\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+    <Message Importance="high" Text="EarthStream mod folder deployed to $(ModDeployDir)" />
+  </Target>
+</Project>

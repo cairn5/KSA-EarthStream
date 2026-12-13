@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- ShaderCheck: the offline gate for every EarthStream shader change. It builds the spliced Planet.frag with
+       the mod's own splice code (linked from src/EarthStream) and compiles it with the game's shaderc
+       (Brutal.ShaderC + shaderc_shared.dll) and the game's include callback, against Content/Core. No Vulkan
+       device, no game launch.
+       Run it with "dotnet run" on this project; pass "help" for the options (Program.cs has the list).
+       Game DLLs are referenced with Private=false and loaded from $(KsaDir) at run time (GameAssemblies.cs). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>EarthStream.ShaderCheck</RootNamespace>
+    <!-- The shaderc native library and the game DLLs are x64 only. -->
+    <PlatformTarget>x64</PlatformTarget>
+    <ModFolder>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..\mod'))</ModFolder>
+  </PropertyGroup>
+
+  <!-- The pure splice and parameter code, compiled from the mod's own files so both build the same text. -->
+  <ItemGroup>
+    <Compile Include="..\..\src\EarthStream\Shader\ShaderSplicer.cs" Link="Linked\ShaderSplicer.cs" />
+    <Compile Include="..\..\src\EarthStream\Shader\PlanetFragPatch.cs" Link="Linked\PlanetFragPatch.cs" />
+    <Compile Include="..\..\src\EarthStream\Shader\NativeText.cs" Link="Linked\NativeText.cs" />
+    <Compile Include="..\..\src\EarthStream\Params\ParamsLayout.cs" Link="Linked\ParamsLayout.cs" />
+    <Compile Include="..\..\src\EarthStream\Params\ParamsBlock.cs" Link="Linked\ParamsBlock.cs" />
+    <Compile Include="..\..\src\EarthStream\Streaming\ClipStack.cs" Link="Linked\ClipStack.cs" />
+    <Compile Include="..\..\src\EarthStream\Streaming\CoverageFillSource.cs" Link="Linked\CoverageFillSource.cs" />
+    <Compile Include="..\..\src\EarthStream\Streaming\LayerCatalog.cs" Link="Linked\LayerCatalog.cs" />
+    <Compile Include="..\..\src\EarthStream\Streaming\StreamingEngine.cs" Link="Linked\StreamingEngine.cs" />
+    <Compile Include="..\..\src\EarthStream\Config\EarthStreamConfig.cs" Link="Linked\EarthStreamConfig.cs" />
+  </ItemGroup>
+
+  <!-- The engine library the linked streaming code is written against. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\EarthStream.Core\EarthStream.Core.csproj" />
+  </ItemGroup>
+
+  <!-- Every Brutal/Planet assembly plus Tomlet, so type forwarding between them never needs a hand-kept list. -->
+  <ItemGroup>
+    <Reference Include="$(KsaDir)\Brutal.*.dll;$(KsaDir)\Planet.*.dll;$(KsaDir)\Tomlet.dll">
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <!-- Defaults baked in at build time; both can be overridden on the command line. -->
+  <ItemGroup>
+    <AssemblyMetadata Include="KsaDir" Value="$(KsaDir)" />
+    <AssemblyMetadata Include="ModFolder" Value="$(ModFolder)" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,73 @@
+namespace EarthStream.Driver.Core;
+
+/// <summary>The resolved camera altitude of one pose, kept for the result file.</summary>
+public readonly record struct PoseAltitude(double DatumAltitudeM, double TerrainHeightM, double OceanLevelM);
+
+/// <summary>
+/// Everything the scenario runner needs from the game. The real implementation (KsaGameHost) wraps
+/// KSA's APIs; the tests use a fake, so the whole state machine runs without the game.
+/// All calls happen on the game's main thread, once per frame at most.
+/// </summary>
+public interface IGameHost
+{
+    /// <summary>Monotonic wall-clock seconds, for timeouts only (pacing uses frames).</summary>
+    double WallSeconds { get; }
+
+    /// <summary>Simulation time in seconds, recorded in the result.</summary>
+    double SimTimeSeconds { get; }
+
+    /// <summary>True once loading has finished and the named body exists in the current system.</summary>
+    bool IsGameReady(string body);
+
+    /// <summary>True while a modal popup or the changelog would sit over the scene.</summary>
+    bool AnyPopupOpen { get; }
+
+    void LoadSave(string saveName);
+
+    /// <summary>Resolves the CameraPose altitude for <paramref name="pose"/> (terrain lookup when needed).</summary>
+    PoseAltitude ResolveAltitude(string body, Pose pose);
+
+    /// <summary>
+    /// Places the camera. <paramref name="first"/> switches to the free camera and follows the body;
+    /// later calls only re-assert position and rotation, the way the game's own pose tool holds a pose.
+    /// </summary>
+    void ApplyPose(string body, Pose pose, double datumAltitudeM, bool first, bool moveVehicle);
+
+    /// <summary>Distance between the camera and where the pose put it, in metres (NaN if unknown).</summary>
+    double CameraOffsetM(string body, Pose pose, double datumAltitudeM);
+
+    /// <summary>Sun and site directions at a lat/lon, or null if the body or the sun is missing.</summary>
+    SunGeometry? GetSunGeometry(string body, double latitude, double longitude);
+
+    void WarpForward(double seconds);
+
+    bool IsWarping { get; }
+
+    /// <summary>Runs the game's 'screenshot' console command; false if the console rejected it.</summary>
+    bool RequestScreenshot(string command);
+
+    bool IsCaptureActive { get; }
+
+    /// <summary>Full paths of the PNGs currently in the game's screenshot folder.</summary>
+    IReadOnlyCollection<string> ListScreenshots();
+
+    /// <summary>
+    /// Moves a finished screenshot to <paramref name="destination"/>. Returns false (and leaves it in
+    /// place) while the game is still writing it; the PNG is saved on a background task after the
+    /// capture itself has finished.
+    /// </summary>
+    bool TryMoveFinishedScreenshot(string source, string destination);
+
+    void WriteResult(DriverResult result);
+
+    void RequestExit(int exitCode);
+
+    void Log(DriverLogLevel level, string message);
+}
+
+public enum DriverLogLevel
+{
+    Info,
+    Warning,
+    Error,
+}

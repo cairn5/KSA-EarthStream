@@ -1,0 +1,57 @@
+{
+  "description": "EarthStream windowed test scenarios, run by scripts/run-windowed.ps1 -Scenario <name> through the EarthStreamDriver mod. Plain JSON (no comments): Windows PowerShell reads it too. Angles in degrees, altitudes in metres; lon is east-positive (Starbase is -97.15). altitudeReference 'terrain' means above the local ground or sea surface, 'datum' means above mean radius plus ocean level (the game's CameraPose altitude). pitch -90 is straight down (nadir, taken as -89.9 internally). heading 0 is north, 90 east.",
+  "defaults": {
+    "body": "Earth",
+    "altitudeReference": "terrain",
+    "timing": {
+      "bootFrames": 240,
+      "holdFrames": 30,
+      "settleFrames": 120,
+      "warmFrames": 120,
+      "screenshotScale": 1,
+      "screenshotFlags": "",
+      "bootTimeoutSeconds": 200,
+      "stepTimeoutSeconds": 60,
+      "fileTimeoutSeconds": 30,
+      "warpTimeoutSeconds": 90
+    }
+  },
+  "scenarios": [
+    {
+      "name": "starbase-checker",
+      "description": "Starbase OLM-A (Pad A launch mount): nadir at 1500 m and 300 m, then oblique at 300 m and 30 m looking west over the pad. Used for the M0 smoke test and the M1 anchored-checkerboard check.",
+      "sun": { "elevationDeg": 45, "phase": "morning" },
+      "poses": [
+        { "name": "olm-a-1500m-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 1500, "heading": 0, "pitch": -90 },
+        { "name": "olm-a-300m-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 300, "heading": 0, "pitch": -90 },
+        { "name": "olm-a-300m-oblique", "lat": 25.9967, "lon": -97.1544, "alt": 300, "heading": 270, "pitch": -35 },
+        { "name": "olm-a-30m-oblique", "lat": 25.9967, "lon": -97.1544, "alt": 30, "heading": 270, "pitch": -15 }
+      ]
+    },
+    {
+      "name": "starbase-descent",
+      "description": "Nadir descent over Starbase OLM-A from 100 km to 50 m, for level transitions and residency checks.",
+      "sun": { "elevationDeg": 45, "phase": "morning" },
+      "poses": [
+        { "name": "olm-a-100km-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 100000, "heading": 0, "pitch": -90 },
+        { "name": "olm-a-20km-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 20000, "heading": 0, "pitch": -90 },
+        { "name": "olm-a-5km-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 5000, "heading": 0, "pitch": -90 },
+        { "name": "olm-a-1500m-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 1500, "heading": 0, "pitch": -90 },
+        { "name": "olm-a-300m-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 300, "heading": 0, "pitch": -90 },
+        { "name": "olm-a-50m-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 50, "heading": 0, "pitch": -90 }
+      ]
+    },
+    {
+      "name": "gulf-overview",
+      "description": "Houston and the Gulf of Mexico coast: 400 km nadir and oblique (regional layer, coastline), 50 km nadir and oblique over Houston and Galveston Bay.",
+      "sun": { "elevationDeg": 40, "phase": "morning", "lat": 29.7604, "lon": -95.3698 },
+      "timing": { "settleFrames": 180 },
+      "poses": [
+        { "name": "houston-400km-nadir", "lat": 29.7604, "lon": -95.3698, "alt": 400000, "heading": 0, "pitch": -90 },
+        { "name": "gulf-400km-oblique", "lat": 31.5, "lon": -95.3698, "alt": 400000, "heading": 170, "pitch": -35 },
+        { "name": "houston-50km-nadir", "lat": 29.7604, "lon": -95.3698, "alt": 50000, "heading": 0, "pitch": -90 },
+        { "name": "galveston-bay-50km-oblique", "lat": 29.85, "lon": -95.2, "alt": 50000, "heading": 135, "pitch": -40 }
+      ]
+    }
+  ]
+}

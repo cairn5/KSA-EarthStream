@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Pure virtual-texture core: no game types, no NuGet dependencies, so it can be unit-tested
+       offline and loaded by the mod, the tools and the tests alike. -->
+  <PropertyGroup>
+    <RootNamespace>EarthStream.Core</RootNamespace>
+    <AssemblyName>EarthStream.Core</AssemblyName>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- Public API is documented where it matters; do not demand a comment on every member or parameter. -->
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="EarthStream.Core.Tests" />
+  </ItemGroup>
+</Project>

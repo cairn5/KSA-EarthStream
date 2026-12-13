@@ -1,0 +1,249 @@
+using EarthStream.Params;
+using EarthStream.Shader;
+using Tomlet;
+using Tomlet.Models;
+
+namespace EarthStream.Config;
+
+/// <summary>
+/// Settings from the [EarthStream] table of the mod's mod.toml. Every key is optional; a missing or malformed key
+/// keeps its default and is reported, so a typo never stops the mod from loading.
+/// </summary>
+public sealed record EarthStreamConfig
+{
+    public const string TableName = "EarthStream";
+
+    /// <summary>Root of the generated data (pyramid\, buildings\ ...).</summary>
+    public string DataRoot { get; init; } = @"D:\KSAData";
+
+    /// <summary>Folder holding one sub-folder per layer (format.md §3); empty = DataRoot\pyramid.</summary>
+    public string Pyramid { get; init; } = "";
+
+    public string PyramidPath => string.IsNullOrWhiteSpace(Pyramid) ? Path.Combine(DataRoot, "pyramid") : Pyramid;
+
+    /// <summary>Master switch for the virtual texture (needs the "vt" shader variant).</summary>
+    public bool Streaming { get; init; } = true;
+
+    /// <summary>Pool array layers; clamped again to the GPU's maxImageArrayLayers at start-up.</summary>
+    public int PoolPages { get; init; } = 1024;
+
+    /// <summary>Most pages copied into the pool per frame.</summary>
+    public int UploadsPerFrame { get; init; } = 16;
+
+    public int IoThreads { get; init; } = 2;
+
+    /// <summary>Camera page budget (also clamped to what the pool can hold).</summary>
+    public int CameraPages { get; init; } = 640;
+
+    /// <summary>Selection threshold: refine while one texel covers more than this many pixels.</summary>
+    public double PixelsPerTexel { get; init; } = 1.0;
+
+    /// <summary>Finest level to stream (5..18).</summary>
+    public int MaxLevel { get; init; } = 18;
+
+    /// <summary>Shader level bias: + samples sharper pages (more shimmer), - blurrier.</summary>
+    public float LevelBias { get; init; }
+
+    /// <summary>Frames a new page takes to fade in over its parent.</summary>
+    public int FadeFrames { get; init; } = 8;
+
+    /// <summary>0..1: pull the imagery's coarse luminance towards Earth_Diffuse, so the patch edge does not step.</summary>
+    public float ColourMatch { get; init; }
+
+    /// <summary>Multiplier on the imagery albedo.</summary>
+    public float ColourGain { get; init; } = 1f;
+
+    /// <summary>Biome detail tiling fades out under imagery between these sampled levels.</summary>
+    public float DetailFadeStartLevel { get; init; } = 11f;
+    public float DetailFadeEndLevel { get; init; } = 14f;
+
+    /// <summary>Overall imagery opacity, 0..1 (A/B against stock without a restart).</summary>
+    public float ImageryOpacity { get; init; } = 1f;
+
+    /// <summary>Id of the body EarthStream draws on.</summary>
+    public string Body { get; init; } = "Earth";
+
+    /// <summary>Master switch for the Planet.frag splice. Off = the game stays fully stock.</summary>
+    public bool ShaderInjection { get; init; } = true;
+
+    /// <summary>Which splice to compile. Passthrough proves the injection without changing a pixel.</summary>
+    public ShaderVariant Variant { get; init; } = ShaderVariant.Streaming;
+
+    /// <summary>Debug view at start-up; the EarthStream window can change it at run time.</summary>
+    public DebugMode DebugMode { get; init; } = DebugMode.Off;
+
+    /// <summary>Overlay opacity over the terrain albedo, 0..1.</summary>
+    public float DebugOpacity { get; init; } = 0.6f;
+
+    /// <summary>Show the small EarthStream window (debug mode toggle and status).</summary>
+    public bool ShowWindow { get; init; } = true;
+
+    /// <summary>Parses the [EarthStream] table of a mod.toml text. Problems go to <paramref name="warnings"/>.</summary>
+    public static EarthStreamConfig Parse(string tomlText, List<string> warnings)
+    {
+        var config = new EarthStreamConfig();
+        TomlDocument doc;
+        try
+        {
+            doc = new TomlParser().Parse(tomlText);
+        }
+        catch (Exception ex)
+        {
+            warnings.Add($"mod.toml does not parse, using defaults: {ex.Message}");
+            return config;
+        }
+
+        if (!doc.TryGetValue(TableName, out TomlValue? tableValue) || tableValue is not TomlTable table)
+        {
+            warnings.Add($"mod.toml has no [{TableName}] table, using defaults");
+            return config;
+        }
+
+        foreach ((string key, TomlValue value) in table)
+        {
+            switch (key)
+            {
+                case "dataRoot":
+                    config = config with { DataRoot = ReadString(key, value, config.DataRoot, warnings) };
+                    break;
+                case "body":
+                    config = config with { Body = ReadString(key, value, config.Body, warnings) };
+                    break;
+                case "shaderInjection":
+                    config = config with { ShaderInjection = ReadBool(key, value, config.ShaderInjection, warnings) };
+                    break;
+                case "shaderVariant":
+                    config = config with { Variant = ReadEnum(key, value, config.Variant, warnings, ParseVariant) };
+                    break;
+                case "debugMode":
+                    config = config with { DebugMode = ReadEnum(key, value, config.DebugMode, warnings, ParseDebugMode) };
+                    break;
+                case "debugOpacity":
+                    config = config with { DebugOpacity = Math.Clamp(ReadFloat(key, value, config.DebugOpacity, warnings), 0f, 1f) };
+                    break;
+                case "showWindow":
+                    config = config with { ShowWindow = ReadBool(key, value, config.ShowWindow, warnings) };
+                    break;
+                case "pyramid":
+                    // Empty is allowed here: it means <dataRoot>\pyramid.
+                    config = config with { Pyramid = value is TomlString p ? p.Value.Trim() : ReadString(key, value, config.Pyramid, warnings) };
+                    break;
+                case "streaming":
+                    config = config with { Streaming = ReadBool(key, value, config.Streaming, warnings) };
+                    break;
+                case "poolPages":
+                    config = config with { PoolPages = ReadInt(key, value, config.PoolPages, 64, 8192, warnings) };
+                    break;
+                case "uploadsPerFrame":
+                    config = config with { UploadsPerFrame = ReadInt(key, value, config.UploadsPerFrame, 1, 64, warnings) };
+                    break;
+                case "ioThreads":
+                    config = config with { IoThreads = ReadInt(key, value, config.IoThreads, 1, 8, warnings) };
+                    break;
+                case "cameraPages":
+                    config = config with { CameraPages = ReadInt(key, value, config.CameraPages, 64, 8192, warnings) };
+                    break;
+                case "pixelsPerTexel":
+                    config = config with { PixelsPerTexel = Math.Clamp(ReadFloat(key, value, (float)config.PixelsPerTexel, warnings), 0.25f, 8f) };
+                    break;
+                case "maxLevel":
+                    config = config with { MaxLevel = ReadInt(key, value, config.MaxLevel, 5, 18, warnings) };
+                    break;
+                case "levelBias":
+                    config = config with { LevelBias = Math.Clamp(ReadFloat(key, value, config.LevelBias, warnings), -4f, 4f) };
+                    break;
+                case "fadeFrames":
+                    config = config with { FadeFrames = ReadInt(key, value, config.FadeFrames, 0, 240, warnings) };
+                    break;
+                case "colourMatch":
+                    config = config with { ColourMatch = Math.Clamp(ReadFloat(key, value, config.ColourMatch, warnings), 0f, 1f) };
+                    break;
+                case "colourGain":
+                    config = config with { ColourGain = Math.Clamp(ReadFloat(key, value, config.ColourGain, warnings), 0.25f, 4f) };
+                    break;
+                case "detailFadeStartLevel":
+                    config = config with { DetailFadeStartLevel = Math.Clamp(ReadFloat(key, value, config.DetailFadeStartLevel, warnings), 0f, 24f) };
+                    break;
+                case "detailFadeEndLevel":
+                    config = config with { DetailFadeEndLevel = Math.Clamp(ReadFloat(key, value, config.DetailFadeEndLevel, warnings), 0f, 24f) };
+                    break;
+                case "imageryOpacity":
+                    config = config with { ImageryOpacity = Math.Clamp(ReadFloat(key, value, config.ImageryOpacity, warnings), 0f, 1f) };
+                    break;
+                default:
+                    warnings.Add($"unknown key '{key}' in [{TableName}] ignored");
+                    break;
+            }
+        }
+        return config;
+    }
+
+    public static DebugMode? ParseDebugMode(string text) => text.Trim().ToLowerInvariant() switch
+    {
+        "off" or "none" => DebugMode.Off,
+        "checker" => DebugMode.Checker,
+        "faceuv" or "face-uv" or "face_uv" => DebugMode.FaceUv,
+        "level" or "levels" or "heat" or "levelheat" => DebugMode.LevelHeat,
+        "residency" or "resident" => DebugMode.Residency,
+        _ => null,
+    };
+
+    public static ShaderVariant? ParseVariant(string text) => text.Trim().ToLowerInvariant() switch
+    {
+        "passthrough" => ShaderVariant.Passthrough,
+        "overlays" or "debugoverlays" or "debug" => ShaderVariant.DebugOverlays,
+        "vt" or "streaming" or "imagery" => ShaderVariant.Streaming,
+        _ => null,
+    };
+
+    private static string ReadString(string key, TomlValue value, string fallback, List<string> warnings)
+    {
+        if (value is TomlString s && !string.IsNullOrWhiteSpace(s.Value))
+            return s.Value;
+        warnings.Add($"'{key}' should be a non-empty string; keeping '{fallback}'");
+        return fallback;
+    }
+
+    private static bool ReadBool(string key, TomlValue value, bool fallback, List<string> warnings)
+    {
+        if (value is TomlBoolean b)
+            return b.Value;
+        warnings.Add($"'{key}' should be true or false; keeping {fallback}");
+        return fallback;
+    }
+
+    private static int ReadInt(string key, TomlValue value, int fallback, int min, int max, List<string> warnings)
+    {
+        if (value is TomlLong l)
+        {
+            if (l.Value >= min && l.Value <= max)
+                return (int)l.Value;
+            warnings.Add($"'{key}' = {l.Value} is outside {min}..{max}; using {Math.Clamp(l.Value, min, max)}");
+            return (int)Math.Clamp(l.Value, min, max);
+        }
+        warnings.Add($"'{key}' should be a whole number; keeping {fallback}");
+        return fallback;
+    }
+
+    private static float ReadFloat(string key, TomlValue value, float fallback, List<string> warnings)
+    {
+        switch (value)
+        {
+            case TomlDouble d:
+                return (float)d.Value;
+            case TomlLong l:
+                return l.Value;
+            default:
+                warnings.Add($"'{key}' should be a number; keeping {fallback}");
+                return fallback;
+        }
+    }
+
+    private static T ReadEnum<T>(string key, TomlValue value, T fallback, List<string> warnings, Func<string, T?> parse) where T : struct
+    {
+        if (value is TomlString s && parse(s.Value) is T parsed)
+            return parsed;
+        warnings.Add($"'{key}' = {value.SerializedValue} is not a known value; keeping {fallback}");
+        return fallback;
+    }
+}

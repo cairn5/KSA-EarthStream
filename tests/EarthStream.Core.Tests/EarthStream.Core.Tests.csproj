@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Console test runner: dotnet run on this project, optionally followed by a name filter.
+       A plain exe with no test-framework packages keeps it offline and fast; exit code 0 = all passed. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>EarthStream.Core.Tests</RootNamespace>
+    <AssemblyName>EarthStream.Core.Tests</AssemblyName>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\EarthStream.Core\EarthStream.Core.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,19 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/EarthStream.Core/EarthStream.Core.csproj" />
+    <Project Path="src/EarthStream.Driver/EarthStream.Driver.csproj" />
+    <Project Path="src/EarthStream.Predict/EarthStream.Predict.csproj" />
+    <Project Path="src/EarthStream/EarthStream.csproj" />
+  </Folder>
+  <Folder Name="/src/EarthStream.Driver/" />
+  <Folder Name="/src/EarthStream.Driver/Tests/">
+    <Project Path="src/EarthStream.Driver/Tests/EarthStream.Driver.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/EarthStream.Core.Tests/EarthStream.Core.Tests.csproj" />
+    <Project Path="tests/EarthStream.Predict.Tests/EarthStream.Predict.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/ShaderCheck/ShaderCheck.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,287 @@
+using System.Globalization;
+using System.Text.Json;
+
+namespace EarthStream.Driver.Core;
+
+/// <summary>A scenario file that cannot be used; the message names the offending JSON path.</summary>
+public sealed class ScenarioException(string message) : Exception(message);
+
+/// <summary>
+/// Reads scripts\scenarios.json. The file is also read by run-windowed.ps1 (Windows PowerShell 5.1
+/// ConvertFrom-Json), so it must stay plain JSON: no comments, no trailing commas.
+///
+/// Shape:
+/// <code>
+/// { "defaults": { "body": "Earth", "altitudeReference": "terrain", "timing": { ... } },
+///   "scenarios": [ { "name": "...", "description": "...", "body": "Earth", "save": null,
+///                    "moveVehicle": false, "timing": { ... },
+///                    "sun": { "elevationDeg": 45, "phase": "morning", "lat": .., "lon": .. },
+///                    "poses": [ { "name": "...", "lat": .., "lon": .., "alt": .., "heading": 0,
+///                                 "pitch": -90, "altitudeReference": "terrain" } ] } ] }
+/// </code>
+/// Validation is strict on purpose: a typo should fail the run at boot with a clear message,
+/// not produce a screenshot of the wrong place.
+/// </summary>
+public static class ScenarioLoader
+{
+    private static readonly JsonDocumentOptions Options = new()
+    {
+        AllowTrailingCommas = false,
+        CommentHandling = JsonCommentHandling.Disallow,
+    };
+
+    public static IReadOnlyList<Scenario> LoadAll(string json)
+    {
+        JsonDocument doc;
+        try
+        {
+            doc = JsonDocument.Parse(json, Options);
+        }
+        catch (JsonException ex)
+        {
+            throw new ScenarioException($"scenario file is not valid JSON: {ex.Message}");
+        }
+
+        using (doc)
+        {
+            JsonElement root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                throw new ScenarioException("$: expected an object with 'defaults' and 'scenarios'");
+
+            JsonElement defaults = Optional(root, "defaults", "$", JsonValueKind.Object);
+            string defaultBody = GetString(defaults, "body", "$.defaults") ?? "Earth";
+            AltitudeReference defaultRef = ParseAltitudeReference(
+                GetString(defaults, "altitudeReference", "$.defaults"), "$.defaults.altitudeReference", AltitudeReference.Terrain);
+            DriverTiming defaultTiming = ReadTiming(
+                Optional(defaults, "timing", "$.defaults", JsonValueKind.Object), "$.defaults.timing", DriverTiming.Default);
+
+            if (!root.TryGetProperty("scenarios", out JsonElement list) || list.ValueKind != JsonValueKind.Array)
+                throw new ScenarioException("$.scenarios: expected an array");
+
+            var scenarios = new List<Scenario>();
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            int index = 0;
+            foreach (JsonElement item in list.EnumerateArray())
+            {
+                string path = $"$.scenarios[{index++}]";
+                Scenario scenario = ReadScenario(item, path, defaultBody, defaultRef, defaultTiming);
+                if (!names.Add(scenario.Name))
+                    throw new ScenarioException($"{path}.name: duplicate scenario name '{scenario.Name}'");
+                scenarios.Add(scenario);
+            }
+            return scenarios;
+        }
+    }
+
+    /// <summary>The named scenario (case-insensitive), or an error listing the names that exist.</summary>
+    public static Scenario Find(string json, string name)
+    {
+        IReadOnlyList<Scenario> all = LoadAll(json);
+        foreach (Scenario s in all)
+        {
+            if (string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase))
+                return s;
+        }
+        string known = string.Join(", ", all.Select(s => s.Name));
+        throw new ScenarioException($"no scenario named '{name}' (known: {known})");
+    }
+
+    private static Scenario ReadScenario(
+        JsonElement e, string path, string defaultBody, AltitudeReference defaultRef, DriverTiming defaultTiming)
+    {
+        if (e.ValueKind != JsonValueKind.Object)
+            throw new ScenarioException($"{path}: expected an object");
+
+        string name = RequireString(e, "name", path);
+        if (!PoseMath.IsSafeName(name))
+            throw new ScenarioException($"{path}.name: '{name}' must be letters, digits, '-' or '_' (it names folders)");
+
+        string description = GetString(e, "description", path) ?? "";
+        string body = GetString(e, "body", path) ?? defaultBody;
+        string? save = GetString(e, "save", path);
+        bool moveVehicle = GetBool(e, "moveVehicle", path) ?? false;
+        DriverTiming timing = ReadTiming(Optional(e, "timing", path, JsonValueKind.Object), $"{path}.timing", defaultTiming);
+
+        if (!e.TryGetProperty("poses", out JsonElement poseList) || poseList.ValueKind != JsonValueKind.Array)
+            throw new ScenarioException($"{path}.poses: expected an array");
+
+        var poses = new List<Pose>();
+        var poseNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        int i = 0;
+        foreach (JsonElement p in poseList.EnumerateArray())
+        {
+            string posePath = $"{path}.poses[{i++}]";
+            Pose pose = ReadPose(p, posePath, defaultRef);
+            if (!poseNames.Add(pose.Name))
+                throw new ScenarioException($"{posePath}.name: duplicate pose name '{pose.Name}'");
+            poses.Add(pose);
+        }
+        if (poses.Count == 0)
+            throw new ScenarioException($"{path}.poses: needs at least one pose");
+
+        SunTarget? sun = null;
+        JsonElement sunElement = Optional(e, "sun", path, JsonValueKind.Object);
+        if (sunElement.ValueKind == JsonValueKind.Object)
+            sun = ReadSun(sunElement, $"{path}.sun", poses[0]);
+
+        return new Scenario(name, description, body, save, sun, moveVehicle, timing, poses);
+    }
+
+    private static Pose ReadPose(JsonElement e, string path, AltitudeReference defaultRef)
+    {
+        if (e.ValueKind != JsonValueKind.Object)
+            throw new ScenarioException($"{path}: expected an object");
+
+        string name = RequireString(e, "name", path);
+        if (!PoseMath.IsSafeName(name))
+            throw new ScenarioException($"{path}.name: '{name}' must be letters, digits, '-' or '_' (it names files)");
+
+        double lat = RequireNumber(e, "lat", path);
+        double lon = RequireNumber(e, "lon", path);
+        double alt = RequireNumber(e, "alt", path);
+        double heading = GetNumber(e, "heading", path) ?? 0.0;
+        double pitch = GetNumber(e, "pitch", path) ?? -90.0;
+        AltitudeReference reference = ParseAltitudeReference(GetString(e, "altitudeReference", path), $"{path}.altitudeReference", defaultRef);
+
+        if (lat is < -90 or > 90)
+            throw new ScenarioException($"{path}.lat: {lat} is outside -90..90");
+        if (lon is < -180 or > 360)
+            throw new ScenarioException($"{path}.lon: {lon} is outside -180..360");
+        if (pitch is < -90 or > 90)
+            throw new ScenarioException($"{path}.pitch: {pitch} is outside -90..90");
+        if (!(alt >= 0.5))
+            throw new ScenarioException($"{path}.alt: {alt} m must be at least 0.5 m");
+
+        return new Pose(name, lat, lon, alt, heading, pitch, reference);
+    }
+
+    private static SunTarget ReadSun(JsonElement e, string path, Pose firstPose)
+    {
+        double elevation = RequireNumber(e, "elevationDeg", path);
+        if (elevation is < -18 or > 90)
+            throw new ScenarioException($"{path}.elevationDeg: {elevation} is outside -18..90");
+
+        string phaseText = GetString(e, "phase", path) ?? "morning";
+        SunPhase phase = phaseText.ToLowerInvariant() switch
+        {
+            "morning" or "rising" => SunPhase.Morning,
+            "afternoon" or "evening" or "setting" => SunPhase.Afternoon,
+            _ => throw new ScenarioException($"{path}.phase: '{phaseText}' is not 'morning' or 'afternoon'"),
+        };
+
+        double tolerance = GetNumber(e, "toleranceDeg", path) ?? 1.0;
+        double solarDay = GetNumber(e, "solarDaySeconds", path) ?? 86400.0;
+        int iterations = GetInt(e, "maxIterations", path) ?? 3;
+        if (!(tolerance > 0) || !(solarDay > 0) || iterations < 1)
+            throw new ScenarioException($"{path}: toleranceDeg and solarDaySeconds must be positive, maxIterations at least 1");
+
+        // The site defaults to the first pose: that is almost always where the light matters.
+        double lat = GetNumber(e, "lat", path) ?? firstPose.Latitude;
+        double lon = GetNumber(e, "lon", path) ?? firstPose.Longitude;
+        return new SunTarget(elevation, phase, lat, lon, tolerance, solarDay, iterations);
+    }
+
+    private static DriverTiming ReadTiming(JsonElement e, string path, DriverTiming fallback)
+    {
+        if (e.ValueKind != JsonValueKind.Object)
+            return fallback;
+
+        var t = fallback with
+        {
+            BootFrames = GetInt(e, "bootFrames", path) ?? fallback.BootFrames,
+            HoldFrames = GetInt(e, "holdFrames", path) ?? fallback.HoldFrames,
+            SettleFrames = GetInt(e, "settleFrames", path) ?? fallback.SettleFrames,
+            WarmFrames = GetInt(e, "warmFrames", path) ?? fallback.WarmFrames,
+            ScreenshotScale = GetInt(e, "screenshotScale", path) ?? fallback.ScreenshotScale,
+            ScreenshotFlags = GetString(e, "screenshotFlags", path) ?? fallback.ScreenshotFlags,
+            BootTimeoutSeconds = GetNumber(e, "bootTimeoutSeconds", path) ?? fallback.BootTimeoutSeconds,
+            StepTimeoutSeconds = GetNumber(e, "stepTimeoutSeconds", path) ?? fallback.StepTimeoutSeconds,
+            FileTimeoutSeconds = GetNumber(e, "fileTimeoutSeconds", path) ?? fallback.FileTimeoutSeconds,
+            WarpTimeoutSeconds = GetNumber(e, "warpTimeoutSeconds", path) ?? fallback.WarpTimeoutSeconds,
+        };
+
+        if (t.BootFrames < 0 || t.HoldFrames < 1 || t.SettleFrames < 0)
+            throw new ScenarioException($"{path}: bootFrames/settleFrames must be >= 0 and holdFrames >= 1");
+        // The game clamps warm-up to 0-600 and scale to 1-8; reject rather than be silently clamped.
+        if (t.WarmFrames is < 0 or > 600)
+            throw new ScenarioException($"{path}.warmFrames: {t.WarmFrames} is outside 0..600");
+        if (t.ScreenshotScale is < 1 or > 8)
+            throw new ScenarioException($"{path}.screenshotScale: {t.ScreenshotScale} is outside 1..8");
+        if (!(t.BootTimeoutSeconds > 0) || !(t.StepTimeoutSeconds > 0) || !(t.FileTimeoutSeconds > 0) || !(t.WarpTimeoutSeconds > 0))
+            throw new ScenarioException($"{path}: every *TimeoutSeconds must be positive");
+        PoseMath.BuildScreenshotFlags(t.ScreenshotFlags, t.WarmFrames); // throws on a bad flag list
+        return t;
+    }
+
+    private static AltitudeReference ParseAltitudeReference(string? text, string path, AltitudeReference fallback)
+    {
+        if (text is null)
+            return fallback;
+        return text.ToLowerInvariant() switch
+        {
+            "terrain" or "agl" => AltitudeReference.Terrain,
+            "datum" or "sealevel" => AltitudeReference.Datum,
+            _ => throw new ScenarioException($"{path}: '{text}' is not 'terrain' or 'datum'"),
+        };
+    }
+
+    private static JsonElement Optional(JsonElement parent, string name, string path, JsonValueKind kind)
+    {
+        if (parent.ValueKind != JsonValueKind.Object || !parent.TryGetProperty(name, out JsonElement value) || value.ValueKind == JsonValueKind.Null)
+            return default;
+        if (value.ValueKind != kind)
+            throw new ScenarioException($"{path}.{name}: expected {kind}");
+        return value;
+    }
+
+    private static string? GetString(JsonElement e, string name, string path)
+    {
+        if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty(name, out JsonElement v) || v.ValueKind == JsonValueKind.Null)
+            return null;
+        if (v.ValueKind != JsonValueKind.String)
+            throw new ScenarioException($"{path}.{name}: expected a string");
+        return v.GetString();
+    }
+
+    private static string RequireString(JsonElement e, string name, string path)
+    {
+        string? s = GetString(e, name, path);
+        if (string.IsNullOrWhiteSpace(s))
+            throw new ScenarioException($"{path}.{name}: required");
+        return s;
+    }
+
+    private static double? GetNumber(JsonElement e, string name, string path)
+    {
+        if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty(name, out JsonElement v) || v.ValueKind == JsonValueKind.Null)
+            return null;
+        if (v.ValueKind != JsonValueKind.Number || !v.TryGetDouble(out double d) || !double.IsFinite(d))
+            throw new ScenarioException($"{path}.{name}: expected a number");
+        return d;
+    }
+
+    private static double RequireNumber(JsonElement e, string name, string path)
+        => GetNumber(e, name, path) ?? throw new ScenarioException($"{path}.{name}: required");
+
+    private static int? GetInt(JsonElement e, string name, string path)
+    {
+        double? d = GetNumber(e, name, path);
+        if (d is null)
+            return null;
+        if (d.Value != Math.Floor(d.Value) || d.Value is < int.MinValue or > int.MaxValue)
+            throw new ScenarioException($"{path}.{name}: expected a whole number, got {d.Value.ToString(CultureInfo.InvariantCulture)}");
+        return (int)d.Value;
+    }
+
+    private static bool? GetBool(JsonElement e, string name, string path)
+    {
+        if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty(name, out JsonElement v) || v.ValueKind == JsonValueKind.Null)
+            return null;
+        return v.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            _ => throw new ScenarioException($"{path}.{name}: expected true or false"),
+        };
+    }
+}

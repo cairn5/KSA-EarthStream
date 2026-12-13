@@ -1,0 +1,59 @@
+name = "EarthStream"
+
+# EarthStream has no part or asset XML yet: everything is in EarthStream.dll (and EarthStream.Core.dll beside it),
+# which StarMap loads. src/EarthStream builds both DLLs into this folder; mod/Shaders/EarthStream.glsl is spliced into Core Planet.frag
+# at run time (tools/ShaderCheck compiles the same splice offline).
+
+[StarMap]
+EntryAssembly = "EarthStream"
+
+# EarthStream's own settings. Every key is optional; a bad value keeps its default and is logged.
+[EarthStream]
+# Root of the generated data (pyramid\, buildings\ ...). Literal string, so backslashes stay as they are.
+dataRoot = 'D:\KSAData'
+# The body EarthStream draws on (Astronomicals.xml id).
+body = "Earth"
+# false = never touch Planet.frag; the game stays fully stock.
+shaderInjection = true
+# "vt" = imagery streaming plus debug views; "overlays" = debug views only;
+# "passthrough" = hooks compiled to identity (proves the splice only).
+shaderVariant = "vt"
+# Debug view at start-up: "off", "checker" (anchored 1/10/100 m face-uv checkerboard), "faceuv" (page grid),
+# "level" (heat map of the imagery level drawn, L5 blue .. L18 red) or "residency" (green = the level the pixel
+# wants is resident, yellow = 1-2 levels short, red = 3+ short, dark blue = no imagery).
+debugMode = "off"
+# Overlay opacity over the terrain albedo, 0..1.
+debugOpacity = 0.6
+# The EarthStream window (debug view switch and status).
+showWindow = true
+
+# ---- Imagery streaming (virtual texture). Needs shaderVariant = "vt". ----
+# false = no streaming (the shader still compiles with imagery support but never draws it).
+streaming = true
+# Folder with one sub-folder per layer (layer.json + f<face>/L<level>.pack). Empty = <dataRoot>\pyramid.
+pyramid = ''
+# Page pool size in 256x256 pages (about 350 KiB each with mips): 1024 = ~350 MiB VRAM. 64..8192.
+poolPages = 1024
+# Most pages uploaded per frame (each is 256 KiB of copies plus three blits).
+uploadsPerFrame = 16
+# Background threads reading and inflating pages.
+ioThreads = 2
+# How many pages the camera may ask for (clamped to what the pool can hold).
+cameraPages = 640
+# Refine while one imagery texel covers more than this many screen pixels (higher = blurrier, cheaper).
+pixelsPerTexel = 1.0
+# Finest level streamed, 5..18 (18 = ~0.15 m texels at Starbase).
+maxLevel = 18
+# Shader level bias: positive = sharper (more shimmer), negative = softer. -4..4.
+levelBias = 0.0
+# Frames a newly arrived page takes to fade in over its parent.
+fadeFrames = 8
+# 0..1: pull the imagery's coarse luminance towards the stock Earth texture, softening the coverage edge.
+colourMatch = 0.0
+# Multiplier on the imagery colour.
+colourGain = 1.0
+# Biome detail tiling fades out under imagery as the drawn level goes from start to end.
+detailFadeStartLevel = 11.0
+detailFadeEndLevel = 14.0
+# Overall imagery opacity, 0..1 (also a slider in the window).
+imageryOpacity = 1.0

@@ -1,0 +1,124 @@
+using EarthStream.Driver.Core;
+
+namespace EarthStream.Driver.Tests;
+
+/// <summary>
+/// A scripted stand-in for the game: frames advance a clock, captures take a few frames, the PNG
+/// appears a little later and is "locked" on the first move attempt, and the sun follows the
+/// textbook hour-angle model so warps can be checked end to end.
+/// </summary>
+internal sealed class FakeGameHost : IGameHost
+{
+    private const double FrameSeconds = 1.0 / 60.0;
+    private const double Latitude = 25.9967;
+    private const double Declination = 10.0;
+
+    private readonly HashSet<string> _files = new(StringComparer.OrdinalIgnoreCase) { @"C:\shots\old.png" };
+    private int _captureFramesLeft;
+    private int _fileDelayFrames = -1;
+    private int _locksLeft;
+    private int _warpFramesLeft;
+    private double _pendingWarp;
+    private int _shotCounter;
+
+    public int Frame { get; private set; }
+    public double WallSeconds { get; private set; }
+    public double SimTimeSeconds { get; private set; }
+
+    /// <summary>Hour angle of the sun at the site at sim time 0, in degrees.</summary>
+    public double StartHourAngleDeg { get; set; } = -150.0;
+
+    public int ReadyAtFrame { get; set; } = 10;
+    public bool NeverReady { get; set; }
+    public bool RejectScreenshots { get; set; }
+    public bool NeverSaveFiles { get; set; }
+    public bool AnyPopupOpen { get; set; }
+
+    public List<(string Pose, bool First, bool MoveVehicle)> Applies { get; } = [];
+    public List<(string From, string To)> Moves { get; } = [];
+    public List<string> Commands { get; } = [];
+    public List<double> Warps { get; } = [];
+    public List<string> Saves { get; } = [];
+    public List<string> Messages { get; } = [];
+    public DriverResult? Written { get; private set; }
+    public int? ExitCode { get; private set; }
+
+    /// <summary>Advances the fake game by one frame (call before each runner tick).</summary>
+    public void Step()
+    {
+        Frame++;
+        WallSeconds += FrameSeconds;
+        SimTimeSeconds += FrameSeconds;
+
+        if (_warpFramesLeft > 0 && --_warpFramesLeft == 0)
+        {
+            SimTimeSeconds += _pendingWarp;
+            _pendingWarp = 0;
+        }
+        if (_captureFramesLeft > 0 && --_captureFramesLeft == 0 && !NeverSaveFiles)
+            _fileDelayFrames = 2;
+        if (_fileDelayFrames > 0 && --_fileDelayFrames == 0)
+        {
+            _files.Add($@"C:\shots\ksa_{++_shotCounter:000}.png");
+            _locksLeft = 1;
+        }
+    }
+
+    public bool IsGameReady(string body) => !NeverReady && body == "Earth" && Frame >= ReadyAtFrame;
+
+    public void LoadSave(string saveName) => Saves.Add(saveName);
+
+    public PoseAltitude ResolveAltitude(string body, Pose pose)
+        => new(PoseMath.DatumAltitude(pose.AltitudeReference, pose.Altitude, 65.0, 0.0), 65.0, 0.0);
+
+    public void ApplyPose(string body, Pose pose, double datumAltitudeM, bool first, bool moveVehicle)
+        => Applies.Add((pose.Name, first, moveVehicle));
+
+    public double CameraOffsetM(string body, Pose pose, double datumAltitudeM) => 0.01;
+
+    public SunGeometry? GetSunGeometry(string body, double latitude, double longitude)
+    {
+        double hour = StartHourAngleDeg + SimTimeSeconds / 86400.0 * 360.0;
+        return SunMathTests.Site(Latitude, Declination, hour);
+    }
+
+    public void WarpForward(double seconds)
+    {
+        Warps.Add(seconds);
+        _pendingWarp = seconds;
+        _warpFramesLeft = 5;
+    }
+
+    public bool IsWarping => _warpFramesLeft > 0;
+
+    public bool RequestScreenshot(string command)
+    {
+        Commands.Add(command);
+        if (RejectScreenshots)
+            return false;
+        _captureFramesLeft = 4;
+        return true;
+    }
+
+    public bool IsCaptureActive => _captureFramesLeft > 0;
+
+    public IReadOnlyCollection<string> ListScreenshots() => _files.ToList();
+
+    public bool TryMoveFinishedScreenshot(string source, string destination)
+    {
+        if (_locksLeft > 0)
+        {
+            _locksLeft--;
+            return false;
+        }
+        _files.Remove(source);
+        Moves.Add((source, destination));
+        return true;
+    }
+
+    public void WriteResult(DriverResult result) => Written = result;
+
+    public void RequestExit(int exitCode) => ExitCode = exitCode;
+
+    public void Log(DriverLogLevel level, string message) => Messages.Add($"{level}: {message}");
+}

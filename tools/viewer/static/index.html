@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>EarthStream data viewer</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; font: 13px/1.35 "Segoe UI", Arial, sans-serif; background: #111; color: #ddd; }
+  #app { display: flex; height: 100%; }
+  #side { width: 330px; overflow-y: auto; padding: 8px 10px; box-sizing: border-box; background: #1b1d21; border-right: 1px solid #333; }
+  #map { flex: 1; background: #202226; }
+  h1 { font-size: 15px; margin: 2px 0 8px; color: #fff; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #8ab; margin: 12px 0 4px; }
+  .row { padding: 4px 0; border-bottom: 1px solid #2a2c31; }
+  .row.missing { opacity: .45; }
+  .row label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  .row .meta { color: #889; font-size: 11px; margin-left: 22px; }
+  .row input[type=range] { width: 150px; margin-left: 22px; vertical-align: middle; }
+  button { background: #2d3138; color: #eee; border: 1px solid #444; border-radius: 3px; padding: 3px 7px; margin: 2px 2px 2px 0; cursor: pointer; }
+  button:hover { background: #3a4049; }
+  select, input[type=number] { background: #2d3138; color: #eee; border: 1px solid #444; }
+  #readout { position: absolute; left: 340px; bottom: 6px; z-index: 1000; background: rgba(0,0,0,.72); padding: 4px 8px; border-radius: 3px; font-family: Consolas, monospace; font-size: 12px; pointer-events: none; }
+  #probe { font-family: Consolas, monospace; font-size: 11px; white-space: pre; color: #cde; }
+  .legend { margin: 4px 0; }
+  .legend .bar { height: 10px; border: 1px solid #444; }
+  .legend .ticks { display: flex; justify-content: space-between; font-size: 11px; color: #aab; }
+  #divider { position: absolute; top: 0; bottom: 0; width: 4px; margin-left: -2px; background: #fff; z-index: 900; cursor: ew-resize; display: none; box-shadow: 0 0 4px #000; }
+  #divider::after { content: "A | B"; position: absolute; top: 50%; left: -18px; background: #fff; color: #000; font-size: 11px; padding: 1px 4px; border-radius: 3px; }
+  .leaflet-container { background: #202226; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="side">
+    <h1>EarthStream data viewer</h1>
+    <div>
+      <button data-go="pads">Starbase pads</button><button data-go="build">Build site</button>
+      <button data-go="rio">Rio Grande mouth</button><button data-go="gulf">Gulf overview</button>
+    </div>
+    <h2>Layers <button id="refresh" title="Re-scan for files that finished downloading">rescan</button></h2>
+    <div id="layers"></div>
+    <div class="row"><label><input type="checkbox" id="osm"> OSM footprints (vector)</label>
+      <div class="meta">buildings, tanks, launch pads, structures, water, coastline</div></div>
+    <h2>Compare</h2>
+    <div>A (left) <select id="cmpA"></select></div>
+    <div>B (right) <select id="cmpB"></select></div>
+    <div><label><input type="checkbox" id="swipe"> swipe A | B (drag the white bar)</label></div>
+    <div>B opacity <input type="range" id="cmpOpacity" min="0" max="100" value="100"></div>
+    <h2>Pages</h2>
+    <div>Level for baked/pages layers <input type="number" id="level" min="0" max="27" placeholder="auto" style="width:60px"></div>
+    <h2>Legend</h2>
+    <div id="legend"></div>
+    <h2>Click probe</h2>
+    <div id="probe">click the map</div>
+  </div>
+  <div id="map"></div>
+</div>
+<div id="readout"></div>
+<div id="divider"></div>
+<script>
+"use strict";
+const PRESETS = {
+  pads:  { c: [25.9967, -97.1544], z: 17 },
+  build: { c: [25.9880, -97.1860], z: 16 },
+  rio:   { c: [25.9565, -97.1465], z: 14 },
+  gulf:  { c: [26.0, -95.5], z: 6 },
+};
+const RAMPS = {   // same stops as viewerlib/style.py, for the legend bars
+  terrain: ["#285aa0 0%", "#d2c896 12%", "#78aa5a 35%", "#967846 65%", "#c8b4a0 85%", "#fff 100%"],
+  heat: ["#3c146e 0%", "#aa2878 25%", "#eb6432 50%", "#fabe32 75%", "#ffffd2 100%"],
+  gray: ["#000 0%", "#fff 100%"],
+};
+const OSM_COLOURS = { launchpad: "#ff4040", building: "#ffb000", tank: "#40e0ff",
+                      structure: "#ff70ff", water: "#3080ff", coastline: "#00ffff" };
+
+const map = L.map("map", { maxZoom: 23, zoomSnap: 0.5, preferCanvas: true })
+  .setView(PRESETS.pads.c, 15);
+L.control.scale({ imperial: false }).addTo(map);
+map.createPane("swipe").style.zIndex = 250;   // above tiles (200), below the OSM vectors (400)
+
+const state = { layers: [], tile: {}, opacity: {}, visible: {} };
+let osmLayer = null;
+
+// Layer titles (from layer.json) and OSM tags are third-party text: never insert them as HTML.
+function esc(v) {
+  return String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+
+function levelParam() {
+  const v = document.getElementById("level").value;
+  return v === "" ? "" : `&level=${parseInt(v, 10)}`;
+}
+
+function tileUrl(info) {
+  const lv = (info.group === "baked" || info.id === "pages") ? levelParam() : "";
+  return `/tiles/${info.id}/{z}/{x}/{y}.png?v=${info.sig}${lv}`;
+}
+
+function makeTileLayer(info, pane) {
+  const opts = { maxNativeZoom: info.maxZoom, maxZoom: 23, minZoom: info.minZoom, tileSize: 256,
+                 opacity: (state.opacity[info.id] ?? 100) / 100, pane: pane || "tilePane",
+                 attribution: info.attribution };
+  if (info.bounds && info.id !== "pages") {
+    const [w, s, e, n] = info.bounds;
+    opts.bounds = L.latLngBounds([s, w], [n, e]);
+  }
+  return L.tileLayer(tileUrl(info), opts);
+}
+
+// Rebuild every tile layer from the current layer list and UI state.
+function syncLayers() {
+  for (const id in state.tile) map.removeLayer(state.tile[id]);
+  state.tile = {};
+  const swipe = document.getElementById("swipe").checked;
+  const a = document.getElementById("cmpA").value, b = document.getElementById("cmpB").value;
+  state.layers.forEach((info, i) => {
+    const inSwipe = swipe && (info.id === a || info.id === b);
+    if (!info.available || (!state.visible[info.id] && !inSwipe)) return;
+    const pane = swipe && info.id === b ? "swipe" : undefined;
+    const t = makeTileLayer(info, pane);
+    if (swipe && info.id === b) t.setOpacity(document.getElementById("cmpOpacity").value / 100);
+    t.setZIndex(info.stack * 10 + (i % 10));
+    t.addTo(map);
+    state.tile[info.id] = t;
+  });
+  document.getElementById("divider").style.display = swipe ? "block" : "none";
+  clipSwipe();
+  drawLegend();
+}
+
+function layerRow(info) {
+  const div = document.createElement("div");
+  div.className = "row" + (info.available ? "" : " missing");
+  const checked = state.visible[info.id] ? "checked" : "";
+  div.innerHTML = `<label><input type="checkbox" ${checked} ${info.available ? "" : "disabled"}>
+      <span>${esc(info.title)}</span></label>
+    <div class="meta">${esc(info.id)} &middot; ${esc(info.available ? info.status : "not downloaded yet")}</div>
+    <input type="range" min="0" max="100" value="${state.opacity[info.id] ?? 100}">`;
+  div.querySelector("input[type=checkbox]").onchange = e => { state.visible[info.id] = e.target.checked; syncLayers(); };
+  div.querySelector("input[type=range]").oninput = e => {
+    state.opacity[info.id] = +e.target.value;
+    if (state.tile[info.id]) state.tile[info.id].setOpacity(e.target.value / 100);
+  };
+  return div;
+}
+
+async function loadLayers() {
+  state.layers = await (await fetch("/api/layers")).json();
+  const box = document.getElementById("layers");
+  box.innerHTML = "";
+  let group = "";
+  for (const info of state.layers) {
+    if (info.group !== group) {
+      group = info.group;
+      const h = document.createElement("div");
+      h.className = "meta"; h.style.margin = "6px 0 0"; h.style.color = "#8ab";
+      h.textContent = { raw: "raw sources", baked: "baked pyramids", overlay: "overlays" }[group] || group;
+      box.appendChild(h);
+    }
+    if (state.visible[info.id] === undefined)
+      state.visible[info.id] = info.available && ["landsat", "noaa"].includes(info.id);
+    box.appendChild(layerRow(info));
+  }
+  for (const sel of ["cmpA", "cmpB"]) {
+    const el = document.getElementById(sel), keep = el.value;
+    el.innerHTML = state.layers.filter(l => l.available)
+      .map(l => `<option value="${esc(l.id)}">${esc(l.id)}</option>`).join("");
+    if (keep) el.value = keep;
+  }
+  const ids = state.layers.filter(l => l.available).map(l => l.id);
+  if (!document.getElementById("cmpA").dataset.init) {
+    document.getElementById("cmpA").value = ids.includes("noaa") ? "noaa" : ids[0];
+    document.getElementById("cmpB").value = ids.find(i => i.startsWith("baked_")) || (ids.includes("naip") ? "naip" : ids[1] || ids[0]);
+    document.getElementById("cmpA").dataset.init = "1";
+  }
+  syncLayers();
+}
+
+function drawLegend() {
+  const out = [];
+  for (const info of state.layers) {
+    if (!state.tile[info.id] || !info.legend) continue;
+    const g = info.legend;
+    out.push(`<div class="legend"><div>${esc(info.id)} (${esc(g.unit)})</div>
+      <div class="bar" style="background:linear-gradient(to right, ${RAMPS[g.ramp].join(",")})"></div>
+      <div class="ticks"><span>${esc(g.lo)}</span><span>${info.id === "ndsm" ? "sqrt scale" : ""}</span><span>${esc(g.hi)}</span></div></div>`);
+  }
+  if (osmLayer) out.push(`<div class="legend">OSM: ` + Object.entries(OSM_COLOURS)
+      .map(([k, c]) => `<span style="color:${c}">&#9632; ${k}</span>`).join(" ") + `</div>`);
+  document.getElementById("legend").innerHTML = out.join("") || "<span class='meta'>no ramp layers shown</span>";
+}
+
+// ---- swipe: clip the B pane to the right of the divider, in layer-point space
+let dividerX = null;
+function clipSwipe() {
+  const pane = map.getPane("swipe");
+  if (!document.getElementById("swipe").checked) { pane.style.clipPath = ""; return; }
+  const size = map.getSize();
+  if (dividerX === null) dividerX = size.x / 2;
+  const nw = map.containerPointToLayerPoint([dividerX, 0]);
+  const se = map.containerPointToLayerPoint([size.x, size.y]);
+  pane.style.clipPath = `polygon(${nw.x}px ${nw.y}px, ${se.x}px ${nw.y}px, ${se.x}px ${se.y}px, ${nw.x}px ${se.y}px)`;
+  const r = map.getContainer().getBoundingClientRect();
+  document.getElementById("divider").style.left = (r.left + dividerX) + "px";
+}
+map.on("move zoom resize zoomend moveend", clipSwipe);
+(function dragDivider() {
+  const d = document.getElementById("divider");
+  let drag = false;
+  d.addEventListener("pointerdown", e => { drag = true; d.setPointerCapture(e.pointerId); map.dragging.disable(); });
+  d.addEventListener("pointermove", e => {
+    if (!drag) return;
+    const r = map.getContainer().getBoundingClientRect();
+    dividerX = Math.max(0, Math.min(r.width, e.clientX - r.left));
+    clipSwipe();
+  });
+  d.addEventListener("pointerup", () => { drag = false; map.dragging.enable(); });
+})();
+
+// ---- OSM vector overlay
+async function toggleOsm(on) {
+  if (osmLayer) { map.removeLayer(osmLayer); osmLayer = null; }
+  if (on) {
+    const r = await fetch("/osm.geojson");
+    if (!r.ok) { alert("OSM extract not found"); return; }
+    osmLayer = L.geoJSON(await r.json(), {
+      style: f => ({ color: OSM_COLOURS[f.properties.category] || "#fff", weight: 1.5,
+                     fillOpacity: f.properties.category === "water" ? 0.1 : 0.18 }),
+      // Feature clicks do not reach the map's click handler, so they probe too.
+      onEachFeature: (f, l) => l.on("click", e => probeAt(e.latlng)).bindPopup(`<b>${esc(f.properties.name || f.properties.category)}</b><br>${esc(f.properties.id)}<br>` +
+        Object.entries(f.properties.tags || {}).map(([k, v]) => `${esc(k)}=${esc(v)}`).join("<br>")),
+    }).addTo(map);
+  }
+  drawLegend();
+}
+
+// ---- readouts
+function tileOf(lat, lon, z) {
+  const n = 2 ** z, x = Math.floor((lon + 180) / 360 * n);
+  const s = Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
+  return `${z}/${x}/${Math.floor((1 - s / Math.PI) / 2 * n)}`;
+}
+map.on("mousemove", e => {
+  const z = Math.round(map.getZoom());
+  document.getElementById("readout").textContent =
+    `lat ${e.latlng.lat.toFixed(6)}  lon ${e.latlng.lng.toFixed(6)}  zoom ${map.getZoom()}  tile ${tileOf(e.latlng.lat, e.latlng.lng, z)}`;
+});
+async function probeAt(latlng) {
+  const p = await (await fetch(`/api/probe?lat=${latlng.lat}&lon=${latlng.lng}`)).json();
+  const lines = [`lat ${p.lat.toFixed(6)} lon ${p.lon.toFixed(6)}`, `face ${p.face}  u ${p.u}  v ${p.v}`];
+  for (const [k, v] of Object.entries(p.values)) lines.push(`${k.padEnd(7)} ${v === null ? "-" : v + " m"}`);
+  for (const [lv, pg] of Object.entries(p.pages)) lines.push(`L${String(lv).padEnd(3)}page ${pg.x},${pg.y} texel ${pg.col},${pg.row}`);
+  lines.push(`L18 key ${p.pages[18].key}`);
+  document.getElementById("probe").textContent = lines.join("\n");
+}
+map.on("click", e => probeAt(e.latlng));
+
+// ---- wiring
+document.querySelectorAll("[data-go]").forEach(b => b.onclick = () => {
+  const p = PRESETS[b.dataset.go]; map.setView(p.c, p.z);
+});
+document.getElementById("refresh").onclick = loadLayers;
+document.getElementById("osm").onchange = e => toggleOsm(e.target.checked);
+for (const id of ["cmpA", "cmpB", "swipe", "level"]) document.getElementById(id).onchange = syncLayers;
+document.getElementById("cmpOpacity").oninput = e => {
+  const b = document.getElementById("cmpB").value;
+  if (state.tile[b]) state.tile[b].setOpacity(e.target.value / 100);
+};
+loadLayers();
+</script>
+</body>
+</html>

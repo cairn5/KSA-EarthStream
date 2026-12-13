@@ -1,0 +1,79 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    EarthStream.Driver: a small StarMap mod that scripts a windowed test run (pose the camera,
+    optionally warp to a sun elevation, take screenshots, exit). It does nothing unless the
+    EARTHSTREAM_SCENARIO environment variable is set, so it is safe to leave enabled in the
+    test profile.
+
+    The build stages a ready-to-deploy mod folder at <worktree>\driver-mod\ (DLL, mod.toml and
+    scenarios.json). It never copies into a game profile: scripts\deploy-test.ps1 does that,
+    into the dedicated test profile only.
+  -->
+
+  <PropertyGroup>
+    <AssemblyName>EarthStream.Driver</AssemblyName>
+    <RootNamespace>EarthStream.Driver</RootNamespace>
+    <Version>0.1.0</Version>
+    <!-- Only our own DLL goes into the mod folder; StarMap and the game provide everything else. -->
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <DriverModDir Condition="'$(DriverModDir)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\driver-mod'))\</DriverModDir>
+  </PropertyGroup>
+
+  <!-- The unit tests live in a sibling project under Tests\ and must not be compiled into the mod. -->
+  <ItemGroup>
+    <Compile Remove="Tests\**" />
+    <None Remove="Tests\**" />
+    <EmbeddedResource Remove="Tests\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Matches the installed StarMap (StarMap.API 0.5.4). Compile-only: StarMap loads its own copy. -->
+    <PackageReference Include="StarMap.API" Version="0.5.4" ExcludeAssets="runtime" PrivateAssets="all" />
+  </ItemGroup>
+
+  <!-- Game assemblies are compile-only references (Private=false); the game loads its own copies. -->
+  <ItemGroup>
+    <Reference Include="KSA">
+      <HintPath>$(KsaDir)\KSA.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Brutal.Numerics">
+      <HintPath>$(KsaDir)\Brutal.Numerics.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Brutal.Logging">
+      <HintPath>$(KsaDir)\Brutal.Logging.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Brutal.ImGui.Abstractions">
+      <HintPath>$(KsaDir)\Brutal.ImGui.Abstractions.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <!-- Needed for overload resolution only: CelestialSystem.Get has a KeyHash overload. -->
+    <Reference Include="Planet.Render.Core">
+      <HintPath>$(KsaDir)\Planet.Render.Core.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ScenarioFile Include="..\..\scripts\scenarios.json" />
+  </ItemGroup>
+
+  <!-- A wrong KsaDir otherwise shows up as hundreds of unrelated "type not found" errors. -->
+  <Target Name="EarthStreamDriverCheckKsaDir" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(KsaDir)\KSA.dll')"
+           Text="No KSA.dll under &quot;$(KsaDir)&quot;. Pass the game install with -p:KsaDir=..." />
+  </Target>
+
+  <!-- Stage the mod folder next to the worktree root. This is build output, not a deploy. -->
+  <Target Name="StageDriverMod" AfterTargets="Build">
+    <MakeDir Directories="$(DriverModDir)" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(DriverModDir)" Retries="0" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\mod.toml" DestinationFolder="$(DriverModDir)" />
+    <Copy SourceFiles="@(ScenarioFile)" DestinationFolder="$(DriverModDir)" Condition="Exists('%(FullPath)')" />
+    <Message Importance="high" Text="EarthStream.Driver staged at $(DriverModDir)" />
+  </Target>
+
+</Project>
