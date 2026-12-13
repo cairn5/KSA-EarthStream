@@ -36,3 +36,9 @@ It logs to `D:\KSAData\raw\fetch_phase1.log` and records status per file in `D:\
 
 - overpass-api.de: this IP is permanently banned.
 - rockyweb.usgs.gov: returned 429; use the AWS EPT bucket instead.
+
+## Status 2026-12-13 02:11
+- Committed: bab819d (overnight v0), 6c91e70 (roofs), 7bc6cc1 (pre-launch hardening; review pass, full offline gate green).
+- In-game tests NOT run: another session's run-matrix.ps1 (profiles 1+2) keeps StarMap busy. Idle watcher task b5kk6p2os fires after 5 min idle (5 h max).
+- When idle and still night of 12->13 Dec: new-test-profile.ps1 -Mods .\driver-mod; deploy-test.ps1; run smoke (safeMode=true, checker), then starbase-checker; then set safeMode=false in the DEPLOYED mod.toml for starbase-descent and gulf-overview.
+- After dawn: ask Oliver before any run/deploy.
