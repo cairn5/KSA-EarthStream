@@ -48,3 +48,9 @@ It logs to `D:\KSAData\raw\fetch_phase1.log` and records status per file in `D:\
 - starbase-checker (safe mode): exit 0, 4/4 shots; checker locked to ground 1500 m -> 30 m (M1 gate). Stock tree clutter hides much of the ground.
 - starbase-descent (safeMode=false set in the DEPLOYED mod.toml only): exit 0, 6/6 shots, D:\KSAData\screens\20261213-035845-starbase-descent\sheet.jpg. Not yet reviewed in detail.
 - NOT run: gulf-overview. Usage limit hit. Any further run/deploy needs Oliver's fresh yes.
+
+## 2026-12-13 day: integration
+- Oliver, in chat: "Approved for all of today. Work autonomously on the integration. You may run the game". Interpreted as: windowed runs + deploys into C:\Users\Oliver\KSA-TexProfile only, today only. Documents profile untouched.
+- gulf-overview ran 05:12, exit 0 (D:\KSAData\screens\20261213-051202-gulf-overview).
+- Integration workflow wf_96c5d2c0-816 (script earthstream-integration-day1-wf_96c5d2c0-816.js): research (blend, clutter, buildings, predict) -> sequential game-tested builds that commit "M-<key>:" -> reviews -> final fixes, regression, docs/reports/2026-12-13-integration.md.
+- Defaults taken autonomously: pool stays 1024 pages (344 MiB); no L0..L4 bake for now (stock colour map shows where no imagery); datum A kept.
