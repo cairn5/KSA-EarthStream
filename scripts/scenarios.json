@@ -141,11 +141,11 @@
     },
     {
       "name": "prefetch-entry-chase",
-      "description": "Entry of the spawned Gemini7 capsule from 120 km, about 350 km east over the Gulf, 1.8 km/s westward at -12 deg flight-path angle, chase camera. The landing point depends on the test vehicle's ballistic coefficient: tune start.lon after the first run's telemetry so the nominal lands within about 20 km of Starbase. Deploy with -Set predict=true predictTelemetry=true.",
+      "description": "Entry of the spawned Gemini7 capsule from 120 km, about 200 km east over the Gulf, 1.8 km/s westward at -12 deg flight-path angle, chase camera. The landing point depends on the test vehicle's ballistic coefficient: start.lon was tuned from the first run (13 Dec: -93.65 landed at -95.654), so the nominal lands near Starbase. Deploy with -Set predict=true predictTelemetry=true.",
       "sun": { "elevationDeg": 35, "phase": "morning", "lat": 25.9967, "lon": -97.1544, "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
       "poses": [],
       "flight": {
-        "start": { "lat": 25.9967, "lon": -93.65, "altM": 120000, "east": -1761, "north": 0, "up": -374 },
+        "start": { "lat": 25.9967, "lon": -95.15, "altM": 120000, "east": -1761, "north": 0, "up": -374 },
         "attitude": "keep",
         "spawn": { "when": "always", "vehicles": ["Gemini7:capsule", "Gemini7", "Rocket"], "timeoutSeconds": 30 },
         "camera": { "mode": "follow" },
