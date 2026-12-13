@@ -30,8 +30,9 @@
     <ProjectReference Include="..\EarthStream.Core\EarthStream.Core.csproj" />
   </ItemGroup>
 
-  <!-- Harmony and StarMap.API come with StarMap; EarthStream.dll and EarthStream.Core.dll go into the mod folder.
-       StarMap resolves a mod's dependencies from the entry assembly's folder (and the mod adds a fallback). -->
+  <!-- Stage our own two assemblies in mod/ after every build, nothing else: the loader already brings Harmony and
+       StarMap.API with it. EarthStream.Core.dll sits beside EarthStream.dll so the loader can find it, and
+       EarthStreamMod registers a resolver for EarthStream.* names in case it does not look there. -->
   <Target Name="CopyToModFolder" AfterTargets="Build">
     <Copy SourceFiles="$(TargetPath);$(TargetDir)EarthStream.Core.dll" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
     <Message Importance="high" Text="EarthStream.dll and EarthStream.Core.dll copied to $(ModFolder)" />

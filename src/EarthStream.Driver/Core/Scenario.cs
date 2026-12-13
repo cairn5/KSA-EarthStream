@@ -30,7 +30,25 @@ public sealed record Pose(
     double Pitch,
     AltitudeReference AltitudeReference);
 
+/// <summary>What to do when the target elevation never occurs at the site on the current date.</summary>
+public enum SunFallback
+{
+    /// <summary>
+    /// Go to the closest light there is: local noon for a target above the day's peak, local
+    /// midnight for one below the day's low. Recorded in the result as a fallback.
+    /// </summary>
+    Noon,
+
+    /// <summary>Do not warp; keep the time of day the game started with.</summary>
+    Keep,
+}
+
 /// <summary>Optional time-of-day target, reached by warping forward before the first pose.</summary>
+/// <param name="ToleranceDeg">Elevation error accepted as "at target" when the phase is right.</param>
+/// <param name="OvershootToleranceDeg">
+/// When the sun has already passed the target in the requested phase, the largest elevation error
+/// accepted instead of waiting for the next day's crossing.
+/// </param>
 public sealed record SunTarget(
     double ElevationDeg,
     SunPhase Phase,
@@ -38,7 +56,9 @@ public sealed record SunTarget(
     double Longitude,
     double ToleranceDeg,
     double SolarDaySeconds,
-    int MaxIterations);
+    int MaxIterations,
+    double OvershootToleranceDeg = 2.0,
+    SunFallback IfUnreachable = SunFallback.Noon);
 
 /// <summary>Frame counts and wall-clock budgets of one run. Frames pace the game; seconds catch hangs.</summary>
 public sealed record DriverTiming(

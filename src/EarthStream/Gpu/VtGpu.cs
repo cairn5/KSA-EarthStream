@@ -19,11 +19,12 @@ namespace EarthStream.Gpu;
 /// <item><b>Pool:</b> one R8G8B8A8_SRGB 2D array, 256² per layer, <see cref="PoolMips"/> mips, one layer per pool
 /// slot. sRGB like Core's Earth_Diffuse (BC7_SRGB), so the shader gets linear albedo from both. The mips are
 /// blitted on the GPU from each uploaded page; the 8-texel gutter halves per mip, so four mips keep at least one
-/// gutter texel for bilinear filtering.</item>
+/// gutter texel. The shader reads the pool with explicit LODs capped at the last mip and clamps every tap inside
+/// the page image (<see cref="PoolSampling"/>), so no filter footprint wraps round to another page's edge.</item>
 /// <item><b>Tables:</b> one R32_UINT 2D array, 64² per layer, one layer per clip-stack table (42).</item>
 /// <item>Both are created once per process in GENERAL layout (like the game's SparseCubeMap) and registered in the
 /// bindless library with <c>GpuTextureSystem.BindTexture</c>. No sampler is added: the shader uses the planet's
-/// own linear-repeat (aniso 8) and point samplers (research 01 hook #5).</item>
+/// own linear-repeat and point samplers (research 01 hook #5).</item>
 /// <item><b>Uploads:</b> recorded into the frame's command buffer from the PlanetRenderer.OnPreRender prefix, so
 /// they land before any planet draw and before ground-clutter compute (research 01 hook #6). One staging buffer
 /// per frame in flight; the renderer waits for that frame's fence before recording it again, so the slot is free.</item>
@@ -31,7 +32,7 @@ namespace EarthStream.Gpu;
 /// </remarks>
 internal sealed class VtGpu : IDisposable
 {
-    public const int PoolMips = 4;
+    public const int PoolMips = PoolSampling.Mips;
     private const VkFormat PoolFormat = VkFormat.R8G8B8A8SRGB;
     private const VkFormat TableFormat = VkFormat.R32UInt;
 
@@ -39,8 +40,9 @@ internal sealed class VtGpu : IDisposable
     private readonly GpuTextureSystem _textures;
     private readonly SimpleVkTexture _pool;
     private readonly SimpleVkTexture _tables;
-    private readonly BufferEx[] _staging;
+    private readonly BufferEx?[] _staging;
     private readonly MappedMemory[] _stagingMemory;
+    private readonly StagingRelease _stagingRelease;
     private readonly int _uploadsPerFrame;
     private readonly long _tableStagingOffset;
     private readonly VkBufferImageCopy[] _pageRegions;
@@ -58,6 +60,11 @@ internal sealed class VtGpu : IDisposable
     public long PagesUploaded { get; private set; }
     public long TablesUploaded { get; private set; }
 
+    /// <summary>
+    /// Creates the pool, the tables and the staging ring and registers both images in the bindless library. If any
+    /// step throws, whatever was already created goes to the retire queue before the exception propagates, so a
+    /// half-built instance leaks nothing.
+    /// </summary>
     public VtGpu(Renderer renderer, GpuTextureSystem textures, int slotCount, int uploadsPerFrame)
     {
         _renderer = renderer;
@@ -67,35 +74,58 @@ internal sealed class VtGpu : IDisposable
         _pageRegions = new VkBufferImageCopy[uploadsPerFrame];
         _blitRegions = new VkImageBlit[uploadsPerFrame];
 
-        const VkImageUsageFlags usage = VkImageUsageFlags.TransferSrcBit | VkImageUsageFlags.TransferDstBit | VkImageUsageFlags.SampledBit;
-        _pool = new SimpleVkTexture("EarthStream_PagePool", renderer.Allocator, PageLayout.PageSize, PageLayout.PageSize, 1,
-            PoolFormat, PoolMips, slotCount, cubeMap: false, usage);
-        _tables = new SimpleVkTexture("EarthStream_PageTables", renderer.Allocator, ClipStack.TableSize, ClipStack.TableSize, 1,
-            TableFormat, 1, ClipStack.TableCount, cubeMap: false, VkImageUsageFlags.TransferDstBit | VkImageUsageFlags.SampledBit);
-        PoolBytes = (long)renderer.Device.GetImageMemoryRequirements(_pool.VkImage).Size.Bytes;
-
         // Pages first, then every table layer: the first frame uploads all 42 (zeros included), later frames fewer.
         _tableStagingOffset = (long)uploadsPerFrame * PageLayout.PageBytes;
         long stagingBytes = _tableStagingOffset + (long)ClipStack.TableCount * ClipStack.BytesPerTable;
         int frames = renderer.MaxFramesInFlight;
-        _staging = new BufferEx[frames];
-        _stagingMemory = new MappedMemory[frames];
-        for (int i = 0; i < frames; i++)
+        var staging = new BufferEx?[frames];
+        var stagingMemory = new MappedMemory[frames];
+        int mapped = 0;
+        SimpleVkTexture? pool = null, tables = null;
+        int poolHandle = -1, tableHandle = -1;
+        try
         {
-            string name = $"EarthStream_Staging{i}";
-            _staging[i] = renderer.Allocator.CreateBuffer(new BufferEx.CreateInfo
+            const VkImageUsageFlags usage = VkImageUsageFlags.TransferSrcBit | VkImageUsageFlags.TransferDstBit | VkImageUsageFlags.SampledBit;
+            pool = new SimpleVkTexture("EarthStream_PagePool", renderer.Allocator, PageLayout.PageSize, PageLayout.PageSize, 1,
+                PoolFormat, PoolMips, slotCount, cubeMap: false, usage);
+            tables = new SimpleVkTexture("EarthStream_PageTables", renderer.Allocator, ClipStack.TableSize, ClipStack.TableSize, 1,
+                TableFormat, 1, ClipStack.TableCount, cubeMap: false, VkImageUsageFlags.TransferDstBit | VkImageUsageFlags.SampledBit);
+            PoolBytes = (long)renderer.Device.GetImageMemoryRequirements(pool.VkImage).Size.Bytes;
+
+            for (int i = 0; i < frames; i++)
             {
-                Name = name,
-                BufferSize = ByteSize.Of(stagingBytes),
-                BufferUsage = VkBufferUsageFlags.TransferSrcBit,
-                AllocRequiredProperties = VkMemoryPropertyFlags.HostVisibleBit | VkMemoryPropertyFlags.HostCoherentBit,
-            });
-            renderer.Device.SetDebugName(_staging[i].VkBuffer, name);
-            _stagingMemory[i] = _staging[i].Map();
+                string name = $"EarthStream_Staging{i}";
+                BufferEx buffer = renderer.Allocator.CreateBuffer(new BufferEx.CreateInfo
+                {
+                    Name = name,
+                    BufferSize = ByteSize.Of(stagingBytes),
+                    BufferUsage = VkBufferUsageFlags.TransferSrcBit,
+                    AllocRequiredProperties = VkMemoryPropertyFlags.HostVisibleBit | VkMemoryPropertyFlags.HostCoherentBit,
+                });
+                staging[i] = buffer;
+                renderer.Device.SetDebugName(buffer.VkBuffer, name);
+                stagingMemory[i] = buffer.Map();
+                mapped = i + 1;
+            }
+
+            poolHandle = textures.BindTexture(pool.VkImageView, VkImageLayout.General);
+            tableHandle = textures.BindTexture(tables.VkImageView, VkImageLayout.General);
+        }
+        catch
+        {
+            // Nothing has been recorded against these yet, but the retire queue is still the one safe place to free
+            // GPU objects from here; it also returns the bindless slots that were taken.
+            RetireParts(textures, pool, poolHandle, tables, tableHandle, new StagingRelease(staging, stagingMemory, mapped));
+            throw;
         }
 
-        PoolHandle = textures.BindTexture(_pool.VkImageView, VkImageLayout.General);
-        TableHandle = textures.BindTexture(_tables.VkImageView, VkImageLayout.General);
+        _pool = pool;
+        _tables = tables;
+        _staging = staging;
+        _stagingMemory = stagingMemory;
+        _stagingRelease = new StagingRelease(staging, stagingMemory, frames);
+        PoolHandle = poolHandle;
+        TableHandle = tableHandle;
     }
 
     /// <summary>
@@ -118,7 +148,7 @@ internal sealed class VtGpu : IDisposable
         if (pages == 0 && tables == 0)
             return false;
 
-        VkBuffer buffer = _staging[frameIndex].VkBuffer;
+        VkBuffer buffer = _staging[frameIndex]!.Value.VkBuffer; // every slot exists once the constructor returned
 
         // Write after read: the previous frames sampled these images; write after write: their copies.
         GlobalBarrier(commandBuffer,
@@ -287,20 +317,53 @@ internal sealed class VtGpu : IDisposable
         if (_disposed)
             return;
         _disposed = true;
-        RetiredResourceQueue.Retire(_pool, _textures, PoolHandle);
-        RetiredResourceQueue.Retire(_tables, _textures, TableHandle);
-        RetiredResourceQueue.Retire(new StagingRelease(_staging, _stagingMemory));
+        RetireParts(_textures, _pool, PoolHandle, _tables, TableHandle, _stagingRelease);
     }
 
-    /// <summary>Unmaps and frees the staging ring when the retire queue gets to it.</summary>
-    private sealed class StagingRelease(BufferEx[] buffers, MappedMemory[] memory) : IDisposable
+    /// <summary>
+    /// Queues every part that exists for release. Each Retire call is separate, so one that throws does not keep
+    /// the others from being queued; the first failure is rethrown at the end.
+    /// </summary>
+    private static void RetireParts(GpuTextureSystem textures, SimpleVkTexture? pool, int poolHandle,
+        SimpleVkTexture? tables, int tableHandle, StagingRelease staging)
     {
+        Exception? first = null;
+        void Queue(Action retire)
+        {
+            try
+            {
+                retire();
+            }
+            catch (Exception ex)
+            {
+                first ??= ex;
+            }
+        }
+
+        if (pool != null || poolHandle >= 0)
+            Queue(() => RetiredResourceQueue.Retire(pool, poolHandle >= 0 ? textures : null, poolHandle));
+        if (tables != null || tableHandle >= 0)
+            Queue(() => RetiredResourceQueue.Retire(tables, tableHandle >= 0 ? textures : null, tableHandle));
+        if (staging.HasAny)
+            Queue(() => RetiredResourceQueue.Retire(staging));
+        if (first != null)
+            throw first;
+    }
+
+    /// <summary>Unmaps and frees the staging ring (or the part of it that was created) when the retire queue gets to it.</summary>
+    private sealed class StagingRelease(BufferEx?[] buffers, MappedMemory[] memory, int mappedCount) : IDisposable
+    {
+        public bool HasAny => buffers.Any(b => b != null);
+
         public void Dispose()
         {
             for (int i = 0; i < buffers.Length; i++)
             {
-                memory[i].Unmap();
-                buffers[i].Dispose();
+                if (buffers[i] is not { } buffer)
+                    continue;
+                if (i < mappedCount)
+                    memory[i].Unmap();
+                buffer.Dispose();
             }
         }
     }

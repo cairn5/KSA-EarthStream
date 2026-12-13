@@ -75,8 +75,31 @@ public sealed record EarthStreamConfig
     /// <summary>Overlay opacity over the terrain albedo, 0..1.</summary>
     public float DebugOpacity { get; init; } = 0.6f;
 
-    /// <summary>Show the small EarthStream window (debug mode toggle and status).</summary>
+    /// <summary>Show the small EarthStream window (debug mode toggle and status) at start-up.</summary>
     public bool ShowWindow { get; init; } = true;
+
+    /// <summary>Key chord that shows or hides the EarthStream window, e.g. "Ctrl+Shift+E"; empty or "none" = no hotkey.</summary>
+    public string WindowHotkey { get; init; } = "Ctrl+Shift+E";
+
+    /// <summary>
+    /// First-launch safety net: only the Planet.frag swap is installed, compiled with the debug overlays and showing
+    /// the anchored checker. No imagery streaming, so no page pool, no IO threads and no pyramid reads.
+    /// </summary>
+    public bool SafeMode { get; init; }
+
+    /// <summary>
+    /// The imagery runtime stays asleep (no layers opened, no GPU memory) until the camera is within this many km
+    /// of the body's mean surface. Above ~26,000 km the shader fades the imagery out anyway.
+    /// </summary>
+    public double ActivationAltitudeKm { get; init; } = 30_000;
+
+    /// <summary>
+    /// The settings actually used: with <see cref="SafeMode"/> on, the overlay-only variant with the checker and no
+    /// streaming, whatever the other keys say. Without it, the config unchanged.
+    /// </summary>
+    public EarthStreamConfig Effective() => SafeMode
+        ? this with { Variant = ShaderVariant.DebugOverlays, DebugMode = DebugMode.Checker, Streaming = false }
+        : this;
 
     /// <summary>Parses the [EarthStream] table of a mod.toml text. Problems go to <paramref name="warnings"/>.</summary>
     public static EarthStreamConfig Parse(string tomlText, List<string> warnings)
@@ -123,6 +146,15 @@ public sealed record EarthStreamConfig
                     break;
                 case "showWindow":
                     config = config with { ShowWindow = ReadBool(key, value, config.ShowWindow, warnings) };
+                    break;
+                case "windowHotkey":
+                    config = config with { WindowHotkey = ReadHotkey(key, value, config.WindowHotkey, warnings) };
+                    break;
+                case "safeMode":
+                    config = config with { SafeMode = ReadBool(key, value, config.SafeMode, warnings) };
+                    break;
+                case "activationAltitudeKm":
+                    config = config with { ActivationAltitudeKm = Math.Clamp(ReadFloat(key, value, (float)config.ActivationAltitudeKm, warnings), 10f, 1_000_000f) };
                     break;
                 case "pyramid":
                     // Empty is allowed here: it means <dataRoot>\pyramid.
@@ -196,6 +228,14 @@ public sealed record EarthStreamConfig
         _ => null,
     };
 
+    private static string ReadHotkey(string key, TomlValue value, string fallback, List<string> warnings)
+    {
+        if (value is TomlString s && (Hotkey.IsNone(s.Value) || Hotkey.Parse(s.Value) != null))
+            return s.Value.Trim();
+        warnings.Add($"'{key}' = {value.SerializedValue} is not a key chord like \"Ctrl+Shift+E\" (or \"none\"); keeping '{fallback}'");
+        return fallback;
+    }
+
     private static string ReadString(string key, TomlValue value, string fallback, List<string> warnings)
     {
         if (value is TomlString s && !string.IsNullOrWhiteSpace(s.Value))
@@ -246,4 +286,46 @@ public sealed record EarthStreamConfig
         warnings.Add($"'{key}' = {value.SerializedValue} is not a known value; keeping {fallback}");
         return fallback;
     }
+}
+
+/// <summary>
+/// A key chord from mod.toml: optional Ctrl, Shift and Alt plus one key named as Dear ImGui names it ("E", "F7",
+/// "Backslash"...). Pure text handling; the window maps <see cref="Key"/> to the game's ImGuiKey.
+/// </summary>
+public sealed record Hotkey(bool Ctrl, bool Shift, bool Alt, string Key)
+{
+    public static bool IsNone(string text) => string.IsNullOrWhiteSpace(text) || text.Trim().Equals("none", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Parses "Ctrl+Shift+E" style text (any case, spaces allowed); null if it is not one key plus modifiers.</summary>
+    public static Hotkey? Parse(string text)
+    {
+        if (IsNone(text))
+            return null;
+        bool ctrl = false, shift = false, alt = false;
+        string? key = null;
+        foreach (string raw in text.Split('+'))
+        {
+            string part = raw.Trim();
+            switch (part.ToLowerInvariant())
+            {
+                case "ctrl" or "control":
+                    ctrl = true;
+                    break;
+                case "shift":
+                    shift = true;
+                    break;
+                case "alt":
+                    alt = true;
+                    break;
+                default:
+                    if (part.Length == 0 || key != null || !part.All(char.IsLetterOrDigit))
+                        return null;
+                    key = part.Length == 1 ? part.ToUpperInvariant() : char.ToUpperInvariant(part[0]) + part[1..];
+                    break;
+            }
+        }
+        return key == null ? null : new Hotkey(ctrl, shift, alt, key);
+    }
+
+    public override string ToString() => (Ctrl ? "Ctrl+" : "") + (Shift ? "Shift+" : "") + (Alt ? "Alt+" : "") + Key;
 }

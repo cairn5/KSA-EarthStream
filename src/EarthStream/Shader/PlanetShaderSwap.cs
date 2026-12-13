@@ -4,6 +4,7 @@ using Brutal.ShaderCApi;
 using Brutal.VulkanApi;
 using HarmonyLib;
 using KSA;
+using KSA.Rendering;
 using RenderCore;
 using RenderCore.Shaders;
 
@@ -20,11 +21,16 @@ namespace EarthStream.Shader;
 /// both the plain and the tessellation pipelines use ours. The constructor runs again on every system swap; the
 /// swap is then already in place and nothing is recompiled.</item>
 /// <item>Prefix and postfix on ShaderReference.DoLoad (shader reload), filtered to PlanetFrag. DoLoad recompiles the
-/// stock file and destroys the module it replaces, which is ours while swapped, so the postfix forgets that handle,
-/// destroys the stock module we were holding, and splices again from the new stock text.</item>
+/// stock file and destroys the module it replaces. The prefix notes which module that is; the postfix releases
+/// whatever of ours DoLoad did not already destroy and splices again from the new stock text.</item>
 /// </list>
+/// Module ownership: EarthStream destroys only modules it created or displaced, only once no ShaderReference holds
+/// them, never one DoLoad has already destroyed, and always through the game's retire queue. A renderer never
+/// needs a module after building its pipelines (its stage lists do not own modules and are rebuilt from the
+/// references before every pipeline build), so this is safe while our pipelines still draw.
 /// Anything unexpected (patch target missing, anchor missing, compile error, another mod owning PlanetFrag) is
-/// logged and leaves the stock shader in place.
+/// logged and leaves the stock shader in place; an exception inside a hook switches EarthStream off
+/// (<see cref="FailSoft"/>).
 /// </remarks>
 internal static class PlanetShaderSwap
 {
@@ -53,6 +59,9 @@ internal static class PlanetShaderSwap
     /// <summary>Splice inputs that already failed, so a failing splice is reported once, not on every system swap.</summary>
     private static string? _failedKey;
 
+    /// <summary>What DoLoad's prefix saw just before DoLoad replaced (and destroyed) the reference's module.</summary>
+    internal readonly record struct ReloadState(bool IsPlanetFrag, VkShaderModule? AboutToBeDestroyed);
+
     /// <summary>One line for the EarthStream window and the log.</summary>
     public static string Status { get; private set; } = "not installed";
 
@@ -65,6 +74,12 @@ internal static class PlanetShaderSwap
             return _swapped.Shader is VkShaderModule current && current.VkHandle == ours.VkHandle;
         }
     }
+
+    /// <summary>
+    /// True once our module has been in place at least once this session. From then on a pipeline built from it may
+    /// still be drawing even after a restore, so the parameter channel keeps its block valid (see ParamsChannel).
+    /// </summary>
+    public static bool EverActive { get; private set; }
 
     /// <summary>Installs the hooks. Both must install, since a swap that DoLoad cannot see would leave a dead handle.</summary>
     public static bool Install(Harmony harmony, string library, ShaderVariant variant)
@@ -94,6 +109,8 @@ internal static class PlanetShaderSwap
 
     private static void RendererCtorPrefix()
     {
+        if (FailSoft.Disabled)
+            return;
         try
         {
             _rendererSeen = true;
@@ -102,53 +119,55 @@ internal static class PlanetShaderSwap
         catch (Exception ex)
         {
             Status = "stock (error)";
-            Log.Error($"Planet shader swap failed, Planet.frag stays stock: {ex}");
+            FailSoft.Trip("PlanetRenderer constructor prefix (Planet.frag swap)", ex);
         }
     }
 
-    private static void DoLoadPrefix(ShaderReference __instance, out bool __state)
+    private static void DoLoadPrefix(ShaderReference __instance, out ReloadState __state)
     {
-        // Remember whether the module DoLoad is about to destroy is ours.
-        __state = false;
-        try
-        {
-            __state = __instance.Id == ShaderId && _ours is VkShaderModule ours
-                      && __instance.Shader is VkShaderModule current && current.VkHandle == ours.VkHandle;
-        }
-        catch (Exception ex)
-        {
-            Log.WarnOnce("doload-prefix", $"Shader reload prefix failed: {ex.Message}");
-        }
-    }
-
-    private static void DoLoadPostfix(ShaderReference __instance, bool __state)
-    {
-        if (__instance.Id != ShaderId || !_rendererSeen)
+        __state = default;
+        if (FailSoft.Disabled)
             return;
         try
         {
-            if (__state)
-            {
-                // DoLoad destroyed ours; the stock module we held is now superseded by its fresh compile.
-                _ours = null;
-                _swapped = null;
-                DestroyHeldStock();
-            }
+            if (__instance.Id == ShaderId)
+                __state = new ReloadState(true, __instance.Shader);
+        }
+        catch (Exception ex)
+        {
+            FailSoft.Trip("ShaderReference.DoLoad prefix (PlanetFrag)", ex);
+        }
+    }
+
+    private static void DoLoadPostfix(ShaderReference __instance, ReloadState __state)
+    {
+        if (FailSoft.Disabled || !__state.IsPlanetFrag || !_rendererSeen)
+            return;
+        try
+        {
+            // DoLoad destroyed the module the reference held (ours while swapped). Release the rest of ours: the
+            // displaced stock module, now superseded by the fresh compile, and ours if DoLoad did not take it.
+            ReleaseSwap(alreadyDestroyed: __state.AboutToBeDestroyed);
             _failedKey = null; // the stock text may have changed, so a failed splice is worth another try
             EnsureSwapped("Planet.frag reloaded");
         }
         catch (Exception ex)
         {
             Status = "stock (error)";
-            Log.Error($"Re-applying the Planet.frag swap after a reload failed, Planet.frag stays stock: {ex}");
+            FailSoft.Trip("ShaderReference.DoLoad postfix (PlanetFrag)", ex);
         }
     }
 
     /// <summary>Compiles the splice for the current stock Planet.frag and swaps it in, unless it already is.</summary>
     private static void EnsureSwapped(string reason)
     {
-        if (IsActive)
+        if (IsActive || FailSoft.Disabled)
             return;
+
+        // Our bookkeeping names modules that are no longer in place (something replaced the reference's module
+        // without going through DoLoad). Release them before a new swap overwrites the fields.
+        if (_ours != null || _heldStock != null)
+            ReleaseSwap(alreadyDestroyed: null);
 
         ShaderReference? reference = TryGetReference();
         if (reference == null)
@@ -204,33 +223,77 @@ internal static class PlanetShaderSwap
             return;
         }
 
-        _setShader!(reference, ours);
+        try
+        {
+            _setShader!(reference, ours);
+        }
+        catch
+        {
+            RetireModule(ours); // never referenced by anything
+            throw;
+        }
         _heldStock = stock;
         _ours = ours;
         _swapped = reference;
+        EverActive = true;
         Status = $"active ({_variant})";
         Log.Info($"Planet.frag swapped for the EarthStream splice ({_variant}, {reason}).");
     }
 
-    /// <summary>Puts Core's module back. Ours is not destroyed: pipelines built from it may still be alive.</summary>
+    /// <summary>
+    /// Puts Core's module back and releases ours. Pipelines already built from ours keep drawing until the renderer
+    /// rebuilds them; they no longer need the module itself, and the parameter channel keeps feeding them an
+    /// "EarthStream off" block, so they draw stock colours meanwhile.
+    /// </summary>
     public static void Restore()
     {
         if (IsActive && _heldStock is VkShaderModule stock)
         {
             _setShader!(_swapped!, stock);
+            _heldStock = null; // Core's again
             Log.Info("Planet.frag restored to stock.");
         }
-        _heldStock = null;
-        _ours = null;
-        _swapped = null;
-        Status = "stock (restored)";
+        ReleaseSwap(alreadyDestroyed: null);
+        Status = FailSoft.Disabled ? "stock (EarthStream off after an error)" : "stock (restored)";
     }
 
-    private static void DestroyHeldStock()
+    /// <summary>
+    /// Forgets the swap and queues our modules for destruction: each one unless DoLoad has already destroyed it
+    /// (<paramref name="alreadyDestroyed"/>) or a ShaderReference still holds it.
+    /// </summary>
+    private static void ReleaseSwap(VkShaderModule? alreadyDestroyed)
     {
-        if (_heldStock is VkShaderModule stale)
-            Program.GetRenderer()?.Device.DestroyShaderModule(stale, null);
+        VkShaderModule? ours = _ours, held = _heldStock;
+        ShaderReference? swapped = _swapped;
+        _ours = null;
         _heldStock = null;
+        _swapped = null;
+
+        VkShaderModule? inUse = swapped?.Shader;
+        VkShaderModule? registered = TryGetReference()?.Shader;
+        foreach (VkShaderModule? module in new[] { ours, held })
+        {
+            if (module is not VkShaderModule m || m.IsNull())
+                continue;
+            if (Same(m, alreadyDestroyed) || Same(m, inUse) || Same(m, registered))
+                continue;
+            RetireModule(m);
+        }
+    }
+
+    private static bool Same(VkShaderModule a, VkShaderModule? b) => b is VkShaderModule other && other.VkHandle == a.VkHandle;
+
+    /// <summary>Destroys a module once no frame in flight can be building with it (the game's retire queue).</summary>
+    private static void RetireModule(VkShaderModule module)
+    {
+        if (Program.GetRenderer() == null)
+            return; // shutting down: the device goes with the process
+        RetiredResourceQueue.Retire(new ModuleRelease(module));
+    }
+
+    private sealed class ModuleRelease(VkShaderModule module) : IDisposable
+    {
+        public void Dispose() => Program.GetRenderer()?.Device.DestroyShaderModule(module, null);
     }
 
     private static ShaderReference? TryGetReference()

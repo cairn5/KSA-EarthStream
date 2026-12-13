@@ -14,7 +14,10 @@ namespace EarthStream;
 /// <summary>
 /// StarMap entry point. At immediate load it reads the [EarthStream] table of mod.toml and installs the Harmony
 /// patches: the Planet.frag swap (<see cref="PlanetShaderSwap"/>), the parameter channel
-/// (<see cref="ParamsChannel"/>) and the imagery streaming (<see cref="VtRuntime"/>). Every step fails soft: whatever cannot install is logged and the game stays stock.
+/// (<see cref="ParamsChannel"/>) and the imagery streaming (<see cref="VtRuntime"/>). Every step fails soft: whatever
+/// cannot install is logged and the game stays stock, and an exception inside any hook later switches EarthStream
+/// off for the session (<see cref="FailSoft"/>). With <c>safeMode = true</c> only the shader swap is installed,
+/// showing the debug checker, with no imagery streaming.
 /// </summary>
 [StarMapMod]
 public sealed class EarthStreamMod
@@ -50,18 +53,22 @@ public sealed class EarthStreamMod
 
         var warnings = new List<string>();
         string tomlPath = Path.Combine(modDir, "mod.toml");
-        EarthStreamConfig config = File.Exists(tomlPath)
+        EarthStreamConfig parsed = File.Exists(tomlPath)
             ? EarthStreamConfig.Parse(File.ReadAllText(tomlPath), warnings)
             : new EarthStreamConfig();
         foreach (string w in warnings)
             Log.Warning("Config: " + w);
+        EarthStreamConfig config = parsed.Effective();
+        if (config.SafeMode)
+            Log.Info("safeMode = true: only the Planet.frag swap is installed, with the debug overlays and the anchored checker; "
+                     + "no imagery streaming. Set safeMode = false in mod.toml once this launch looks right.");
         Log.Info($"Config: body {config.Body}, data {config.DataRoot}, injection {config.ShaderInjection}, variant {config.Variant}, "
-                 + $"debug {config.DebugMode}, streaming {config.Streaming}.");
+                 + $"debug {config.DebugMode}, streaming {config.Streaming}, safe mode {config.SafeMode}.");
 
         ParamsChannel.BodyId = config.Body;
         ParamsChannel.DebugMode = config.DebugMode;
         ParamsChannel.DebugOpacity = config.DebugOpacity;
-        DebugWindow.Enabled = config.ShowWindow;
+        DebugWindow.Configure(config.ShowWindow, config.WindowHotkey);
 
         if (!config.ShaderInjection)
         {
@@ -88,7 +95,14 @@ public sealed class EarthStreamMod
         }
         Log.Info("Patches installed: Planet.frag swap and parameter channel.");
 
-        // Imagery is optional on top: if it cannot install, the overlays still work.
+        if (config.SafeMode)
+        {
+            Log.Info("Safe mode: imagery streaming is not installed.");
+            return;
+        }
+
+        // Imagery is optional on top: if it cannot install, the overlays still work. Installing only patches the
+        // frame hook; nothing is opened or allocated until the camera nears the body with the swap active.
         try
         {
             VtRuntime.Install(_harmony, config);
@@ -119,7 +133,18 @@ public sealed class EarthStreamMod
     }
 
     [StarMapAfterGui]
-    public void OnAfterGui(double deltaTime) => DebugWindow.Draw();
+    public void OnAfterGui(double deltaTime)
+    {
+        try
+        {
+            DebugWindow.Draw();
+        }
+        catch (Exception ex)
+        {
+            // DebugWindow catches its own failures; this only guards StarMap's loop against a bug in that guard.
+            Log.WarnOnce("after-gui", $"EarthStream GUI callback failed: {ex.Message}");
+        }
+    }
 
     [StarMapUnload]
     public void OnUnload()

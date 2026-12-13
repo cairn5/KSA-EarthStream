@@ -17,6 +17,41 @@ public class ScenarioLoaderTests
         Assert.Contains(all, s => s.Name == "starbase-checker");
         Assert.Contains(all, s => s.Name == "starbase-descent");
         Assert.Contains(all, s => s.Name == "gulf-overview");
+        Assert.Contains(all, s => s.Name == "smoke");
+    }
+
+    [Fact]
+    public void SmokeIsTheShortestPossibleRun()
+    {
+        IReadOnlyList<Scenario> all = ScenarioLoader.LoadAll(ShippedJson);
+        Scenario smoke = all.Single(s => s.Name == "smoke");
+
+        Pose p = Assert.Single(smoke.Poses);
+        Assert.Equal(25.9967, p.Latitude, 6);
+        Assert.Equal(-97.1544, p.Longitude, 6);
+        Assert.Equal(1500, p.Altitude);
+        Assert.Equal(-90, p.Pitch);
+        Assert.Null(smoke.Sun);          // no time warp
+        Assert.Null(smoke.Save);         // the sandbox the profile boots into
+        Assert.False(smoke.MoveVehicle);
+
+        // Nothing else waits fewer frames in total.
+        static int Frames(Scenario s) => s.Timing.BootFrames + s.Poses.Count * (s.Timing.HoldFrames + s.Timing.SettleFrames + s.Timing.WarmFrames);
+        Assert.All(all.Where(s => s.Name != "smoke"), s => Assert.True(Frames(smoke) < Frames(s), s.Name));
+    }
+
+    [Fact]
+    public void ShippedSunTargetsAreReachableInDecemberAndFallBackToNoonExplicitly()
+    {
+        const double solsticeDeclination = -23.44;
+        foreach (Scenario s in ScenarioLoader.LoadAll(ShippedJson).Where(s => s.Sun is not null))
+        {
+            SunTarget sun = s.Sun!;
+            double peak = 90 - Math.Abs(sun.Latitude - solsticeDeclination);
+            Assert.True(sun.ElevationDeg <= peak - 2, $"{s.Name}: {sun.ElevationDeg} deg vs a December peak of {peak:F1}");
+            Assert.InRange(sun.ElevationDeg, 30, 35);
+            Assert.Equal(SunFallback.Noon, sun.IfUnreachable);
+        }
     }
 
     [Fact]
@@ -36,6 +71,8 @@ public class ScenarioLoaderTests
         Assert.Contains(s.Poses, p => p.Altitude == 30 && p.Pitch > -90);
         Assert.NotNull(s.Sun);
         Assert.Equal(25.9967, s.Sun!.Latitude, 6); // defaults to the first pose
+        Assert.Equal(35, s.Sun.ElevationDeg);
+        Assert.Equal(2.0, s.Sun.OvershootToleranceDeg);
     }
 
     [Fact]
@@ -92,6 +129,8 @@ public class ScenarioLoaderTests
     [InlineData("""{ "scenarios": [ { "name": "s", "timing": { "screenshotFlags": "warm=5" }, "poses": [ { "name": "p", "lat": 0, "lon": 0, "alt": 1 } ] } ] }""", "screenshotFlags")]
     [InlineData("""{ "scenarios": [ { "name": "s", "sun": { "elevationDeg": 45, "phase": "noon" }, "poses": [ { "name": "p", "lat": 0, "lon": 0, "alt": 1 } ] } ] }""", "phase")]
     [InlineData("""{ "scenarios": [ { "name": "s", "poses": [ { "name": "p", "lat": "north", "lon": 0, "alt": 1 } ] } ] }""", "expected a number")]
+    [InlineData("""{ "scenarios": [ { "name": "s", "sun": { "elevationDeg": 35, "ifUnreachable": "never" }, "poses": [ { "name": "p", "lat": 0, "lon": 0, "alt": 1 } ] } ] }""", "ifUnreachable")]
+    [InlineData("""{ "scenarios": [ { "name": "s", "sun": { "elevationDeg": 35, "overshootToleranceDeg": 30 }, "poses": [ { "name": "p", "lat": 0, "lon": 0, "alt": 1 } ] } ] }""", "overshootToleranceDeg")]
     [InlineData("""{ "scenarios": [ { "name": "s", "poses": [ { "name": "p", "lat": 0, "lon": 0, "alt": 1 } ] }, ] }""", "not valid JSON")]
     public void InvalidFilesFailWithThePath(string json, string expectedFragment)
     {

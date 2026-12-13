@@ -69,6 +69,12 @@
 #define ES_TABLE_MIN_LEVEL      5
 #define ES_TABLE_FACE_SLOTS     3
 
+// Pool sampling (src/EarthStream/Gpu/PoolSampling.cs): mips in the pool, the coarsest mip read (its gutter is one
+// texel) and the most explicit-LOD taps one anisotropic sample spreads over.
+#define ES_POOL_MIPS            4
+#define ES_POOL_MAX_LOD         3
+#define ES_MAX_ANISO_TAPS       4
+
 vec4 EsSlot(int k)
 {
     return UVOffsetsBuffer.biomeMaterialOffsets[ES_FIRST_ROW + (k >> 4)][k & 15];
@@ -252,22 +258,69 @@ vec3 EsPoolCoord(uint entry, int tableLevel, ivec2 page, vec2 local)
     return vec3(uv, float(entry & 0x1FFFu));
 }
 
-// One trilinear/anisotropic sample of a resident page. The gradients are the face-uv derivatives scaled to this
-// page's image, so the hardware picks the mip and anisotropy from the true footprint, wherever the call sits in
-// non-uniform control flow.
+// Pool reads never let a filter footprint leave the 256² page image. The only linear sampler the planet shader
+// has is linearRepeatSampler, so a hardware trilinear/anisotropic footprint wider than the gutter would wrap to
+// the far edge of the image, which shows a different part of the planet: a seam grid at page borders. Instead the
+// mip is chosen here and capped at ES_POOL_MAX_LOD (one gutter texel left), and anisotropy is spread over a few
+// explicit-LOD taps (explicit-LOD lookups have no derivatives, so the sampler's own anisotropy does not apply).
+// Each tap is clamped to [r, 256 - r] texels, r = half a texel of the coarser mip it blends: its bilinear
+// footprint then stays inside the image on both mips, which is what clamp-to-edge would give. A tap centred
+// anywhere on the payload never needs the clamp; only taps pushed out along a long footprint axis do.
+// tools/ShaderCheck replays this function (PoolSamplingSelfTest).
+
+// Half a texel of mip ceil(lod), in mip-0 texels: how far a bilinear tap at lod reaches on its coarser mip.
+float EsPoolTapReach(float lod)
+{
+    return 0.5 * exp2(ceil(lod));
+}
+
+vec4 EsPoolTap(int poolHandle, vec2 texel, float layer, float lod)
+{
+    float reach = EsPoolTapReach(lod);
+    vec2 p = clamp(texel, vec2(reach), vec2(float(ES_PAGE_SIZE) - reach));
+    return textureLod(sampler2DArray(globalTextureArrays[poolHandle], linearRepeatSampler),
+                      vec3(p / float(ES_PAGE_SIZE), layer), lod);
+}
+
+// One filtered read of a pool layer. coord is EsPoolCoord's (image uv, layer); gx/gy are the screen-space
+// derivatives of the image position in mip-0 texels.
+vec4 EsSamplePool(int poolHandle, vec3 coord, vec2 gx, vec2 gy)
+{
+    float lx = length(gx), ly = length(gy);
+    vec2 majorAxis = lx >= ly ? gx : gy;
+    float majorLen = max(lx, ly);
+    float minorLen = min(lx, ly);
+    float taps = clamp(ceil(majorLen / max(minorLen, 1e-6)), 1.0, float(ES_MAX_ANISO_TAPS));
+    float lod = clamp(log2(max(majorLen / taps, 1e-6)), 0.0, float(ES_POOL_MAX_LOD));
+    vec2 centre = coord.xy * float(ES_PAGE_SIZE);
+
+    vec4 sum = vec4(0.0);
+    for (int i = 0; i < ES_MAX_ANISO_TAPS; i++)
+    {
+        if (float(i) >= taps)
+            break;
+        float t = (float(i) + 0.5) / taps - 0.5;
+        sum += EsPoolTap(poolHandle, centre + majorAxis * t, coord.z, lod);
+    }
+    return sum / taps;
+}
+
+// One filtered sample of a resident page. The gradients are the face-uv derivatives scaled to this page's image,
+// taken before any per-fragment branch, so the footprint is the true one wherever the call sits.
 vec4 EsSampleEntry(EsVtContext c, uint entry, int tableLevel, ivec2 page, vec2 local)
 {
     vec3 coord = EsPoolCoord(entry, tableLevel, page, local);
-    float k = exp2(float(EsEntryLevel(entry))) * (float(ES_PAGE_PAYLOAD) / float(ES_PAGE_SIZE));
-    return textureGrad(sampler2DArray(globalTextureArrays[c.poolHandle], linearRepeatSampler), coord, c.duvdx * k, c.duvdy * k);
+    float k = exp2(float(EsEntryLevel(entry))) * float(ES_PAGE_PAYLOAD); // face uv -> mip-0 texels
+    return EsSamplePool(c.poolHandle, coord, c.duvdx * k, c.duvdy * k);
 }
 
-// The level whose texels match the pixel footprint (aniso 8, like the sampler): the minor axis decides, unless
-// the footprint is more than 8:1, then major / 8 does. A texel at level L spans 1 / (240 * 2^L) of the face.
+// The level whose texels match the pixel footprint, with the same anisotropy EsSamplePool spreads: the minor axis
+// decides, unless the footprint is more than ES_MAX_ANISO_TAPS:1, then major / taps does. A texel at level L spans
+// 1 / (240 * 2^L) of the face.
 float EsWantedLevel(EsVtContext c)
 {
     float lx = length(c.duvdx), ly = length(c.duvdy);
-    float footprint = max(max(min(lx, ly), max(lx, ly) / 8.0), 1e-30);
+    float footprint = max(max(min(lx, ly), max(lx, ly) / float(ES_MAX_ANISO_TAPS)), 1e-30);
     return -log2(footprint * float(ES_PAGE_PAYLOAD));
 }
 
@@ -355,7 +408,7 @@ EsVtSample EsSampleVirtualTexture(vec3 stockColor)
         if (EsTableEntry(c, 6, coarseEntry, coarsePage, coarseLocal) == ES_ENTRY_VALID)
         {
             vec3 coord = EsPoolCoord(coarseEntry, 6, coarsePage, coarseLocal);
-            vec4 coarse = textureLod(sampler2DArray(globalTextureArrays[c.poolHandle], linearRepeatSampler), coord, 2.0);
+            vec4 coarse = EsPoolTap(c.poolHandle, coord.xy * float(ES_PAGE_SIZE), coord.z, 2.0);
             float ratio = clamp(EsLuma(stockColor) / max(EsLuma(coarse.rgb), 1e-4), 0.5, 2.0);
             gain *= mix(1.0, ratio, blend.z * coarse.a);
         }

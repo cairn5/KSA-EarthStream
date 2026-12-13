@@ -1,4 +1,7 @@
+using System.Collections;
 using System.Diagnostics;
+using System.Globalization;
+using System.Reflection;
 using Brutal.Logging;
 using Brutal.Numerics;
 using EarthStream.Driver.Core;
@@ -20,7 +23,17 @@ internal sealed class KsaGameHost(string outputDir) : IGameHost
 
     private const string LogPrefix = "[EarthStream.Driver] ";
 
-    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    /// <summary>
+    /// One clock for the whole driver, started when the assembly is first used (mod load), so the
+    /// "+N s" in every log line and the runner's wall seconds count from the same moment.
+    /// </summary>
+    private static readonly Stopwatch Uptime = Stopwatch.StartNew();
+
+    // Popup keeps its open popups in a private static list; read by name for diagnostics only.
+    private static readonly FieldInfo? PopupListField =
+        typeof(Popup).GetField("Popups", BindingFlags.NonPublic | BindingFlags.Static);
+
+    private int _failedWrites;
 
     // Last observed size per screenshot path: a file only counts as finished once its size held
     // still across two frames and nothing else has it open.
@@ -29,13 +42,71 @@ internal sealed class KsaGameHost(string outputDir) : IGameHost
     /// <summary>Same folder ScreenshotCapture writes to (its own property is private).</summary>
     private static string ScreenshotsFolder => Path.Combine(Constants.DocumentsFolderPath, "exports", "screenshots");
 
-    public double WallSeconds => _clock.Elapsed.TotalSeconds;
+    public double WallSeconds => Uptime.Elapsed.TotalSeconds;
 
     public double SimTimeSeconds => Universe.GetElapsedSeconds();
 
-    public bool IsGameReady(string body) => Program.IsLoaded && Program.Instance is not null && FindBody(body) is not null;
+    public bool IsGameReady(string body)
+    {
+        if (!Program.IsLoaded || Program.Instance is null || FindBody(body) is null)
+            return false;
+        try
+        {
+            // The main viewport exists only once a game (sandbox or save) is running.
+            return Program.GetMainCamera() is not null;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
 
     public bool AnyPopupOpen => Popup.AnyOpen || VersionHistory.IsOpen;
+
+    public string DescribeState(string body)
+    {
+        var parts = new List<string>
+        {
+            Probe("loaded", () => Program.IsLoaded ? "yes" : "no"),
+            Probe("instance", () => Program.Instance is null ? "none" : "yes"),
+            Probe(body, () => FindBody(body) is null ? "missing" : "found"),
+            Probe("camera", () => Invariant($"{Program.GetMainCamera().CurrentAltitudeKm:F3} km")),
+            Probe("vehicle", () => Program.ControlledVehicle?.Id ?? "none"),
+            Probe("sim", () => Invariant($"{Universe.GetElapsedSeconds():F1} s")),
+            Probe("speed", () => Invariant($"{Universe.SimulationSpeed:G4}")),
+            Probe("paused", () => Universe.IsPaused() ? "yes" : "no"),
+            Probe("warp", () => Universe.IsAutoWarpActive ? "auto" : "no"),
+            Probe("capture", () => IsCaptureActive ? "active" : "no"),
+            Probe("changelog", () => VersionHistory.IsOpen ? "open" : "no"),
+            Probe("popups", OpenPopupNames),
+        };
+        return string.Join(", ", parts);
+    }
+
+    private static string Probe(string name, Func<string> read)
+    {
+        try
+        {
+            return $"{name}={read()}";
+        }
+        catch (Exception ex)
+        {
+            return $"{name}=?({ex.GetType().Name})";
+        }
+    }
+
+    private static string OpenPopupNames()
+    {
+        if (PopupListField?.GetValue(null) is not IEnumerable list)
+            return Popup.AnyOpen ? "some" : "none";
+        var names = new List<string>();
+        foreach (object? popup in list)
+        {
+            if (popup is not null)
+                names.Add(popup.GetType().Name);
+        }
+        return names.Count == 0 ? "none" : string.Join("+", names);
+    }
 
     public void LoadSave(string saveName) => GameSaves.LoadSaveGame(saveName);
 
@@ -144,19 +215,39 @@ internal sealed class KsaGameHost(string outputDir) : IGameHost
 
     public void WriteResult(DriverResult result)
     {
+        string final = Path.Combine(outputDir, DriverResult.FileName);
+        // Unique per process: a stale temp from a killed earlier run can never be renamed into place.
+        string temp = $"{final}.{Environment.ProcessId}.tmp";
+        bool last = result.Status != "running";
         try
         {
+            result.UpdatedUtc = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
             Directory.CreateDirectory(outputDir);
-            string final = Path.Combine(outputDir, DriverResult.FileName);
-            string temp = final + ".tmp";
-            // Write then rename, so the outer script never reads a half-written report.
+            // Write then rename, so a reader (run-windowed.ps1, or a person mid-run) never sees half a file.
             File.WriteAllText(temp, result.ToJson());
-            File.Move(temp, final, overwrite: true);
-            Log(DriverLogLevel.Info, $"result written to {final}");
+            // The rename fails while a reader holds the old file without delete sharing; the next
+            // write retries anyway, but the final one is worth a few short waits.
+            for (int attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    File.Move(temp, final, overwrite: true);
+                    break;
+                }
+                catch (IOException) when (attempt < (last ? 20 : 1))
+                {
+                    Thread.Sleep(last ? 50 : 5);
+                }
+            }
+            if (last)
+                Log(DriverLogLevel.Info, $"result written to {final} (status {result.Status})");
+            _failedWrites = 0;
         }
         catch (Exception ex)
         {
-            Log(DriverLogLevel.Error, $"could not write the result file to {outputDir}: {ex.Message}");
+            // Log the first failure of a streak and then every 20th, so a locked file cannot flood the log.
+            if (_failedWrites++ % 20 == 0 || last)
+                Log(DriverLogLevel.Warning, $"could not write the result file to {outputDir} ({_failedWrites} failure(s) in a row): {ex.Message}");
         }
     }
 
@@ -168,22 +259,30 @@ internal sealed class KsaGameHost(string outputDir) : IGameHost
 
     public void Log(DriverLogLevel level, string message) => Write(level, message);
 
-    /// <summary>Game-log output usable before a host exists (startup errors).</summary>
+    /// <summary>
+    /// Game-log output usable before a host exists (mod load, startup errors). Every line carries the
+    /// prefix, the local wall-clock time and the seconds since the driver loaded, so a step that
+    /// hangs is obvious from the gap between lines.
+    /// </summary>
     public static void Write(DriverLogLevel level, string message)
     {
+        string line = string.Create(CultureInfo.InvariantCulture,
+            $"{LogPrefix}{DateTime.Now:HH:mm:ss.fff} +{Uptime.Elapsed.TotalSeconds:F1}s {message}");
         switch (level)
         {
             case DriverLogLevel.Error:
-                DefaultCategory.Log.Error($"{LogPrefix}{message}");
+                DefaultCategory.Log.Error(line);
                 break;
             case DriverLogLevel.Warning:
-                DefaultCategory.Log.Warning($"{LogPrefix}{message}");
+                DefaultCategory.Log.Warning(line);
                 break;
             default:
-                DefaultCategory.Log.Info($"{LogPrefix}{message}");
+                DefaultCategory.Log.Info(line);
                 break;
         }
     }
+
+    private static string Invariant(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
 
     private static Celestial? FindBody(string name) => Universe.CurrentSystem?.Get(name) as Celestial;
 

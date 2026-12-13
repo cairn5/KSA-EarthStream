@@ -38,7 +38,8 @@
     Rewrite settings.toml even if it exists.
 
 .PARAMETER GameDir
-    Game install, used to read the game version for settings.toml.
+    Game install, used to read the game version for settings.toml and to list its Content\ mod
+    folders in the manifest.
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File scripts\new-test-profile.ps1 -Mods .\driver-mod
@@ -132,7 +133,7 @@ try {
         $enabled += $id
         Write-Host "Installed $m -> $full\mods\$id"
     }
-    $entries = Sync-EsManifest -InstancePath $full -Enable $enabled
+    $entries = Sync-EsManifest -InstancePath $full -Enable $enabled -ContentDir (Join-Path $GameDir 'Content')
     Write-Host "Manifest: $((($entries | ForEach-Object { if ($_.Enabled) { $_.Id } else { "$($_.Id) (off)" } }) -join ', '))"
     Write-Host ""
     Write-Host "Test profile ready: $full"

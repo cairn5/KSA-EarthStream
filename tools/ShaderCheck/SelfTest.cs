@@ -33,6 +33,7 @@ internal static class SelfTest
         ConfigParsing(options);
         HookTargets(options);
         StreamingSelfTest.Run(options, Check);
+        PoolSamplingSelfTest.Run(Check);
         Console.WriteLine(_failures == 0 ? "Self-test: all passed." : $"Self-test: {_failures} failure(s).");
         return _failures;
     }
@@ -214,6 +215,9 @@ internal static class SelfTest
             ("ES_TABLE_MIN_LEVEL", Streaming.ClipStack.MinLevel),
             ("ES_TABLE_FACE_SLOTS", Streaming.ClipStack.FaceSlots),
             ("ES_CLIP_ORIGIN_COUNT", Streaming.ClipStack.TableCount),
+            ("ES_POOL_MIPS", Gpu.PoolSampling.Mips),
+            ("ES_POOL_MAX_LOD", Gpu.PoolSampling.MaxLod),
+            ("ES_MAX_ANISO_TAPS", Gpu.PoolSampling.MaxAnisoTaps),
         ];
         foreach ((string glslName, int value) in vtPairs)
         {
@@ -376,7 +380,25 @@ internal static class SelfTest
 
         bool shipped = config.Variant == ShaderVariant.Streaming && config.Streaming
                        && config.PyramidPath == Path.Combine(@"D:\KSAData", "pyramid") && config.PoolPages == 1024;
-        Check(shipped, $"mod.toml ships the vt variant with streaming on (variant {config.Variant}, pyramid {config.PyramidPath}, pool {config.PoolPages})");
+        Check(shipped, $"mod.toml presets the vt variant with streaming on for after safe mode (variant {config.Variant}, pyramid {config.PyramidPath}, pool {config.PoolPages})");
+
+        // First in-game launch: safe mode on, so what actually runs is the swap with the checker and no streaming.
+        EarthStreamConfig effective = config.Effective();
+        Check(config.SafeMode && effective.Variant == ShaderVariant.DebugOverlays && effective.DebugMode == DebugMode.Checker
+              && !effective.Streaming && effective.ShaderInjection,
+            $"mod.toml ships safeMode = true: effective variant {effective.Variant}, debug {effective.DebugMode}, streaming {effective.Streaming}");
+        EarthStreamConfig unsafeMode = config with { SafeMode = false };
+        Check(unsafeMode.Effective() == unsafeMode, "safeMode = false leaves every other key as written");
+
+        warnings.Clear();
+        EarthStreamConfig keys = EarthStreamConfig.Parse(
+            "[EarthStream]\nsafeMode = true\nwindowHotkey = \"alt + F7\"\nactivationAltitudeKm = 5\n", warnings);
+        EarthStreamConfig badKey = EarthStreamConfig.Parse("[EarthStream]\nwindowHotkey = \"Ctrl+Shift\"\n", warnings);
+        Hotkey? chord = Hotkey.Parse(keys.WindowHotkey);
+        Check(keys.SafeMode && chord == new Hotkey(false, false, true, "F7") && keys.ActivationAltitudeKm == 10
+              && Hotkey.Parse("ctrl+shift+e") == new Hotkey(true, true, false, "E") && Hotkey.Parse("none") == null
+              && Hotkey.Parse("Ctrl+E+F") == null && badKey.WindowHotkey == "Ctrl+Shift+E" && warnings.Count == 1,
+            "safeMode, windowHotkey (\"alt + F7\" parses, \"Ctrl+Shift\" is refused with a warning) and activationAltitudeKm (clamped to 10)");
 
         warnings.Clear();
         EarthStreamConfig vt = EarthStreamConfig.Parse(

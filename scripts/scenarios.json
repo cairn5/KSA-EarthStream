@@ -1,5 +1,5 @@
 {
-  "description": "EarthStream windowed test scenarios, run by scripts/run-windowed.ps1 -Scenario <name> through the EarthStreamDriver mod. Plain JSON (no comments): Windows PowerShell reads it too. Angles in degrees, altitudes in metres; lon is east-positive (Starbase is -97.15). altitudeReference 'terrain' means above the local ground or sea surface, 'datum' means above mean radius plus ocean level (the game's CameraPose altitude). pitch -90 is straight down (nadir, taken as -89.9 internally). heading 0 is north, 90 east.",
+  "description": "EarthStream windowed test scenarios, run by scripts/run-windowed.ps1 -Scenario <name> through the EarthStreamDriver mod. Plain JSON (no comments): Windows PowerShell reads it too. Angles in degrees, altitudes in metres; lon is east-positive (Starbase is -97.15). altitudeReference 'terrain' means above the local ground or sea surface, 'datum' means above mean radius plus ocean level (the game's CameraPose altitude). pitch -90 is straight down (nadir, taken as -89.9 internally). heading 0 is north, 90 east. sun: the time warps forward until the sun stands at elevationDeg in that phase at lat/lon (default: the first pose); in December the sun peaks near 41 deg at Starbase and 37 deg at Houston, so the targets are 35 and 30 deg. ifUnreachable 'noon' warps to local noon (local midnight for a target below the day's low) when the target never occurs on the game's date, and the result records it as sun.outcome 'fallback-noon'; 'keep' leaves the time alone. overshootToleranceDeg is the elevation error accepted when the warp lands just past the target.",
   "defaults": {
     "body": "Earth",
     "altitudeReference": "terrain",
@@ -18,9 +18,17 @@
   },
   "scenarios": [
     {
+      "name": "smoke",
+      "description": "Shortest first run: boot into the sandbox, wait until the game is in flight, one nadir screenshot of Starbase OLM-A from 1500 m, exit. No time warp, no save.",
+      "timing": { "bootFrames": 120, "holdFrames": 20, "settleFrames": 90, "warmFrames": 60, "bootTimeoutSeconds": 300 },
+      "poses": [
+        { "name": "olm-a-1500m-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 1500, "heading": 0, "pitch": -90 }
+      ]
+    },
+    {
       "name": "starbase-checker",
       "description": "Starbase OLM-A (Pad A launch mount): nadir at 1500 m and 300 m, then oblique at 300 m and 30 m looking west over the pad. Used for the M0 smoke test and the M1 anchored-checkerboard check.",
-      "sun": { "elevationDeg": 45, "phase": "morning" },
+      "sun": { "elevationDeg": 35, "phase": "morning", "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
       "poses": [
         { "name": "olm-a-1500m-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 1500, "heading": 0, "pitch": -90 },
         { "name": "olm-a-300m-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 300, "heading": 0, "pitch": -90 },
@@ -31,7 +39,7 @@
     {
       "name": "starbase-descent",
       "description": "Nadir descent over Starbase OLM-A from 100 km to 50 m, for level transitions and residency checks.",
-      "sun": { "elevationDeg": 45, "phase": "morning" },
+      "sun": { "elevationDeg": 35, "phase": "morning", "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
       "poses": [
         { "name": "olm-a-100km-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 100000, "heading": 0, "pitch": -90 },
         { "name": "olm-a-20km-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 20000, "heading": 0, "pitch": -90 },
@@ -44,7 +52,7 @@
     {
       "name": "gulf-overview",
       "description": "Houston and the Gulf of Mexico coast: 400 km nadir and oblique (regional layer, coastline), 50 km nadir and oblique over Houston and Galveston Bay.",
-      "sun": { "elevationDeg": 40, "phase": "morning", "lat": 29.7604, "lon": -95.3698 },
+      "sun": { "elevationDeg": 30, "phase": "morning", "lat": 29.7604, "lon": -95.3698, "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
       "timing": { "settleFrames": 180 },
       "poses": [
         { "name": "houston-400km-nadir", "lat": 29.7604, "lon": -95.3698, "alt": 400000, "heading": 0, "pitch": -90 },

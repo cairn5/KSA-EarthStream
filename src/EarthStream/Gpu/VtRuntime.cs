@@ -15,23 +15,40 @@ using KSA;
 namespace EarthStream.Gpu;
 
 /// <summary>
-/// Runs the virtual texture inside the game: opens the layers on a worker at load, then once per frame (prefix on
-/// PlanetRenderer.OnPreRender, research 01 hook #6) selects pages for the main camera, uploads what arrived, keeps
-/// the clip-stack tables current and publishes the handles and window origins for the parameter block.
+/// Runs the virtual texture inside the game from a prefix on PlanetRenderer.OnPreRender (research 01 hook #6):
+/// selects pages for the main camera, uploads what arrived, keeps the clip-stack tables current and publishes the
+/// handles and window origins for the parameter block.
 /// </summary>
 /// <remarks>
-/// Fail soft: anything that throws turns the imagery off for the session (logged once) and the planet draws stock.
-/// GPU resources are created once per process on the first frame after the layers are open; the renderer itself
-/// is rebuilt on system swaps, but the device and the bindless library are not, so nothing here depends on it.
+/// <para>Lazy and gated. Installing only patches the hook. Each frame the prefix first checks that our Planet.frag
+/// is in place (<see cref="PlanetShaderSwap.IsActive"/>), that the parameter channel works and that the main camera
+/// is within <see cref="EarthStreamConfig.ActivationAltitudeKm"/> of the streamed body. Until all three hold, nothing
+/// is opened, read or allocated. The first frame they do, the layers are opened on a worker (pack indices are a
+/// few MB); the first such frame after that creates the engine (IO threads) and the GPU pool and tables.</para>
+/// <para>Once running it keeps running while the camera is elsewhere (idle ticks: no new requests). If the shader
+/// swap is reverted, everything is released: IO threads stopped, packs closed, GPU images handed to the retire
+/// queue; it starts again lazily if the swap comes back. <see cref="Stop"/> (fail-soft) and
+/// <see cref="Shutdown"/> (unload) release it for the session.</para>
+/// <para>Any exception switches the whole of EarthStream off (<see cref="FailSoft"/>); the planet draws stock.</para>
 /// </remarks>
 internal static class VtRuntime
 {
+    private static readonly object Gate = new();
     private static EarthStreamConfig _config = new();
-    private static volatile LayerCatalog? _catalog;
+    private static bool _installed;
+
+    /// <summary>Set by <see cref="Stop"/> and <see cref="Shutdown"/>: nothing starts again this session.</summary>
+    private static volatile bool _stopped;
+
+    /// <summary>Bumped by every release, so a layer-opening worker from before it knows its result is unwanted.</summary>
+    private static int _generation;
+
+    private static bool _opening;
+    private static bool _openFailed;
+    private static LayerCatalog? _catalog;
     private static StreamingEngine? _engine;
     private static CoverageFillSource? _source;
     private static VtGpu? _gpu;
-    private static bool _failed;
 
     /// <summary>What the UpdateUvOffsets postfix copies into each viewport's block this frame.</summary>
     public static VtBlockState Block { get; } = new();
@@ -52,6 +69,11 @@ internal static class VtRuntime
     public static bool Install(Harmony harmony, EarthStreamConfig config)
     {
         _config = config;
+        if (config.SafeMode)
+        {
+            Status = "off (safe mode)";
+            return true;
+        }
         if (!config.Streaming)
         {
             Status = "off (streaming = false)";
@@ -82,42 +104,14 @@ internal static class VtRuntime
         Block.MaxLevel = Math.Min(config.MaxLevel, ClipStack.MaxLevel);
 
         harmony.Patch(target, prefix: new HarmonyMethod(typeof(VtRuntime), nameof(OnPreRenderPrefix)));
-        Status = "opening layers";
-        string root = config.PyramidPath;
-        // Opening reads every pack index (a few MB): keep it off the main thread.
-        Task.Run(() => OpenLayers(root));
+        _installed = true;
+        Status = $"asleep (wakes within {config.ActivationAltitudeKm:F0} km of {config.Body} while Planet.frag is swapped)";
         return true;
-    }
-
-    private static void OpenLayers(string root)
-    {
-        try
-        {
-            var catalog = LayerCatalog.Open(root, m => Log.Info("Layers: " + m));
-            catalog.Preload(m => Log.Warning("Layers: " + m));
-            if (!catalog.OfKind("albedo").Any())
-            {
-                Status = $"off (no albedo layers under {root})";
-                Log.Warning($"Imagery streaming: {Status}.");
-                catalog.Dispose();
-                return;
-            }
-            int night = catalog.OfKind("night").Count();
-            if (night > 0)
-                Log.Info($"Layers: {night} night layer(s) found; night lights are a later milestone and are not streamed yet.");
-            _catalog = catalog;
-            Status = "layers open, waiting for the first frame";
-        }
-        catch (Exception ex)
-        {
-            Status = "off (opening layers failed)";
-            Log.Error($"Imagery streaming: opening layers under {root} failed: {ex}");
-        }
     }
 
     private static void OnPreRenderPrefix(PlanetRenderer __instance, CommandBuffer commandBuffer, int frameIndex)
     {
-        if (_failed || _catalog == null)
+        if (_stopped || !_installed || FailSoft.Disabled)
             return;
         try
         {
@@ -125,25 +119,45 @@ internal static class VtRuntime
         }
         catch (Exception ex)
         {
-            Fail($"failed and is off for this session: {ex}");
+            FailSoft.Trip("PlanetRenderer.OnPreRender prefix (imagery streaming)", ex);
         }
     }
 
     private static void Frame(PlanetRenderer renderer, CommandBuffer commandBuffer, int frameIndex)
     {
-        if (_engine == null && !CreateEngine(renderer))
+        if (!PlanetShaderSwap.IsActive || !ParamsChannel.Healthy)
+        {
+            if (_engine != null || _gpu != null || _catalog != null || _opening)
+                Release("Planet.frag is no longer the EarthStream splice", stopping: false, releaseGpu: true);
             return;
-        StreamingEngine engine = _engine!;
+        }
 
         IGameViewport viewport = Program.MainViewport;
         Camera camera = viewport.GetCamera();
         Celestial? body = camera.NearbyCelestial ?? renderer.ViewportData(viewport).NearbyCelestial;
         bool over = body != null && body.Id == _config.Body && !camera.Orthographic;
+        double3 cameraCcf = default;
+        bool near = false;
+        if (over)
+        {
+            cameraCcf = body!.GetPositionCce(camera.PositionEcl).Transform(body.GetCce2Ccf());
+            double altitudeKm = (cameraCcf.Length() - body.MeanRadius) / 1000.0;
+            near = altitudeKm < _config.ActivationAltitudeKm;
+        }
+
+        if (_engine == null)
+        {
+            // Nothing exists yet, or it was released: wake only for a camera that wants imagery.
+            if (!near || !EnsureLayers())
+                return;
+            if (!CreateEngine(renderer))
+                return;
+        }
+        StreamingEngine engine = _engine!;
 
         FrameUpdate update;
         if (over)
         {
-            double3 cameraCcf = body!.GetPositionCce(camera.PositionEcl).Transform(body.GetCce2Ccf());
             var position = new Vec3d(cameraCcf.X, cameraCcf.Y, cameraCcf.Z);
             int face = CubeMap.DirectionToFaceUv(position, out double u, out double v);
             // Terrain height under the camera, km above the mean sphere, maintained by the game for the main viewport.
@@ -165,10 +179,83 @@ internal static class VtRuntime
         Publish(engine, over && engine.Clip.Face >= 0);
     }
 
+    /// <summary>
+    /// True once the layers are open. The first call starts opening them on a worker (the first pyramid IO of the
+    /// session); later calls just look.
+    /// </summary>
+    private static bool EnsureLayers()
+    {
+        lock (Gate)
+        {
+            if (_catalog != null)
+                return true;
+            if (_opening || _openFailed || _stopped)
+                return false;
+            _opening = true;
+            int generation = _generation;
+            string root = _config.PyramidPath;
+            Status = "opening layers";
+            Task.Run(() => OpenLayers(root, generation));
+            return false;
+        }
+    }
+
+    private static void OpenLayers(string root, int generation)
+    {
+        LayerCatalog? catalog = null;
+        try
+        {
+            catalog = LayerCatalog.Open(root, m => Log.Info("Layers: " + m));
+            catalog.Preload(m => Log.Warning("Layers: " + m));
+            if (!catalog.OfKind("albedo").Any())
+            {
+                Log.Warning($"Imagery streaming: no albedo layers under {root}; imagery stays off this session.");
+                Finish(ok: false, $"off (no albedo layers under {root})");
+                return;
+            }
+            int night = catalog.OfKind("night").Count();
+            if (night > 0)
+                Log.Info($"Layers: {night} night layer(s) found; night lights are a later milestone and are not streamed yet.");
+            Finish(ok: true, "layers open, waiting for the next frame near the body");
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Imagery streaming: opening layers under {root} failed: {ex}");
+            Finish(ok: false, "off (opening layers failed)");
+        }
+        finally
+        {
+            // Still ours unless Finish handed it over: no albedo, an error, or a release/stop while opening.
+            catalog?.Dispose();
+        }
+
+        void Finish(bool ok, string status)
+        {
+            lock (Gate)
+            {
+                if (generation != _generation || _stopped)
+                    return; // released or stopped meanwhile: the result is unwanted
+                _opening = false;
+                Status = status;
+                if (!ok)
+                {
+                    _openFailed = true;
+                    return;
+                }
+                _catalog = catalog;
+                catalog = null;
+            }
+        }
+    }
+
     /// <summary>The resident level serving the camera's nadir (stats and the window), -1 if none.</summary>
     private static int NadirLevel(StreamingEngine engine, double u, double v) =>
         engine.Clip.Lookup(ClipStack.MaxLevel, u, v) is { IsValid: true } e ? e.Level : -1;
 
+    /// <summary>
+    /// Builds the engine (IO threads) and the GPU side. The fields are assigned only once all of it exists; if a
+    /// step throws, what the earlier steps created is disposed before the exception goes on to <see cref="FailSoft"/>.
+    /// </summary>
     private static bool CreateEngine(PlanetRenderer renderer)
     {
         Renderer device = Program.GetRenderer() ?? throw new InvalidOperationException("no renderer");
@@ -176,7 +263,8 @@ internal static class VtRuntime
         int slots = Math.Min(Math.Min(_config.PoolPages, maxLayers), PageTableEntry.MaxSlots);
         if (slots < 64)
         {
-            Fail($"the GPU allows only {maxLayers} image array layers; the page pool needs at least 64");
+            Log.Warning($"Imagery streaming: the GPU allows only {maxLayers} image array layers and the page pool needs at least 64; imagery stays off.");
+            Stop("the GPU has too few image array layers");
             return false;
         }
         if (slots < _config.PoolPages)
@@ -193,16 +281,32 @@ internal static class VtRuntime
             FadeFrames = _config.FadeFrames,
         };
 
-        _source = _catalog!.CreateAlbedoSource()!;
-        _engine = new StreamingEngine(_source, settings, m => Log.Warning("Residency: " + m));
-        _engine.Start();
-        _gpu = new VtGpu(device, renderer.TextureSystem, slots, settings.UploadsPerFrame);
-        Block.PoolHandle = _gpu.PoolHandle;
-        Block.TableHandle = _gpu.TableHandle;
+        CoverageFillSource source = _catalog!.CreateAlbedoSource()
+            ?? throw new InvalidOperationException("the layer catalog has no albedo layer");
+        StreamingEngine? engine = null;
+        VtGpu gpu;
+        try
+        {
+            engine = new StreamingEngine(source, settings, m => Log.Warning("Residency: " + m));
+            engine.Start();
+            gpu = new VtGpu(device, renderer.TextureSystem, slots, settings.UploadsPerFrame);
+        }
+        catch
+        {
+            // VtGpu cleans up after its own constructor; the engine's IO threads are ours to stop.
+            engine?.Dispose();
+            throw;
+        }
+
+        _source = source;
+        _engine = engine;
+        _gpu = gpu;
+        Block.PoolHandle = gpu.PoolHandle;
+        Block.TableHandle = gpu.TableHandle;
         Status = "streaming";
-        Log.Info($"Imagery streaming started: {slots} pool pages ({_gpu.PoolBytes / (1024 * 1024)} MiB with mips), "
+        Log.Info($"Imagery streaming started: {slots} pool pages ({gpu.PoolBytes / (1024 * 1024)} MiB with mips), "
                  + $"{settings.UploadsPerFrame} uploads/frame, {settings.IoThreads} IO threads, "
-                 + $"{_engine.Residency.PinnedTargetCount} pinned pages, bindless pool {_gpu.PoolHandle}, tables {_gpu.TableHandle}.");
+                 + $"{engine.Residency.PinnedTargetCount} pinned pages, bindless pool {gpu.PoolHandle}, tables {gpu.TableHandle}.");
         return true;
     }
 
@@ -223,47 +327,80 @@ internal static class VtRuntime
         Block.Ready = ready;
     }
 
-    private static void Fail(string message)
+    /// <summary>
+    /// Stops the IO threads, closes the packs and lets go of the GPU images. The images go to the retire queue only
+    /// when <paramref name="releaseGpu"/> is set and the parameter channel is healthy: its next block for every
+    /// viewport no longer names them, and the queue waits out the frames already in flight. Otherwise a block on
+    /// the GPU may still name them, so they are kept (unreferenced) until the process ends rather than freed under
+    /// a draw.
+    /// </summary>
+    private static void Release(string reason, bool stopping, bool releaseGpu)
     {
-        _failed = true;
         Block.Ready = false;
-        Status = "off (error, see log)";
-        Log.Error("Imagery streaming " + message);
-        // The parameter channel stops advertising the imagery from the next block on; the retire queue keeps the
-        // images alive until the frames still in flight are done with them.
-        try
+
+        LayerCatalog? catalog;
+        StreamingEngine? engine;
+        VtGpu? gpu;
+        lock (Gate)
         {
-            _gpu?.Dispose();
-            _engine?.Dispose();
+            _generation++; // an opening worker still running disposes its own result
+            if (stopping)
+                _stopped = true;
+            _opening = false;
+            catalog = _catalog;
+            engine = _engine;
+            gpu = _gpu;
+            _catalog = null;
+            _engine = null;
+            _gpu = null;
+            _source = null;
         }
-        catch (Exception ex)
+
+        bool hadAnything = catalog != null || engine != null || gpu != null;
+        Exception? first = null;
+        // Engine first: its IO workers read the packs the catalog owns.
+        Try(() => engine?.Dispose());
+        Try(() => catalog?.Dispose());
+        if (gpu != null)
         {
-            Log.Warning($"Imagery streaming cleanup after the failure also failed: {ex.Message}");
+            if (releaseGpu && ParamsChannel.Healthy)
+            {
+                Block.PoolHandle = -1;
+                Block.TableHandle = -1;
+                Try(gpu.Dispose);
+            }
+            else
+            {
+                Log.Info("Imagery streaming: the page pool and tables are kept until the game exits, because a parameter block "
+                         + "already on the GPU may still name them.");
+            }
         }
-        _gpu = null;
-        _engine = null;
+
+        Status = stopping ? $"off ({reason})" : $"asleep ({reason})";
+        if (hadAnything)
+            Log.Info($"Imagery streaming released: {reason}.");
+        if (first != null)
+            Log.Warning($"Imagery streaming: releasing its resources partly failed: {first.Message}");
+
+        void Try(Action step)
+        {
+            try
+            {
+                step();
+            }
+            catch (Exception ex)
+            {
+                first ??= ex;
+            }
+        }
     }
 
+    /// <summary>Releases everything and keeps the imagery off for the rest of the session (fail-soft).</summary>
+    public static void Stop(string reason) => Release(reason, stopping: true, releaseGpu: true);
+
     /// <summary>
-    /// StarMap unload: stop the IO workers and close the packs. The GPU images are deliberately kept: pipelines
-    /// built from our shader may still draw, and the UVOffsets tail still names these handles until the process
-    /// ends (the same reason the swapped shader module is not destroyed).
+    /// StarMap unload: stop the IO workers and close the packs. The GPU images are kept: the hooks are about to be
+    /// removed, so the parameter channel stops writing and the last block on the GPU keeps naming them.
     /// </summary>
-    public static void Shutdown()
-    {
-        Block.Ready = false;
-        _failed = true;
-        try
-        {
-            _engine?.Dispose();
-            _catalog?.Dispose();
-        }
-        catch (Exception ex)
-        {
-            Log.Warning($"Imagery streaming shutdown: {ex.Message}");
-        }
-        _engine = null;
-        _catalog = null;
-        Status = "off (unloaded)";
-    }
+    public static void Shutdown() => Release("unloaded", stopping: true, releaseGpu: false);
 }

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using EarthStream.Driver.Core;
 
 namespace EarthStream.Driver.Tests;
@@ -124,6 +125,78 @@ public class ScenarioRunnerTests
         Assert.NotEmpty(host.Warps);
         Assert.Contains(host.Written.Notes, n => n.Contains("local noon"));
         Assert.InRange(host.Written.SunElevationAfterWarpDeg!.Value, 73.5, 74.1);
+
+        SunReport report = host.Written.Sun!;
+        Assert.Equal("fallback-noon", report.Outcome);
+        Assert.Equal("local noon", report.Fallback);
+        Assert.InRange(report.DayMaxDeg!.Value, 73.9, 74.1);
+        Assert.InRange(report.AchievedDeg!.Value, 73.5, 74.1);
+        Assert.Contains(host.Written.Notes, n => n.StartsWith("sun: target 89.0") && n.Contains("fallback local noon"));
+    }
+
+    [Fact]
+    public void SunReportRecordsTheMeasuredElevation()
+    {
+        var host = new FakeGameHost { StartHourAngleDeg = -150 };
+        var sun = new SunTarget(35, SunPhase.Morning, 25.9967, -97.1544, 0.5, 86400, 3);
+        Run(new ScenarioRunner(MakeScenario(sun, poses: 1), host, OutDir, keepOpen: false), host);
+
+        SunReport report = host.Written!.Sun!;
+        Assert.Equal("reached", report.Outcome);
+        Assert.Equal(35, report.TargetDeg);
+        Assert.Equal("morning", report.Phase);
+        Assert.Equal("noon", report.IfUnreachable);
+        Assert.InRange(report.AchievedDeg!.Value, 34.5, 35.5);
+        Assert.InRange(report.ErrorDeg!.Value, -0.5, 0.5);
+        Assert.True(report.StartDeg < 0); // it started before sunrise
+        Assert.True(report.HourAngleDeg < 0);
+        Assert.Null(report.Fallback);
+        Assert.Equal(host.Warps.Count, report.Warps);
+        Assert.Contains(host.Written.Notes, n => n.StartsWith("sun: target 35.0 deg morning") && n.Contains("outcome reached"));
+    }
+
+    [Fact]
+    public void WarpThatStopsALittleLateIsAcceptedAsOvershoot()
+    {
+        // Five minutes late is about 1.2 deg of elevation: beyond the 0.5 deg tolerance, inside the 2 deg overshoot limit.
+        var host = new FakeGameHost { StartHourAngleDeg = -150, WarpOvershootSeconds = 300 };
+        var sun = new SunTarget(45, SunPhase.Morning, 25.9967, -97.1544, 0.5, 86400, 3);
+        Run(new ScenarioRunner(MakeScenario(sun, poses: 1), host, OutDir, keepOpen: false), host);
+
+        SunReport report = host.Written!.Sun!;
+        Assert.Equal("overshoot-accepted", report.Outcome);
+        Assert.Single(host.Warps);
+        Assert.InRange(report.ErrorDeg!.Value, 0.5, 2.0);
+        Assert.Equal("ok", host.Written.Status);
+    }
+
+    [Fact]
+    public void WarpThatAlwaysStopsLateEndsAsNotConvergedWithTheMeasuredElevation()
+    {
+        // Thirty minutes late is about 7 deg too high: re-warp a day, land late again, give up after 3.
+        var host = new FakeGameHost { StartHourAngleDeg = -150, WarpOvershootSeconds = 1800 };
+        var sun = new SunTarget(45, SunPhase.Morning, 25.9967, -97.1544, 0.5, 86400, 3);
+        Run(new ScenarioRunner(MakeScenario(sun, poses: 1), host, OutDir, keepOpen: false), host);
+
+        SunReport report = host.Written!.Sun!;
+        Assert.Equal("not-converged", report.Outcome);
+        Assert.Equal(3, host.Warps.Count);
+        Assert.True(report.AchievedDeg > 49);
+        Assert.Contains(host.Written.Notes, n => n.Contains("did not converge"));
+        Assert.Contains(host.Written.Notes, n => n.Contains("outcome not-converged"));
+        Assert.InRange(host.Written.Shots[0].SunElevationDeg!.Value, 49, 60);
+    }
+
+    [Fact]
+    public void KeepTimeSkipsTheWarpAndSaysSo()
+    {
+        var host = new FakeGameHost { StartHourAngleDeg = -150 };
+        var sun = new SunTarget(89, SunPhase.Morning, 25.9967, -97.1544, 0.5, 86400, 3, IfUnreachable: SunFallback.Keep);
+        Run(new ScenarioRunner(MakeScenario(sun, poses: 1), host, OutDir, keepOpen: false), host);
+
+        Assert.Empty(host.Warps);
+        Assert.Equal("kept-time", host.Written!.Sun!.Outcome);
+        Assert.Equal("ok", host.Written.Status);
     }
 
     [Fact]
@@ -196,6 +269,115 @@ public class ScenarioRunnerTests
         Assert.True(runner.IsDone);
         Assert.Equal("failed", host.Written!.Status);
         Assert.Equal("boom", host.Written.Error);
+    }
+
+    [Fact]
+    public void ResultIsRewrittenAfterEveryShotSoATimeoutKeepsThePartialData()
+    {
+        var host = new FakeGameHost();
+        Run(new ScenarioRunner(MakeScenario(poses: 3), host, OutDir, keepOpen: false), host);
+
+        // For each shot there is a write, made while the run was still going, that already has it.
+        for (int shot = 0; shot < 3; shot++)
+        {
+            int count = shot + 1;
+            Assert.Contains(host.Writes, json =>
+            {
+                using JsonDocument doc = JsonDocument.Parse(json);
+                JsonElement root = doc.RootElement;
+                JsonElement shots = root.GetProperty("shots");
+                return root.GetProperty("status").GetString() == "running"
+                    && shots.GetArrayLength() == count
+                    && shots[count - 1].GetProperty("ok").GetBoolean()
+                    && root.GetProperty("shotsPlanned").GetInt32() == 3;
+            });
+        }
+
+        using JsonDocument last = JsonDocument.Parse(host.Writes[^1]);
+        Assert.Equal("ok", last.RootElement.GetProperty("status").GetString());
+        Assert.Equal("done", last.RootElement.GetProperty("step").GetString());
+    }
+
+    [Fact]
+    public void FirstWriteHappensBeforeTheGameIsReady()
+    {
+        var host = new FakeGameHost { NeverReady = true };
+        _ = new ScenarioRunner(MakeScenario(), host, OutDir, keepOpen: false);
+
+        string json = Assert.Single(host.Writes);
+        Assert.Contains("\"step\": \"wait for game\"", json);
+        Assert.Contains("\"status\": \"running\"", json);
+    }
+
+    [Fact]
+    public void EveryStepIsLoggedInOrder()
+    {
+        var host = new FakeGameHost();
+        Run(new ScenarioRunner(MakeScenario(poses: 1), host, OutDir, keepOpen: false), host);
+
+        string[] expected =
+        [
+            "step: wait for game",
+            "in flight:",
+            "step: sun: measure",
+            "step: pose 1/1 'p0': place camera",
+            "step: pose 1/1 'p0': settle",
+            "step: pose 1/1 'p0': request screenshot",
+            "step: pose 1/1 'p0': capture",
+            "step: pose 1/1 'p0': wait for file",
+            "shot 1/1 saved",
+            "finished: ok",
+        ];
+        int at = 0;
+        foreach (string fragment in expected)
+        {
+            int found = host.Messages.FindIndex(at, m => m.Contains(fragment));
+            Assert.True(found >= 0, $"'{fragment}' missing after message {at}: {string.Join(" | ", host.Messages)}");
+            at = found + 1;
+        }
+    }
+
+    [Fact]
+    public void AStuckStepLogsHeartbeatsWithTheGameStateAndNamesTheStepOnFailure()
+    {
+        var host = new FakeGameHost { NeverReady = true };
+        var scenario = MakeScenario() with { Timing = FastTiming with { BootTimeoutSeconds = 35 } };
+        Run(new ScenarioRunner(scenario, host, OutDir, keepOpen: false), host, maxFrames: 5000);
+
+        var beats = host.Messages.Where(m => m.Contains("still in 'wait for game'")).ToList();
+        Assert.InRange(beats.Count, 3, 4);
+        Assert.All(beats, b => Assert.Contains("game: fake frame=", b));
+        Assert.Equal("done (failed in 'wait for game')", host.Written!.Step);
+        Assert.NotNull(host.Written.GameState);
+        Assert.True(host.Writes.Count >= beats.Count + 2);
+    }
+
+    [Fact]
+    public void PausedGameIsNotedButTheRunGoesOn()
+    {
+        var host = new FakeGameHost { Paused = true };
+        Run(new ScenarioRunner(MakeScenario(poses: 1), host, OutDir, keepOpen: false), host);
+
+        Assert.Contains(host.Written!.Notes, n => n.Contains("did not advance"));
+        Assert.Equal("ok", host.Written.Status);
+    }
+
+    [Fact]
+    public void AbortOnUnloadWritesAFailedResultWithoutAskingToExit()
+    {
+        var host = new FakeGameHost();
+        var runner = new ScenarioRunner(MakeScenario(), host, OutDir, keepOpen: false);
+        for (int i = 0; i < 12; i++) // ready at frame 10, so still waiting for the game
+        {
+            host.Step();
+            runner.Tick();
+        }
+
+        runner.Abort("the game unloaded", requestExit: false);
+
+        Assert.Equal("failed", host.Written!.Status);
+        Assert.Null(host.ExitCode);
+        Assert.Equal("done (failed in 'wait for game')", host.Written.Step);
     }
 
     [Fact]

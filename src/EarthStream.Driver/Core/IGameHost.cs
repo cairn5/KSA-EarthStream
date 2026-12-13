@@ -22,6 +22,12 @@ public interface IGameHost
     /// <summary>True while a modal popup or the changelog would sit over the scene.</summary>
     bool AnyPopupOpen { get; }
 
+    /// <summary>
+    /// One line of diagnostics for the log when a step waits a long time: load state, open popups,
+    /// camera, controlled vehicle, sim time, pause and warp. Must never throw.
+    /// </summary>
+    string DescribeState(string body);
+
     void LoadSave(string saveName);
 
     /// <summary>Resolves the CameraPose altitude for <paramref name="pose"/> (terrain lookup when needed).</summary>
@@ -58,6 +64,10 @@ public interface IGameHost
     /// </summary>
     bool TryMoveFinishedScreenshot(string source, string destination);
 
+    /// <summary>
+    /// Writes driver-result.json atomically (temp file, then rename). Called after every step and
+    /// shot while the run is going, so it must be cheap and must not throw.
+    /// </summary>
     void WriteResult(DriverResult result);
 
     void RequestExit(int exitCode);

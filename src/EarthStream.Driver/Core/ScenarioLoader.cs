@@ -15,7 +15,8 @@ public sealed class ScenarioException(string message) : Exception(message);
 /// { "defaults": { "body": "Earth", "altitudeReference": "terrain", "timing": { ... } },
 ///   "scenarios": [ { "name": "...", "description": "...", "body": "Earth", "save": null,
 ///                    "moveVehicle": false, "timing": { ... },
-///                    "sun": { "elevationDeg": 45, "phase": "morning", "lat": .., "lon": .. },
+///                    "sun": { "elevationDeg": 35, "phase": "morning", "lat": .., "lon": ..,
+///                             "toleranceDeg": 1, "overshootToleranceDeg": 2, "ifUnreachable": "noon" },
 ///                    "poses": [ { "name": "...", "lat": .., "lon": .., "alt": .., "heading": 0,
 ///                                 "pitch": -90, "altitudeReference": "terrain" } ] } ] }
 /// </code>
@@ -170,15 +171,26 @@ public static class ScenarioLoader
         };
 
         double tolerance = GetNumber(e, "toleranceDeg", path) ?? 1.0;
+        double overshoot = GetNumber(e, "overshootToleranceDeg", path) ?? 2.0;
         double solarDay = GetNumber(e, "solarDaySeconds", path) ?? 86400.0;
         int iterations = GetInt(e, "maxIterations", path) ?? 3;
         if (!(tolerance > 0) || !(solarDay > 0) || iterations < 1)
             throw new ScenarioException($"{path}: toleranceDeg and solarDaySeconds must be positive, maxIterations at least 1");
+        if (!(overshoot >= 0) || overshoot > 15)
+            throw new ScenarioException($"{path}.overshootToleranceDeg: {overshoot} is outside 0..15");
+
+        string fallbackText = GetString(e, "ifUnreachable", path) ?? "noon";
+        SunFallback fallback = fallbackText.ToLowerInvariant() switch
+        {
+            "noon" => SunFallback.Noon,
+            "keep" => SunFallback.Keep,
+            _ => throw new ScenarioException($"{path}.ifUnreachable: '{fallbackText}' is not 'noon' or 'keep'"),
+        };
 
         // The site defaults to the first pose: that is almost always where the light matters.
         double lat = GetNumber(e, "lat", path) ?? firstPose.Latitude;
         double lon = GetNumber(e, "lon", path) ?? firstPose.Longitude;
-        return new SunTarget(elevation, phase, lat, lon, tolerance, solarDay, iterations);
+        return new SunTarget(elevation, phase, lat, lon, tolerance, solarDay, iterations, overshoot, fallback);
     }
 
     private static DriverTiming ReadTiming(JsonElement e, string path, DriverTiming fallback)

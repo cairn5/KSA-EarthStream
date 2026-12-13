@@ -1,5 +1,6 @@
 using System.Globalization;
 using Brutal.ImGuiApi;
+using EarthStream.Config;
 using EarthStream.Gpu;
 using EarthStream.Params;
 using EarthStream.Shader;
@@ -7,41 +8,115 @@ using EarthStream.Shader;
 namespace EarthStream.Gui;
 
 /// <summary>
-/// A small always-available window: injection status, the debug view switch, the main viewport's anchor and the
-/// imagery streaming's state. Changing a setting only changes what the next parameter block says; nothing is
-/// recompiled.
+/// A small window: injection status, the debug view switch, the main viewport's anchor and the imagery streaming's
+/// state. Changing a setting only changes what the next parameter block says; nothing is recompiled.
 /// </summary>
+/// <remarks>
+/// Every <c>ImGui.Begin</c> is paired with an <c>ImGui.End</c> in a <c>finally</c>, so an exception while drawing the
+/// contents can never leave the window stack unbalanced (Dear ImGui asserts on that, natively). The window's close
+/// button only hides it; the configured hotkey (mod.toml <c>windowHotkey</c>, default Ctrl+Shift+E) shows it again,
+/// and also brings it back after a drawing error hid it.
+/// </remarks>
 internal static class DebugWindow
 {
     private static bool _open = true;
     private static bool _failed;
+    private static Hotkey? _hotkey;
+    private static ImGuiKey _key;
 
-    public static bool Enabled { get; set; }
+    /// <summary>Start-up visibility and the toggle chord from mod.toml.</summary>
+    public static void Configure(bool showAtStart, string hotkeyText)
+    {
+        _open = showAtStart;
+        _hotkey = Hotkey.Parse(hotkeyText);
+        if (_hotkey != null && !TryMapKey(_hotkey.Key, out _key))
+        {
+            Log.Warning($"windowHotkey '{hotkeyText}': '{_hotkey.Key}' is not a key this game's ImGui knows; the window has no hotkey.");
+            _hotkey = null;
+        }
+        if (_hotkey != null)
+            Log.Info($"EarthStream window: {_hotkey} shows or hides it.");
+    }
 
     public static void Draw()
     {
-        if (!Enabled || !_open || _failed)
+        PollHotkey();
+        if (!_open || _failed)
             return;
         try
         {
-            DrawContents();
+            DrawWindow();
         }
         catch (Exception ex)
         {
             _failed = true; // never take the game's UI down with us
-            Log.Error($"EarthStream window failed and is hidden for this session: {ex}");
+            Log.Error($"EarthStream window failed and is hidden{(_hotkey != null ? $" ({_hotkey} tries again)" : " for this session")}: {ex}");
+        }
+    }
+
+    private static void PollHotkey()
+    {
+        if (_hotkey == null)
+            return;
+        try
+        {
+            ImGuiIOPtr io = ImGui.GetIO();
+            if (io.WantTextInput || !ImGui.IsKeyPressed(_key, false))
+                return;
+            if (io.KeyCtrl != _hotkey.Ctrl || io.KeyShift != _hotkey.Shift || io.KeyAlt != _hotkey.Alt)
+                return;
+            if (_failed)
+            {
+                _failed = false;
+                _open = true;
+            }
+            else
+            {
+                _open = !_open;
+            }
+        }
+        catch (Exception ex)
+        {
+            _hotkey = null;
+            Log.Warning($"EarthStream window hotkey failed and is off for this session: {ex.Message}");
+        }
+    }
+
+    private static bool TryMapKey(string name, out ImGuiKey key)
+    {
+        // Letters and F-keys match ImGuiKey names directly; digits may carry a prefix depending on the binding.
+        foreach (string candidate in new[] { name, "_" + name, "Key" + name, "Key_" + name })
+        {
+            if (Enum.TryParse(candidate, ignoreCase: true, out key) && Enum.IsDefined(key))
+                return true;
+        }
+        key = default;
+        return false;
+    }
+
+    private static void DrawWindow()
+    {
+        // Begin outside the try: if it throws, it did not push a window, so there is nothing to End.
+        bool expanded = ImGui.Begin("EarthStream", ref _open);
+        try
+        {
+            if (expanded)
+                DrawContents();
+        }
+        finally
+        {
+            ImGui.End(); // required whether or not Begin reported the window as expanded
         }
     }
 
     private static void DrawContents()
     {
-        if (!ImGui.Begin("EarthStream", ref _open))
+        ImGui.Text($"Planet.frag: {PlanetShaderSwap.Status}");
+        if (FailSoft.Disabled)
         {
-            ImGui.End();
+            ImGui.Text($"EarthStream is off after an error ({FailSoft.Reason ?? "unknown"}); see the log. Restart the game to retry.");
             return;
         }
-
-        ImGui.Text($"Planet.frag: {PlanetShaderSwap.Status}");
 
         int mode = (int)ParamsChannel.DebugMode;
         bool changed = ImGui.RadioButton("Off", ref mode, (int)DebugMode.Off);
@@ -69,7 +144,6 @@ internal static class DebugWindow
         }
 
         DrawStreaming();
-        ImGui.End();
     }
 
     private static void DrawStreaming()

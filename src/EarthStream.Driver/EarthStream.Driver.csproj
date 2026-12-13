@@ -15,7 +15,7 @@
     <AssemblyName>EarthStream.Driver</AssemblyName>
     <RootNamespace>EarthStream.Driver</RootNamespace>
     <Version>0.1.0</Version>
-    <!-- Only our own DLL goes into the mod folder; StarMap and the game provide everything else. -->
+    <!-- Restored packages stay out of bin\ and driver-mod\: the staged folder holds EarthStream.Driver.dll alone. -->
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <DriverModDir Condition="'$(DriverModDir)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\driver-mod'))\</DriverModDir>
   </PropertyGroup>
@@ -50,7 +50,7 @@
       <HintPath>$(KsaDir)\Brutal.ImGui.Abstractions.dll</HintPath>
       <Private>false</Private>
     </Reference>
-    <!-- Needed for overload resolution only: CelestialSystem.Get has a KeyHash overload. -->
+    <!-- KeyHash lives here. The driver never calls into this assembly, but the compiler must see the type to choose among CelestialSystem.Get's overloads. -->
     <Reference Include="Planet.Render.Core">
       <HintPath>$(KsaDir)\Planet.Render.Core.dll</HintPath>
       <Private>false</Private>

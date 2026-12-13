@@ -15,6 +15,11 @@ namespace EarthStream.Driver.Game;
 ///                              (default: &lt;profile&gt;\exports\earthstream\&lt;stamp&gt;-&lt;scenario&gt;)
 ///   EARTHSTREAM_KEEP_OPEN      1/true: do not exit at the end (inspect by hand)
 ///
+/// Every line the driver logs starts with [EarthStream.Driver], the local time and the seconds since
+/// the mod loaded. [StarMapImmediateLoad] and [StarMapAllModsLoaded] log (and, for a scripted run,
+/// write an early driver-result.json) before the first frame, so a run that stalls during loading
+/// still shows how far it got.
+///
 /// The hook is [StarMapAfterOnFrame] (a postfix on Program.OnFrame), not [StarMapAfterGui]: the GUI
 /// hooks only run while Program.DrawUI is true, and a screenshot capture turns DrawUI off, which would
 /// freeze the driver in the middle of every capture.
@@ -30,6 +35,25 @@ public sealed class DriverMod
     private bool _initialized;
     private bool _disabled;
     private ScenarioRunner? _runner;
+    private KsaGameHost? _host;
+    private long _frames;
+
+    /// <summary>
+    /// First sign of life: StarMap loaded the mod. With a scenario requested, an early
+    /// driver-result.json (status "running", step "mod loaded") tells run-windowed.ps1 the game got at
+    /// least this far; no file at all means it stopped before mods load (for example at a confirm dialog).
+    /// </summary>
+    [StarMapImmediateLoad]
+    public void OnImmediateLoad(Mod definingMod)
+    {
+        Announce("mod loaded");
+    }
+
+    [StarMapAllModsLoaded]
+    public void OnAllModsLoaded()
+    {
+        Announce("all mods loaded; waiting for the game's first frame");
+    }
 
     [StarMapAfterOnFrame]
     public void AfterOnFrame(double currentPlayerTime, double dtPlayer)
@@ -39,6 +63,7 @@ public sealed class DriverMod
 
         try
         {
+            _frames++;
             if (!_initialized)
             {
                 _initialized = true;
@@ -51,12 +76,16 @@ public sealed class DriverMod
             }
 
             if (_runner is { IsDone: false } runner)
+            {
                 runner.Tick();
+                if (runner.IsDone)
+                    KsaGameHost.Write(DriverLogLevel.Info, $"scenario finished after {_frames} driver frame(s); the driver is now idle");
+            }
         }
         catch (Exception ex)
         {
             // Never let an exception escape into the game's frame loop: fail the run and stop.
-            KsaGameHost.Write(DriverLogLevel.Error, $"driver failed: {ex}");
+            KsaGameHost.Write(DriverLogLevel.Error, $"driver failed in frame {_frames}: {ex}");
             try
             {
                 _runner?.Abort($"exception: {ex.Message}");
@@ -72,12 +101,46 @@ public sealed class DriverMod
     [StarMapUnload]
     public void Unload()
     {
+        try
+        {
+            // A run cut short by the game closing still leaves a final, failed report behind.
+            if (_runner is { IsDone: false } runner)
+                runner.Abort("the game unloaded before the scenario finished", requestExit: false);
+            KsaGameHost.Write(DriverLogLevel.Info, $"unloaded after {_frames} frame(s)");
+        }
+        catch (Exception ex)
+        {
+            KsaGameHost.Write(DriverLogLevel.Error, $"unload: {ex.Message}");
+        }
         _runner = null;
         _disabled = true;
     }
 
+    private void Announce(string step)
+    {
+        try
+        {
+            string? name = Environment.GetEnvironmentVariable(ScenarioVar);
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                KsaGameHost.Write(DriverLogLevel.Info, $"{step}; idle ({ScenarioVar} not set)");
+                return;
+            }
+            name = name.Trim();
+            string outDir = ResolveOutputDir(name);
+            _host ??= new KsaGameHost(outDir);
+            KsaGameHost.Write(DriverLogLevel.Info, $"{step}; scenario '{name}' requested, output {outDir}");
+            if (_runner is null)
+                _host.WriteResult(new DriverResult { Scenario = name, Step = step });
+        }
+        catch (Exception ex)
+        {
+            KsaGameHost.Write(DriverLogLevel.Error, $"{step}: {ex.Message}");
+        }
+    }
+
     /// <summary>The runner for the requested scenario, or null when idle or when the request is unusable.</summary>
-    private static ScenarioRunner? CreateRunner()
+    private ScenarioRunner? CreateRunner()
     {
         string? name = Environment.GetEnvironmentVariable(ScenarioVar);
         if (string.IsNullOrWhiteSpace(name))
@@ -89,8 +152,9 @@ public sealed class DriverMod
 
         string outDir = ResolveOutputDir(name);
         bool keepOpen = IsTrue(Environment.GetEnvironmentVariable(KeepOpenVar));
-        var host = new KsaGameHost(outDir);
+        var host = _host ??= new KsaGameHost(outDir);
         string file = ResolveScenarioFile();
+        KsaGameHost.Write(DriverLogLevel.Info, $"first frame: loading scenario '{name}' from {file} (keep-open {keepOpen})");
 
         Scenario scenario;
         try
@@ -103,7 +167,7 @@ public sealed class DriverMod
             // gets an answer now instead of at its kill timeout.
             string reason = $"cannot run scenario '{name}' from {file}: {ex.Message}";
             host.Log(DriverLogLevel.Error, reason);
-            host.WriteResult(new DriverResult { Scenario = name, Status = "failed", Error = reason });
+            host.WriteResult(new DriverResult { Scenario = name, Status = "failed", Error = reason, Step = "load scenario" });
             if (!keepOpen)
                 host.RequestExit(1);
             return null;

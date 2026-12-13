@@ -9,6 +9,10 @@ EntryAssembly = "EarthStream"
 
 # EarthStream's own settings. Every key is optional; a bad value keeps its default and is logged.
 [EarthStream]
+# First-launch safety net. true = install only the Planet.frag swap, compiled with the debug overlays and showing
+# the anchored checker; no imagery streaming (no page pool, no IO threads, no pyramid reads), whatever the keys
+# below say. Set it to false once a launch with it looks right; the keys below then apply as written.
+safeMode = true
 # Root of the generated data (pyramid\, buildings\ ...). Literal string, so backslashes stay as they are.
 dataRoot = 'D:\KSAData'
 # The body EarthStream draws on (Astronomicals.xml id).
@@ -24,12 +28,17 @@ shaderVariant = "vt"
 debugMode = "off"
 # Overlay opacity over the terrain albedo, 0..1.
 debugOpacity = 0.6
-# The EarthStream window (debug view switch and status).
+# Show the EarthStream window (debug view switch and status) at start-up.
 showWindow = true
+# Key chord that shows or hides the window (its X only hides it). "none" = no hotkey.
+windowHotkey = "Ctrl+Shift+E"
 
 # ---- Imagery streaming (virtual texture). Needs shaderVariant = "vt". ----
 # false = no streaming (the shader still compiles with imagery support but never draws it).
 streaming = true
+# Nothing is opened or allocated until the camera is within this many km of the body's surface (and the shader
+# swap is in place). Above about 26,000 km the imagery has faded out anyway.
+activationAltitudeKm = 30000.0
 # Folder with one sub-folder per layer (layer.json + f<face>/L<level>.pack). Empty = <dataRoot>\pyramid.
 pyramid = ''
 # Page pool size in 256x256 pages (about 350 KiB each with mips): 1024 = ~350 MiB VRAM. 64..8192.

@@ -34,6 +34,18 @@ internal sealed class FakeGameHost : IGameHost
     public bool NeverSaveFiles { get; set; }
     public bool AnyPopupOpen { get; set; }
 
+    /// <summary>Sim time stands still (a paused game).</summary>
+    public bool Paused { get; set; }
+
+    /// <summary>Warps take this many frames to finish.</summary>
+    public int WarpFrames { get; set; } = 5;
+
+    /// <summary>Added to every warp's length, to model a warp that stops late.</summary>
+    public double WarpOvershootSeconds { get; set; }
+
+    /// <summary>JSON of every result write, in order: the partial reports a timeout would leave behind.</summary>
+    public List<string> Writes { get; } = [];
+
     public List<(string Pose, bool First, bool MoveVehicle)> Applies { get; } = [];
     public List<(string From, string To)> Moves { get; } = [];
     public List<string> Commands { get; } = [];
@@ -48,7 +60,8 @@ internal sealed class FakeGameHost : IGameHost
     {
         Frame++;
         WallSeconds += FrameSeconds;
-        SimTimeSeconds += FrameSeconds;
+        if (!Paused)
+            SimTimeSeconds += FrameSeconds;
 
         if (_warpFramesLeft > 0 && --_warpFramesLeft == 0)
         {
@@ -85,8 +98,8 @@ internal sealed class FakeGameHost : IGameHost
     public void WarpForward(double seconds)
     {
         Warps.Add(seconds);
-        _pendingWarp = seconds;
-        _warpFramesLeft = 5;
+        _pendingWarp = seconds + WarpOvershootSeconds;
+        _warpFramesLeft = WarpFrames;
     }
 
     public bool IsWarping => _warpFramesLeft > 0;
@@ -116,7 +129,13 @@ internal sealed class FakeGameHost : IGameHost
         return true;
     }
 
-    public void WriteResult(DriverResult result) => Written = result;
+    public string DescribeState(string body) => $"fake frame={Frame} ready={IsGameReady(body)}";
+
+    public void WriteResult(DriverResult result)
+    {
+        Written = result;
+        Writes.Add(result.ToJson());
+    }
 
     public void RequestExit(int exitCode) => ExitCode = exitCode;
 

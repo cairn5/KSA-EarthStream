@@ -108,19 +108,87 @@ public class SunMathTests
         Assert.Equal((360 - 2 * afternoonHour) / 360 * 86400, plan.WaitSeconds, 3);
     }
 
+    private static double CrossingHourDeg(double lat, double dec, double elevation)
+        => Math.Acos((Math.Sin(elevation * Deg) - Math.Sin(lat * Deg) * Math.Sin(dec * Deg))
+                     / (Math.Cos(lat * Deg) * Math.Cos(dec * Deg))) / Deg;
+
     [Fact]
     public void SmallOvershootIsAcceptedInsteadOfWaitingADay()
     {
         const double lat = 26, dec = 10;
-        double cosH = (Math.Sin(45 * Deg) - Math.Sin(lat * Deg) * Math.Sin(dec * Deg)) / (Math.Cos(lat * Deg) * Math.Cos(dec * Deg));
-        double targetHour = -Math.Acos(cosH) / Deg;
+        double targetHour = -CrossingHourDeg(lat, dec, 45);
 
-        SunWarpPlan small = SunMath.PlanWarp(Site(lat, dec, targetHour + 5), Target(45, SunPhase.Morning, tolerance: 0.1));
-        SunWarpPlan large = SunMath.PlanWarp(Site(lat, dec, targetHour + 25), Target(45, SunPhase.Morning, tolerance: 0.1));
+        // One degree of hour angle past 45 deg is about one degree of elevation: keep it.
+        SunWarpPlan small = SunMath.PlanWarp(Site(lat, dec, targetHour + 1), Target(45, SunPhase.Morning, tolerance: 0.1));
+        // Five degrees of hour angle (20 min) is almost five degrees of elevation: too far off.
+        SunWarpPlan large = SunMath.PlanWarp(Site(lat, dec, targetHour + 5), Target(45, SunPhase.Morning, tolerance: 0.1));
 
+        Assert.Equal(SunPlanKind.OvershootAccepted, small.Kind);
         Assert.True(small.Reached);
-        Assert.False(large.Reached);
+        Assert.Equal(SunPlanKind.WarpToTarget, large.Kind);
         Assert.True(large.WaitSeconds > 0.9 * 86400);
+        Assert.Contains("next crossing", large.Note);
+    }
+
+    [Fact]
+    public void OvershootIsJudgedByElevationNotByTime()
+    {
+        // The old rule accepted anything within an hour of the crossing: 45 deg could come out near 57.
+        const double lat = 26, dec = 10;
+        double targetHour = -CrossingHourDeg(lat, dec, 45);
+        SunGeometry late = Site(lat, dec, targetHour + 14);
+        Assert.True(SunMath.ElevationDeg(late) > 55);
+
+        SunWarpPlan plan = SunMath.PlanWarp(late, Target(45, SunPhase.Morning));
+
+        Assert.False(plan.Reached);
+        Assert.Equal(SunPlanKind.WarpToTarget, plan.Kind);
+    }
+
+    [Fact]
+    public void OvershootNearNoonIsAcceptedWhenTheLightBarelyChanged()
+    {
+        // Starbase in December peaks near 41 deg; 40 deg was crossed about 40 min before noon, but at
+        // 8 min before noon the sun is still within a degree of it.
+        const double lat = 26, dec = -23;
+        SunWarpPlan plan = SunMath.PlanWarp(Site(lat, dec, -2), Target(40, SunPhase.Morning, tolerance: 0.5));
+
+        Assert.Equal(SunPlanKind.OvershootAccepted, plan.Kind);
+        Assert.InRange(plan.CurrentElevationDeg - 40, 0.5, 2.0);
+    }
+
+    [Fact]
+    public void PlanReportsTheDaysElevationRange()
+    {
+        SunWarpPlan plan = SunMath.PlanWarp(Site(26, -23, -90), Target(35, SunPhase.Morning));
+        Assert.Equal(41.0, plan.DayMaxDeg, 9);
+        Assert.Equal(-87.0, plan.DayMinDeg, 9);
+        Assert.Null(plan.FallbackName);
+    }
+
+    [Fact]
+    public void DecemberTargetsOfThirtyToThirtyFiveDegreesNeedNoFallback()
+    {
+        // Solstice declination at Starbase (26.0 N) and Houston (29.8 N).
+        foreach ((double lat, double target) in new[] { (25.9967, 35.0), (29.7604, 30.0) })
+        {
+            SunWarpPlan plan = SunMath.PlanWarp(Site(lat, -23.44, -120), Target(target, SunPhase.Morning));
+            Assert.Equal(SunPlanKind.WarpToTarget, plan.Kind);
+            Assert.False(plan.UsesFallback);
+        }
+    }
+
+    [Fact]
+    public void KeepTimeLeavesAnUnreachableTargetAlone()
+    {
+        var target = Target(45, SunPhase.Morning) with { IfUnreachable = SunFallback.Keep };
+        SunWarpPlan plan = SunMath.PlanWarp(Site(26, -23, -90), target);
+
+        Assert.Equal(SunPlanKind.KeepTime, plan.Kind);
+        Assert.False(plan.Reachable);
+        Assert.True(plan.UsesFallback);
+        Assert.Equal(0.0, plan.WaitSeconds);
+        Assert.Contains("keep", plan.Note);
     }
 
     [Fact]
@@ -132,9 +200,13 @@ public class SunMathTests
 
         Assert.True(plan.Reachable);
         Assert.True(plan.UsesFallback);
+        Assert.Equal(SunPlanKind.WarpToFallback, plan.Kind);
+        Assert.Equal("local noon", plan.FallbackName);
         Assert.Contains("local noon", plan.Note);
         Assert.Equal(90.0 / 360.0 * 86400.0, plan.WaitSeconds, 6);
-        Assert.True(SunMath.PlanWarp(Site(lat, dec, 0.2), Target(45, SunPhase.Morning)).Reached);
+        SunWarpPlan atNoon = SunMath.PlanWarp(Site(lat, dec, 0.2), Target(45, SunPhase.Morning));
+        Assert.True(atNoon.Reached);
+        Assert.Equal(SunPlanKind.AtFallback, atNoon.Kind);
     }
 
     [Fact]

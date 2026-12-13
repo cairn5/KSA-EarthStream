@@ -23,12 +23,28 @@ namespace EarthStream.Params;
 /// We write our 4 KiB into the same staging slot's tail, record our own copy to the device buffer at
 /// UvOffsetsDynamicOffset + 28672, and our own TRANSFER -> shader-read barrier for it. The frame-in-flight fence that
 /// protects the engine's slot protects ours, since it is the same slot.
+/// <para>
+/// Nothing is written until our Planet.frag has been in place once. From then on a block is written for every
+/// viewport every frame, even after the swap is reverted or EarthStream switches itself off: pipelines built from
+/// our module can keep drawing until the renderer rebuilds them, and they must read a current block. Those blocks
+/// say "EarthStream off" (no body flag, no imagery), so the spliced shader draws stock colours, and the imagery's GPU
+/// images can be released safely: once every viewport's next block no longer names them, nothing reads them after
+/// the frames in flight finish, which is what the retire queue waits for (<see cref="Healthy"/>).
+/// </para>
 /// </remarks>
 internal static class ParamsChannel
 {
     private static readonly ParamsBlock Block = new();
     private static AccessTools.FieldRef<PlanetRenderer, BufferEx>? _uvOffsetsBuffer;
-    private static bool _disabled;
+    private static bool _broken;
+
+    /// <summary>
+    /// The channel is installed and still writing. While it is, VT images may be released: the next block of every
+    /// viewport stops naming them. If it is not, the last block each slot received may still name them.
+    /// </summary>
+    public static bool Healthy => _installed && !_broken;
+
+    private static bool _installed;
 
     /// <summary>Settings the EarthStream window may change at run time.</summary>
     public static DebugMode DebugMode { get; set; }
@@ -53,12 +69,13 @@ internal static class ParamsChannel
         }
         _uvOffsetsBuffer = AccessTools.FieldRefAccess<PlanetRenderer, BufferEx>(buffer);
         harmony.Patch(target, postfix: new HarmonyMethod(typeof(ParamsChannel), nameof(UpdateUvOffsetsPostfix)));
+        _installed = true;
         return true;
     }
 
     private static void UpdateUvOffsetsPostfix(PlanetRenderer __instance, CommandBuffer commandBuffer, IViewport viewport, int frameIndex)
     {
-        if (_disabled || !PlanetShaderSwap.IsActive)
+        if (_broken || !PlanetShaderSwap.EverActive)
             return;
         try
         {
@@ -67,9 +84,9 @@ internal static class ParamsChannel
         catch (Exception ex)
         {
             // Stop for the session rather than throw every frame. The device buffer keeps the last block each slot
-            // received, so an overlay may freeze in place until restart; acceptable for a logged failure.
-            _disabled = true;
-            Log.Error($"Parameter channel failed and is off for this session: {ex}");
+            // received, so an overlay may freeze in place until restart, and the VT images it names are kept alive.
+            _broken = true;
+            FailSoft.Trip("PlanetRenderer.UpdateUvOffsets postfix (parameter channel)", ex);
         }
     }
 
@@ -89,12 +106,15 @@ internal static class ParamsChannel
         int stride = (int)data.UvOffsetsBufferStride;
         if (stride < ParamsLayout.RequiredRangeBytes)
         {
-            _disabled = true;
+            _broken = true;
             Log.Warning($"UVOffsets stride is {stride} bytes, below the {ParamsLayout.RequiredRangeBytes} the block needs; parameter channel off.");
             return;
         }
 
-        bool active = body != null && body.Id == BodyId;
+        // Off (shader reverted, or EarthStream switched off after an error): header only, which the spliced shader
+        // reads as "draw stock".
+        bool on = PlanetShaderSwap.IsActive && !FailSoft.Disabled;
+        bool active = on && body != null && body.Id == BodyId;
         ViewInputs inputs = default;
         if (active)
         {
@@ -108,7 +128,7 @@ internal static class ParamsChannel
                 new Vec3d(-cameraCce.X, -cameraCce.Y, -cameraCce.Z),
                 body.MeanRadius);
         }
-        ParamsBuilder.Fill(Block, inputs, new BlockSettings(active, DebugMode, DebugOpacity), VtRuntime.Block);
+        ParamsBuilder.Fill(Block, inputs, new BlockSettings(active, DebugMode, DebugOpacity), on ? VtRuntime.Block : null);
 
         if (viewport.IsMain())
         {

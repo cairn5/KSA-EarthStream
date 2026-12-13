@@ -8,8 +8,10 @@
     src\EarthStream.Driver). The folder lands at <profile>\mods\<id>, where <id> is the 'name' in its
     mod.toml (KSA uses the folder name as the mod id), replacing any older copy completely.
 
-    Safety: the target must be a profile made by new-test-profile.ps1 (marker file), must not be under
-    Documents or the game install, and the game must not be running (it would hold the DLLs open).
+    Safety: the target must be a profile made by new-test-profile.ps1 (marker file) and must not be
+    under Documents or the game install. Paths are compared in full after resolving junctions,
+    symbolic links and 8.3 names, so none of them can route a deploy into the real profile; a mods    or mods\<id> that is itself a link is refused. The game must not be running (it would hold the
+    DLLs open).
 
 .PARAMETER ModDir
     One or more built mod folders.
@@ -23,6 +25,9 @@
 .PARAMETER Disable
     Mod ids to switch off in the manifest (they stay installed).
 
+.PARAMETER GameDir
+    Game install; its Content\ mod folders are listed in the manifest too, so none pops a dialog.
+
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File scripts\deploy-test.ps1 -ModDir .\mod, .\driver-mod
 #>
@@ -30,7 +35,8 @@ param(
     [Parameter(Mandatory = $true)][string[]]$ModDir,
     [string]$ModId = '',
     [string]$InstancePath = (Join-Path $env:USERPROFILE 'KSA-TexProfile'),
-    [string[]]$Disable = @()
+    [string[]]$Disable = @(),
+    [string]$GameDir = 'C:\Program Files\Ahwoo\Games\Kitten Space Agency'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -47,7 +53,7 @@ try {
         $enabled += $id
         Write-Host "Deployed $dir -> $full\mods\$id"
     }
-    $entries = Sync-EsManifest -InstancePath $full -Enable $enabled -Disable $Disable
+    $entries = Sync-EsManifest -InstancePath $full -Enable $enabled -Disable $Disable -ContentDir (Join-Path $GameDir 'Content')
     Write-Host "Manifest: $((($entries | ForEach-Object { if ($_.Enabled) { $_.Id } else { "$($_.Id) (off)" } }) -join ', '))"
     exit 0
 }
