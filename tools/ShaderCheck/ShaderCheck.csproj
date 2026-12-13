@@ -27,11 +27,13 @@
     <Compile Include="..\..\src\EarthStream\Config\EarthStreamConfig.cs" Link="Linked\EarthStreamConfig.cs" />
     <Compile Include="..\..\src\EarthStream\Gpu\PoolSampling.cs" Link="Linked\PoolSampling.cs" />
     <Compile Include="..\..\src\EarthStream\Shader\ClutterPatch.cs" Link="Linked\ClutterPatch.cs" />
+    <Compile Include="..\..\src\EarthStream\Prediction\PrefetchBridge.cs" Link="Linked\PrefetchBridge.cs" />
   </ItemGroup>
 
   <!-- The engine library the linked streaming code is written against. -->
   <ItemGroup>
     <ProjectReference Include="..\..\src\EarthStream.Core\EarthStream.Core.csproj" />
+    <ProjectReference Include="..\..\src\EarthStream.Predict\EarthStream.Predict.csproj" />
   </ItemGroup>
 
   <!-- Every Brutal/Planet assembly plus Tomlet, so type forwarding between them never needs a hand-kept list. -->

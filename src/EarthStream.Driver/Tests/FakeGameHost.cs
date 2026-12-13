@@ -139,5 +139,39 @@ internal sealed class FakeGameHost : IGameHost
 
     public void RequestExit(int exitCode) => ExitCode = exitCode;
 
+    // ---- flight: a straight vertical fall at a constant speed, so the tests know when each AGL comes ----
+
+    /// <summary>Metres per sim second the fake vehicle falls.</summary>
+    public double FallSpeed { get; set; } = 3000;
+
+    /// <summary>The vehicle is destroyed (control moves away) at this AGL instead of touching down.</summary>
+    public double? LoseVehicleBelowAgl { get; set; }
+    public bool RefuseLaunch { get; set; }
+    public List<FlightStart> Launches { get; } = [];
+    public int Follows { get; private set; }
+    private double _launchSim = double.NaN;
+    private FlightStart? _start;
+
+    public string? LaunchVehicle(string body, FlightStart start)
+    {
+        Launches.Add(start);
+        if (RefuseLaunch)
+            return null;
+        _start = start;
+        _launchSim = SimTimeSeconds;
+        return "fake-vehicle";
+    }
+
+    public VehicleSample SampleVehicle(string body, string vehicleId)
+    {
+        FlightStart s = _start!;
+        double alt = Math.Max(0, s.AltitudeM - FallSpeed * (SimTimeSeconds - _launchSim));
+        double agl = Math.Max(0, alt - 65.0);
+        bool lost = LoseVehicleBelowAgl is { } below && agl < below;
+        return new VehicleSample(SimTimeSeconds, s.Latitude, s.Longitude, alt, agl, FallSpeed, 9.8, lost);
+    }
+
+    public void FollowVehicle() => Follows++;
+
     public void Log(DriverLogLevel level, string message) => Messages.Add($"{level}: {message}");
 }

@@ -16,6 +16,9 @@
       },
       "earthstream.core": {
         "type": "Project"
+      },
+      "earthstream.predict": {
+        "type": "Project"
       }
     }
   }

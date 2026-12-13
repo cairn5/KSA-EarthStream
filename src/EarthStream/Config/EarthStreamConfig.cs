@@ -131,6 +131,33 @@ public sealed record EarthStreamConfig
     /// <summary>Id of the body EarthStream draws on.</summary>
     public string Body { get; init; } = "Earth";
 
+    /// <summary>
+    /// Trajectory prediction and prefetch (M5b, research 07): while the controlled vehicle can reach the ground, a
+    /// worker predicts its path and impact and the pages there are streamed ahead of arrival.
+    /// </summary>
+    public bool Predict { get; init; } = true;
+
+    /// <summary>Most of the streaming pool the predictor may hold (F_max = share x capacity), 0..0.6.</summary>
+    public double PredictShare { get; init; } = 0.35;
+
+    /// <summary>Pages needed within this many sim seconds count toward the predictor's floor; later ones fill spare room only.</summary>
+    public double PredictLeadSeconds { get; init; } = 120;
+
+    /// <summary>Above this time-warp factor no snapshots are taken and the plan is dropped.</summary>
+    public double PredictMaxWarp { get; init; } = 10;
+
+    /// <summary>Run the six dispersion paths (drag ±, density ±, cross-range ±) for the impact ellipse.</summary>
+    public bool PredictDispersion { get; init; } = true;
+
+    /// <summary>
+    /// JSON lines (snapshots, plans, L11+ residency events, 1 Hz frames, the actual impact) to
+    /// EarthStream-telemetry-&lt;stamp&gt;.jsonl in the game's log folder, for tools\prefetch_report.
+    /// </summary>
+    public bool PredictTelemetry { get; init; }
+
+    /// <summary>Clip-stack face slots: 1 = the nadir face only, 2 = plus the nearer edge's face, 3 = both edge faces.</summary>
+    public int FaceSlots { get; init; } = 3;
+
     /// <summary>Master switch for the Planet.frag splice. Off = the game stays fully stock.</summary>
     public bool ShaderInjection { get; init; } = true;
 
@@ -166,7 +193,7 @@ public sealed record EarthStreamConfig
     /// streaming, whatever the other keys say. Without it, the config unchanged.
     /// </summary>
     public EarthStreamConfig Effective() => SafeMode
-        ? this with { Variant = ShaderVariant.DebugOverlays, DebugMode = DebugMode.Checker, Streaming = false, Buildings = false }
+        ? this with { Variant = ShaderVariant.DebugOverlays, DebugMode = DebugMode.Checker, Streaming = false, Buildings = false, Predict = false }
         : this;
 
     /// <summary>Parses the [EarthStream] table of a mod.toml text. Problems go to <paramref name="warnings"/>.</summary>
@@ -315,6 +342,27 @@ public sealed record EarthStreamConfig
                     break;
                 case "buildingsMaxKm":
                     config = config with { BuildingsMaxKm = Math.Clamp(ReadFloat(key, value, (float)config.BuildingsMaxKm, warnings), 0f, 200f) };
+                    break;
+                case "predict":
+                    config = config with { Predict = ReadBool(key, value, config.Predict, warnings) };
+                    break;
+                case "predictShare":
+                    config = config with { PredictShare = Math.Round(Math.Clamp(ReadFloat(key, value, (float)config.PredictShare, warnings), 0f, 0.6f), 6) };
+                    break;
+                case "predictLeadSeconds":
+                    config = config with { PredictLeadSeconds = Math.Round(Math.Clamp(ReadFloat(key, value, (float)config.PredictLeadSeconds, warnings), 10f, 1800f), 6) };
+                    break;
+                case "predictMaxWarp":
+                    config = config with { PredictMaxWarp = Math.Round(Math.Clamp(ReadFloat(key, value, (float)config.PredictMaxWarp, warnings), 1f, 1000f), 6) };
+                    break;
+                case "predictDispersion":
+                    config = config with { PredictDispersion = ReadBool(key, value, config.PredictDispersion, warnings) };
+                    break;
+                case "predictTelemetry":
+                    config = config with { PredictTelemetry = ReadBool(key, value, config.PredictTelemetry, warnings) };
+                    break;
+                case "faceSlots":
+                    config = config with { FaceSlots = ReadInt(key, value, config.FaceSlots, 1, 3, warnings) };
                     break;
                 case "buildingsInProbes":
                     config = config with { BuildingsInProbes = ReadBool(key, value, config.BuildingsInProbes, warnings) };

@@ -45,18 +45,21 @@
 #define ES_SLOT_VT_HANDLES      10  // bindless handles: x albedo pool, y reserved pool, z indirection tables, w night pool (ES_NO_HANDLE = none)
 #define ES_SLOT_VT_PARAMS       11  // x coarsest table level, y finest table level, z level bias, w table size (pages)
 #define ES_SLOT_VT_BLEND        12  // x/y levels over which biome detail fades out, z luminance match strength, w colour gain
-#define ES_SLOT_VT_FACES        13  // xyz face of clip face slot 0/1/2 (-1 = unused), w overall imagery opacity
+#define ES_SLOT_VT_FACES        13  // xyz face held by clip face slot 0/1/2 (-1 = unused), w overall imagery opacity
 #define ES_SLOT_VT_BLEND2       14  // x base-class max level B (-1 = off), y magnify filter (0 bilinear, 1 Catmull-Rom),
                                     // z stock material/normal suppression 0..1, w stock colour-map mip for the colour match
+#define ES_SLOT_VT_FACE_MASK    15  // x bitmask of faces using the anchored uv path, y finest level of the plain path, zw reserved
 #define ES_SLOT_CLIP_ORIGINS    16  // table t = (level - 5) * 3 + faceSlot: x/y window origin (pages), z 1 = valid, w level
 #define ES_CLIP_ORIGIN_COUNT    42
+#define ES_SLOT_FACE_ANCHOR_UV  58  // 58 + face: the anchor's uv on that face's plane, xy hi, zw lo
+#define ES_FACE_ANCHOR_UV_COUNT 6
 
 #define ES_MAGIC                0x31305345u   // "ES01" little-endian
-#define ES_LAYOUT_VERSION       3u
+#define ES_LAYOUT_VERSION       4u
 #define ES_NO_HANDLE            -1.0
 
 #define ES_FLAG_BODY_ACTIVE     1u            // this viewport's nearby body is the EarthStream body
-#define ES_FLAG_VT_ENABLED      2u            // the VT slots are valid and this viewport's anchor is on the clip face
+#define ES_FLAG_VT_ENABLED      2u            // the VT slots are valid
 #define ES_FLAG_NIGHT_ENABLED   4u            // night lights (M9, not yet used)
 
 #define ES_DEBUG_OFF            0u
@@ -72,6 +75,10 @@
 #define ES_TABLE_SIZE           64
 #define ES_TABLE_MIN_LEVEL      5
 #define ES_TABLE_FACE_SLOTS     3
+#define ES_WHOLE_FACE_TABLE_BASE 42           // whole-face L5/L6 tables: layer 42 + (level - 5) * 6 + face
+#define ES_WHOLE_FACE_MAX_LEVEL 6
+#define ES_TABLE_COUNT          54
+#define ES_ABS_MAX_LEVEL        12            // finest level the plain (unanchored) fp32 path may sample
 
 // Pool sampling (src/EarthStream/Gpu/PoolSampling.cs): mips in the pool, the coarsest mip read (its gutter is one
 // texel) and the most explicit-LOD taps one anisotropic sample spreads over.
@@ -160,6 +167,82 @@ vec2 EsAnchoredUvDelta(EsView v, out bool inFront)
     return CubemapUvDelta(v.anchorDirHi, inFront ? delta : vec3(0.0), v.anchorFace);
 }
 
+// Face and uv of a direction, the same comparisons and per-face projection as Core DirectionToCubemap and
+// EarthStream.Core CubeMap.DirectionToFaceUv (ties go to x, then y). uv in [0, 1].
+vec2 EsDirectionToFaceUv(vec3 dir, out int face)
+{
+    vec3 a = abs(dir);
+    vec2 p;
+    float q;
+    if (a.x >= a.y && a.x >= a.z)
+    {
+        q = a.x;
+        if (dir.x > 0.0) { face = 0; p = vec2(-dir.z, -dir.y); }
+        else             { face = 1; p = vec2( dir.z, -dir.y); }
+    }
+    else if (a.y >= a.x && a.y >= a.z)
+    {
+        q = a.y;
+        if (dir.y > 0.0) { face = 2; p = vec2( dir.x,  dir.z); }
+        else             { face = 3; p = vec2( dir.x, -dir.z); }
+    }
+    else
+    {
+        q = a.z;
+        if (dir.z > 0.0) { face = 4; p = vec2( dir.x, -dir.y); }
+        else             { face = 5; p = vec2(-dir.x, -dir.y); }
+    }
+    return (p / q) * 0.5 + 0.5;
+}
+
+// A fragment's place on the cube (research 07 §5.4). The face comes from the fragment's own direction. On faces
+// whose plane the anchor faces (mask bit set) the uv is the anchored hi/lo pair plus a small exact delta, so L18
+// addressing keeps its precision on every such face; elsewhere it is the plain fp32 uv (anchorUvLo and uvDelta
+// zero) and maxLevel caps the sampled level at ES_ABS_MAX_LEVEL (0.06 L12 texels of error at most). The uv
+// derivatives come from the 3D delta's derivatives through the face's own Jacobian, so they stay continuous
+// across face edges. Uses dFdx/dFdy: call from uniform control flow only.
+struct EsFaceCoord
+{
+    int face;
+    bool anchored;
+    vec2 uvHi;
+    vec2 uvLo;
+    vec2 uvDelta;
+    vec2 duvdx;
+    vec2 duvdy;
+    int maxLevel;   // 18 on anchored faces, ES_ABS_MAX_LEVEL (or the block's value) elsewhere
+};
+
+EsFaceCoord EsFragmentFace(EsView v)
+{
+    EsFaceCoord fc;
+    vec3 delta = EsAnchoredDelta(v, inWorldPosition.xyz);
+    vec3 dDx = dFdx(delta);
+    vec3 dDy = dFdy(delta);
+    vec3 dir = v.anchorDirHi + delta;
+    vec2 plainUv = EsDirectionToFaceUv(dir, fc.face);
+    vec4 mask = EsSlot(ES_SLOT_VT_FACE_MASK);
+    fc.anchored = ((int(mask.x + 0.5) >> fc.face) & 1) != 0;
+    if (fc.anchored)
+    {
+        vec4 faceUv = EsSlot(ES_SLOT_FACE_ANCHOR_UV + fc.face);
+        fc.uvHi = faceUv.xy;
+        fc.uvLo = faceUv.zw;
+        fc.uvDelta = CubemapUvDelta(v.anchorDirHi, delta, fc.face);
+        fc.maxLevel = 18;
+    }
+    else
+    {
+        fc.uvHi = plainUv;
+        fc.uvLo = vec2(0.0);
+        fc.uvDelta = vec2(0.0);
+        fc.maxLevel = mask.y > 0.5 ? int(mask.y + 0.5) : ES_ABS_MAX_LEVEL;
+    }
+    fc.duvdx = CubemapUvDelta(dir, dDx, fc.face);
+    fc.duvdy = CubemapUvDelta(dir, dDy, fc.face);
+    return fc;
+}
+
 float EsLuma(vec3 c)
 {
     return dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -200,6 +283,8 @@ struct EsVtContext
     int tableHandle;
     int minLevel;
     int maxLevel;
+    int face;           // the fragment's cube face
+    int slot;           // clip face slot holding that face (L7+ tables), -1 = none (whole-face L5/L6 only)
     vec2 anchorUvHi;
     vec2 anchorUvLo;
     vec2 uvDelta;
@@ -217,7 +302,8 @@ struct EsVtContext
 // Looks up the fragment's page at a table level. On ES_ENTRY_VALID, entry is the raw table entry, page the page
 // index at that level and local the position inside it (0..1). The page index and fraction keep the anchor's
 // precision: anchorUvHi * 2^L is exact in fp32 (a power-of-two scale), so its integer part splits off without
-// loss and only small terms are added to the fraction.
+// loss and only small terms are added to the fraction. L5 and L6 read the fragment face's whole-face table; finer
+// levels read the window of the face slot holding that face.
 int EsTableEntry(EsVtContext c, int level, out uint entry, out ivec2 page, out vec2 local)
 {
     entry = 0u;
@@ -225,10 +311,21 @@ int EsTableEntry(EsVtContext c, int level, out uint entry, out ivec2 page, out v
     local = vec2(0.0);
     if (level < c.minLevel || level > c.maxLevel)
         return ES_ENTRY_OUTSIDE;
-    int table = (level - ES_TABLE_MIN_LEVEL) * ES_TABLE_FACE_SLOTS; // face slot 0
-    vec4 origin = EsSlot(ES_SLOT_CLIP_ORIGINS + table);
-    if (origin.z < 0.5)
-        return ES_ENTRY_OUTSIDE;
+    int table;
+    vec4 origin = vec4(0.0, 0.0, 1.0, float(level));
+    if (level <= ES_WHOLE_FACE_MAX_LEVEL)
+    {
+        table = ES_WHOLE_FACE_TABLE_BASE + (level - ES_TABLE_MIN_LEVEL) * 6 + c.face;
+    }
+    else
+    {
+        if (c.slot < 0)
+            return ES_ENTRY_OUTSIDE;
+        table = (level - ES_TABLE_MIN_LEVEL) * ES_TABLE_FACE_SLOTS + c.slot;
+        origin = EsSlot(ES_SLOT_CLIP_ORIGINS + table);
+        if (origin.z < 0.5)
+            return ES_ENTRY_OUTSIDE;
+    }
 
     float pagesPerFace = exp2(float(level));
     vec2 scaledHi = c.anchorUvHi * pagesPerFace;
@@ -238,9 +335,14 @@ int EsTableEntry(EsVtContext c, int level, out uint entry, out ivec2 page, out v
     vec2 pageF = wholeHi + whole;
     local = f - whole;
 
-    // Off the face (the anchor face's extended plane) or outside this level's window: not addressable here.
-    if (any(lessThan(pageF, vec2(0.0))) || any(greaterThanEqual(pageF, vec2(pagesPerFace))))
+    // The face was picked from the fragment's own direction, so a page index just off the face is fp32 rounding at
+    // an edge: snap it onto the edge page (gutters carry the neighbour's texels). More than a page off is an error.
+    vec2 lastPage = vec2(pagesPerFace - 1.0);
+    if (any(lessThan(pageF, vec2(-1.0))) || any(greaterThan(pageF, lastPage + 1.0)))
         return ES_ENTRY_OUTSIDE;
+    local = mix(local, vec2(0.0), lessThan(pageF, vec2(0.0)));
+    local = mix(local, vec2(1.0), greaterThan(pageF, lastPage));
+    pageF = clamp(pageF, vec2(0.0), lastPage);
     vec2 rel = pageF - origin.xy;
     if (any(lessThan(rel, vec2(0.0))) || any(greaterThanEqual(rel, vec2(float(ES_TABLE_SIZE)))))
         return ES_ENTRY_OUTSIDE;
@@ -417,26 +519,29 @@ EsVtSample EsSampleVirtualTexture(vec3 stockColor, vec3 sphereTextureNormal)
     vec4 blend = EsSlot(ES_SLOT_VT_BLEND);
     vec4 faces = EsSlot(ES_SLOT_VT_FACES);
     vec4 blend2 = EsSlot(ES_SLOT_VT_BLEND2);
-    if (handles.x < 0.0 || handles.z < 0.0 || int(faces.x + 0.5) != v.anchorFace)
+    if (handles.x < 0.0 || handles.z < 0.0)
         return s;
+
+    // Uniform so far; the derivatives inside are taken before any per-fragment branch.
+    EsFaceCoord fc = EsFragmentFace(v);
 
     EsVtContext c;
     c.poolHandle = int(handles.x + 0.5);
     c.tableHandle = int(handles.z + 0.5);
     c.minLevel = int(params.x + 0.5);
-    c.maxLevel = int(params.y + 0.5);
-    c.anchorUvHi = v.anchorUvHi;
-    c.anchorUvLo = v.anchorUvLo;
+    c.maxLevel = min(int(params.y + 0.5), fc.maxLevel);
+    c.face = fc.face;
+    // Face slots hold small integers or -1; compare as rounded ints so -1 never matches face 0.
+    ivec3 slotFaces = ivec3(floor(faces.xyz + 0.5));
+    c.slot = slotFaces.x == fc.face ? 0 : (slotFaces.y == fc.face ? 1 : (slotFaces.z == fc.face ? 2 : -1));
+    c.anchorUvHi = fc.uvHi;
+    c.anchorUvLo = fc.uvLo;
     c.baseMaxLevel = blend2.x < 0.0 ? -1 : int(blend2.x + 0.5);
     c.magnify = clamp(blend2.y, 0.0, 1.0);
     c.detailFade = blend.xy;
-    bool inFront;
-    c.uvDelta = EsAnchoredUvDelta(v, inFront);
-    // Derivatives before any per-fragment branch.
-    c.duvdx = dFdx(c.uvDelta);
-    c.duvdy = dFdy(c.uvDelta);
-    if (!inFront)
-        return s;
+    c.uvDelta = fc.uvDelta;
+    c.duvdx = fc.duvdx;
+    c.duvdy = fc.duvdy;
 
     float wanted = EsWantedLevel(c) + params.z;
     s.wantedLevel = wanted;
@@ -615,23 +720,25 @@ vec4 EsCheckerOverlay(vec2 uvDelta)
     return vec4(col, v2);
 }
 
-// Face tint plus the page grid at the level whose pages are ~64 px on screen.
-vec4 EsFaceUvOverlay(EsView v, vec2 uvDelta)
+// Face tint (of the fragment's own face) plus the page grid at the level whose pages are ~64 px on screen. Grid
+// lines run straight across face edges where the addressing is right; the tint changes at the edge.
+vec4 EsFaceUvOverlay(EsFaceCoord fc)
 {
-    vec3 tint = vec3(v.anchorFace == 0 || v.anchorFace == 1, v.anchorFace == 2 || v.anchorFace == 3,
-                     v.anchorFace == 4 || v.anchorFace == 5) * ((v.anchorFace & 1) == 0 ? 0.8 : 0.45);
+    int f = fc.face;
+    vec3 tint = vec3(f == 0 || f == 1, f == 2 || f == 3, f == 4 || f == 5) * ((f & 1) == 0 ? 0.8 : 0.45);
 
-    float uvPerPixel = max(max(fwidth(uvDelta.x), fwidth(uvDelta.y)), 1e-12);
-    float level = clamp(floor(log2(1.0 / (64.0 * uvPerPixel))), 0.0, 24.0);
+    float uvPerPixel = max(max(length(vec2(fc.duvdx.x, fc.duvdy.x)), length(vec2(fc.duvdx.y, fc.duvdy.y))), 1e-12);
+    float level = clamp(floor(log2(1.0 / (64.0 * uvPerPixel))), 0.0, fc.anchored ? 24.0 : float(ES_ABS_MAX_LEVEL));
     float scale = exp2(level);
 
     // uvHi * 2^L is exact, so the page fraction keeps the anchor's precision.
-    vec2 scaledHi = v.anchorUvHi * scale;
-    vec2 page = (scaledHi - floor(scaledHi)) + (v.anchorUvLo + uvDelta) * scale;
-    vec2 pixelsFromEdge = min(fract(page), 1.0 - fract(page)) / max(fwidth(page), vec2(1e-6));
+    vec2 scaledHi = fc.uvHi * scale;
+    vec2 page = (scaledHi - floor(scaledHi)) + (fc.uvLo + fc.uvDelta) * scale;
+    vec2 pagePerPixel = max(vec2(length(vec2(fc.duvdx.x, fc.duvdy.x)), length(vec2(fc.duvdx.y, fc.duvdy.y))) * scale, vec2(1e-6));
+    vec2 pixelsFromEdge = min(fract(page), 1.0 - fract(page)) / pagePerPixel;
     float line = 1.0 - smoothstep(0.75, 1.5, min(pixelsFromEdge.x, pixelsFromEdge.y));
 
-    vec2 uv = v.anchorUvHi + (v.anchorUvLo + uvDelta);
+    vec2 uv = fc.uvHi + (fc.uvLo + fc.uvDelta);
     vec3 col = mix(tint * 0.5 + 0.25 * vec3(uv, 0.0), vec3(1.0, 0.9, 0.1), line);
     return vec4(col, 1.0);
 }
@@ -686,12 +793,16 @@ vec3 EsSurfaceHook(vec3 surfaceColor, float averageLuminosity, EsVtSample vt)
         overlay = EsLevelOverlay(vt);
     else if (v.debugMode == ES_DEBUG_RESIDENCY)
         overlay = EsResidencyOverlay(vt);
-    else
+    else if (v.debugMode == ES_DEBUG_CHECKER)
     {
         bool inFront;
         vec2 uvDelta = EsAnchoredUvDelta(v, inFront);
-        overlay = (v.debugMode == ES_DEBUG_CHECKER) ? EsCheckerOverlay(uvDelta) : EsFaceUvOverlay(v, uvDelta);
+        overlay = EsCheckerOverlay(uvDelta);
         mask = inFront ? 1.0 : 0.0;
+    }
+    else
+    {
+        overlay = EsFaceUvOverlay(EsFragmentFace(v));
     }
     float opacity = clamp(EsSlot(ES_SLOT_DEBUG).x, 0.0, 1.0) * mask;
     return mix(surfaceColor, overlay.rgb / max(averageLuminosity, 1e-4), overlay.a * opacity);

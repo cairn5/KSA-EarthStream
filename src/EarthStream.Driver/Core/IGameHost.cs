@@ -72,6 +72,18 @@ public interface IGameHost
 
     void RequestExit(int exitCode);
 
+    /// <summary>
+    /// Puts the controlled vehicle at <paramref name="start"/> in flight (not landed, not on rails). Returns the
+    /// vehicle's id, or null with a reason in the log if it could not.
+    /// </summary>
+    string? LaunchVehicle(string body, FlightStart start);
+
+    /// <summary>The launched vehicle now; <see cref="VehicleSample.Lost"/> once it is gone.</summary>
+    VehicleSample SampleVehicle(string body, string vehicleId);
+
+    /// <summary>Switches the main camera to follow the controlled vehicle (orbit camera, no control change).</summary>
+    void FollowVehicle();
+
     void Log(DriverLogLevel level, string message);
 }
 

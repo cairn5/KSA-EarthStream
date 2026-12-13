@@ -30,6 +30,12 @@ public sealed record PredictionResult(
     long Sequence)
 {
     public TrajectoryResult Nominal => Dispersion.Nominal;
+
+    /// <summary>
+    /// What the worker's post-processor made of this result on the worker thread (e.g. the mod's page set), or null
+    /// without one. Published together with the result, never separately.
+    /// </summary>
+    public object? Payload { get; init; }
 }
 
 /// <summary>
@@ -48,6 +54,7 @@ public sealed class PredictionWorker : IDisposable
     private readonly AutoResetEvent _wake = new(false);
     private readonly CancellationTokenSource _shutdown = new();
     private readonly Func<double> _clock;
+    private readonly Func<PredictionResult, CancellationToken, object?>? _postProcess;
     private PredictionSnapshot? _pending;
     private PredictionResult? _latest;
     private Exception? _lastError;
@@ -60,9 +67,16 @@ public sealed class PredictionWorker : IDisposable
     /// <param name="minInterval">Smallest time between the starts of two runs (the rate limit).</param>
     /// <param name="clockSeconds">Monotonic clock in seconds; defaults to a Stopwatch. Injectable for tests.</param>
     /// <param name="name">Thread name (shows up in debuggers and crash dumps).</param>
-    public PredictionWorker(TimeSpan minInterval, Func<double>? clockSeconds = null, string name = "EarthStream.Predict")
+    /// <param name="postProcess">
+    /// Optional step run on the worker after each successful <see cref="Compute"/>, with the run's cancellation token.
+    /// Its return value is published as <see cref="PredictionResult.Payload"/> in the same reference write as the
+    /// result; a cancelled run publishes neither, and an exception counts as the run's error.
+    /// </param>
+    public PredictionWorker(TimeSpan minInterval, Func<double>? clockSeconds = null, string name = "EarthStream.Predict",
+        Func<PredictionResult, CancellationToken, object?>? postProcess = null)
     {
         MinInterval = minInterval;
+        _postProcess = postProcess;
         if (clockSeconds == null)
         {
             var sw = Stopwatch.StartNew();
@@ -167,6 +181,8 @@ public sealed class PredictionWorker : IDisposable
         try
         {
             PredictionResult result = Compute(snapshot, Interlocked.Increment(ref _sequence), cts.Token);
+            if (_postProcess != null && !cts.IsCancellationRequested)
+                result = result with { Payload = _postProcess(result, cts.Token) };
             // A cancelled run's partial path would mislead the planner; keep the previous result instead.
             if (!cts.IsCancellationRequested)
             {

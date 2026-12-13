@@ -72,6 +72,112 @@
         { "name": "houston-50km-nadir", "lat": 29.7604, "lon": -95.3698, "alt": 50000, "heading": 0, "pitch": -90 },
         { "name": "galveston-bay-50km-oblique", "lat": 29.85, "lon": -95.2, "alt": 50000, "heading": 135, "pitch": -40 }
       ]
+    },
+    {
+      "name": "prefetch-drop",
+      "description": "M5b gate (research 07 §7.2): the controlled vehicle at rest relative to the ground 40 km over Starbase (start 300 m west of OLM-A for the Coriolis drift), observer camera fixed 25 km up and 80 km west, so every L11+ page at the impact must come from the predictor. Deploy with -Set predict=true predictTelemetry=true. Compare with prefetch-drop-control in tools/prefetch_report.",
+      "sun": { "elevationDeg": 35, "phase": "morning", "lat": 25.9967, "lon": -97.1544, "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
+      "poses": [],
+      "flight": {
+        "start": { "lat": 25.9967, "lon": -97.1574, "altM": 40000, "east": 0, "north": 0, "up": 0 },
+        "attitude": "keep",
+        "camera": {
+          "mode": "pose",
+          "pose": { "lat": 25.9967, "lon": -97.9544, "alt": 25000, "heading": 90, "pitch": -15, "altitudeReference": "datum" }
+        },
+        "trackHz": 2,
+        "endWhen": { "aglBelowM": 3, "vehicleLost": true },
+        "timeoutSeconds": 420,
+        "shots": [
+          { "name": "agl-10km", "aglBelowM": 10000 },
+          {
+            "name": "impact-first-frame",
+            "afterImpact": true,
+            "relativePose": { "alt": 120, "heading": 270, "pitch": -35 },
+            "warmFrames": 1
+          },
+          {
+            "name": "impact-warm",
+            "afterImpact": true,
+            "relativePose": { "alt": 120, "heading": 270, "pitch": -35 },
+            "warmFrames": 120
+          }
+        ]
+      }
+    },
+    {
+      "name": "prefetch-drop-control",
+      "description": "The prefetch-drop flight with the predictor off: deploy with -Set predict=false predictTelemetry=false. Not gated; the A/B baseline (expected: impact-area L11+ coverage near 0 before arrival, blurry impact-first-frame).",
+      "sun": { "elevationDeg": 35, "phase": "morning", "lat": 25.9967, "lon": -97.1544, "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
+      "poses": [],
+      "flight": {
+        "start": { "lat": 25.9967, "lon": -97.1574, "altM": 40000, "east": 0, "north": 0, "up": 0 },
+        "attitude": "keep",
+        "camera": {
+          "mode": "pose",
+          "pose": { "lat": 25.9967, "lon": -97.9544, "alt": 25000, "heading": 90, "pitch": -15, "altitudeReference": "datum" }
+        },
+        "trackHz": 2,
+        "endWhen": { "aglBelowM": 3, "vehicleLost": true },
+        "timeoutSeconds": 420,
+        "shots": [
+          { "name": "agl-10km", "aglBelowM": 10000 },
+          {
+            "name": "impact-first-frame",
+            "afterImpact": true,
+            "relativePose": { "alt": 120, "heading": 270, "pitch": -35 },
+            "warmFrames": 1
+          },
+          {
+            "name": "impact-warm",
+            "afterImpact": true,
+            "relativePose": { "alt": 120, "heading": 270, "pitch": -35 },
+            "warmFrames": 120
+          }
+        ]
+      }
+    },
+    {
+      "name": "prefetch-entry-chase",
+      "description": "Entry from 120 km, about 350 km east over the Gulf, 1.8 km/s westward at -12 deg flight-path angle, chase camera. The landing point depends on the test vehicle's ballistic coefficient: tune start.lon after the first run's telemetry so the nominal lands within about 20 km of Starbase. Deploy with -Set predict=true predictTelemetry=true.",
+      "sun": { "elevationDeg": 35, "phase": "morning", "lat": 25.9967, "lon": -97.1544, "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
+      "poses": [],
+      "flight": {
+        "start": { "lat": 25.9967, "lon": -93.65, "altM": 120000, "east": -1761, "north": 0, "up": -374 },
+        "attitude": "keep",
+        "camera": { "mode": "follow" },
+        "trackHz": 2,
+        "endWhen": { "aglBelowM": 3, "vehicleLost": true },
+        "timeoutSeconds": 600,
+        "shots": [
+          { "name": "agl-40km", "aglBelowM": 40000 },
+          { "name": "agl-10km", "aglBelowM": 10000 },
+          { "name": "agl-2km", "aglBelowM": 2000 },
+          { "name": "agl-300m", "aglBelowM": 300 },
+          {
+            "name": "impact-first-frame",
+            "afterImpact": true,
+            "relativePose": { "alt": 120, "heading": 270, "pitch": -35 },
+            "warmFrames": 1
+          },
+          {
+            "name": "impact-warm",
+            "afterImpact": true,
+            "relativePose": { "alt": 120, "heading": 270, "pitch": -35 },
+            "warmFrames": 120
+          }
+        ]
+      }
+    },
+    {
+      "name": "face-edge",
+      "description": "Multi-face clip stacks (research 07 §5): the cube face 3/4 edge near 45 N, 90 W and the 0/3/4 corner (35.26 N, 45 W). No imagery is baked there yet (Q3: synthetic test_faceedge layer not built), so deploy with -Set debugMode=\"faceuv\" (per-face tint and page grid) or \"level\", and check: tint changes exactly at the edge with no gap or stock strip, page grid continuous, level heat continuous across it. No sun warp: the debug views do not need the light. Then repeat starbase-descent for regressions.",
+      "poses": [
+        { "name": "edge-2000km-nadir", "lat": 45.0, "lon": -90.0, "alt": 2000000, "heading": 0, "pitch": -90 },
+        { "name": "edge-300km-oblique", "lat": 43.0, "lon": -90.0, "alt": 300000, "heading": 0, "pitch": -35 },
+        { "name": "edge-50km-oblique", "lat": 44.6, "lon": -90.0, "alt": 50000, "heading": 0, "pitch": -30 },
+        { "name": "corner-300km", "lat": 35.26, "lon": -45.0, "alt": 300000, "heading": 0, "pitch": -60 }
+      ]
     }
   ]
 }

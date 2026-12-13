@@ -7,6 +7,7 @@ using EarthStream.Config;
 using EarthStream.Core;
 using EarthStream.Core.Residency;
 using EarthStream.Params;
+using EarthStream.Prediction;
 using EarthStream.Shader;
 using EarthStream.Streaming;
 using HarmonyLib;
@@ -58,6 +59,10 @@ internal static class VtRuntime
     public static VtGpu? Gpu => _gpu;
     public static CoverageFillSource? Source => _source;
     public static FrameStats Last { get; private set; }
+
+    /// <summary>The main viewport's vertical field of view (radians) and height, for the predictor's camera model.</summary>
+    public static double CameraFovRadians { get; private set; } = double.NaN;
+    public static int ViewportHeight { get; private set; }
 
     public readonly record struct FrameStats(int Uploads, int OverCapacity, int Deferred, int Wanted, double TickMs, int Face, int NadirLevel);
 
@@ -171,9 +176,12 @@ internal static class VtRuntime
             double ground = camera.NearbyCelestialTerrainHeight * 1000.0;
             var view = new CameraView(position, camera.GetFieldOfView(), Math.Max(1, viewport.Height),
                 double.IsFinite(ground) ? Math.Max(0, ground) : 0);
-            update = engine.Tick(new StreamingView(view, face, u, v));
+            CameraFovRadians = camera.GetFieldOfView();
+            ViewportHeight = Math.Max(1, viewport.Height);
+            update = engine.Tick(new StreamingView(view, face, u, v), PredictorRuntime.CurrentInput());
             Last = new FrameStats(update.Uploads.Count, update.OverCapacity, update.Deferred, engine.LastWantedCount,
                 engine.LastTickMilliseconds, face, NadirLevel(engine, u, v));
+            PredictorRuntime.AfterTick(engine, update);
         }
         else
         {
@@ -286,6 +294,12 @@ internal static class VtRuntime
             PixelsPerTexel = _config.PixelsPerTexel,
             MaxLevel = _config.MaxLevel,
             FadeFrames = _config.FadeFrames,
+            FaceSlots = _config.FaceSlots,
+            Prefetch = new PrefetchSettings
+            {
+                Share = _config.Predict ? _config.PredictShare : 0,
+                LeadSeconds = _config.PredictLeadSeconds,
+            },
         };
 
         int baseMax = _config.BaseMaxLevel == EarthStreamConfig.BaseLevelAuto
@@ -327,7 +341,9 @@ internal static class VtRuntime
     {
         ClipStack clip = engine.Clip;
         Block.Face = clip.Face;
-        for (int t = 0; t < ClipStack.TableCount; t++)
+        for (int s = 0; s < ClipStack.FaceSlots; s++)
+            Block.SlotFaces[s] = clip.SlotFace(s);
+        for (int t = 0; t < ClipStack.SlotTableCount; t++)
         {
             ref VtBlockState.Origin o = ref Block.Origins[t];
             o.Valid = clip.IsValid(t);

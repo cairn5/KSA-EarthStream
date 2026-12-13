@@ -5,7 +5,11 @@ using EarthStream.Clutter;
 using EarthStream.Config;
 using EarthStream.Core.Clutter;
 using EarthStream.Gpu;
+using EarthStream.Core;
+using EarthStream.Core.Residency;
 using EarthStream.Params;
+using EarthStream.Prediction;
+using EarthStream.Streaming;
 using EarthStream.Shader;
 
 namespace EarthStream.Gui;
@@ -235,5 +239,37 @@ internal static class DebugWindow
         ImGui.Text(string.Create(CultureInfo.InvariantCulture,
             $"tick {last.TickMs:F2} ms  uploaded {gpu.PagesUploaded} pages, {gpu.TablesUploaded} tables  "
             + $"edge fills {VtRuntime.Source?.FilledPages ?? 0}"));
+        ClipStack clip = engine.Clip;
+        ImGui.Text(string.Create(CultureInfo.InvariantCulture,
+            $"face slots {clip.SlotFace(0)}/{clip.SlotFace(1)}/{clip.SlotFace(2)} (of {clip.ActiveSlots})  secondary tables {clip.LastSecondaryValid}  "
+            + $"slot changes {clip.SlotChanges}"));
+        DrawPredictor(engine);
+    }
+
+    private static void DrawPredictor(StreamingEngine engine)
+    {
+        ImGui.Text($"Predictor: {PredictorRuntime.Status}  source {PredictorRuntime.Source}");
+        PrefetchMerger merger = engine.Prefetch;
+        ImGui.Text(string.Create(CultureInfo.InvariantCulture,
+            $"  floor {merger.Floor}  prefetch wanted {merger.LastAdded} (lead {merger.LastWithinLead}, kept {merger.LastKeptAlive})  "
+            + $"camera {engine.LastCameraWanted}/{engine.LastCameraBudget}  lane {engine.Residency.PrefetchOutstandingCount}  "
+            + $"latency {engine.Residency.LatencyEstimateSeconds:F2} s"));
+        if (PredictorRuntime.Aero is { } aero)
+            ImGui.Text(string.Create(CultureInfo.InvariantCulture,
+                $"  CdA {aero.CdA:F2} m2  L/D {aero.LiftToDrag:F2}  bank {aero.Bank * 180 / Math.PI:F0} deg  "
+                + $"{(aero.FromMeasurement ? "measured" : "guessed")}  last sample {PredictorRuntime.LastVerdict}  accepted {PredictorRuntime.AcceptedSamples}"));
+        if (PredictorRuntime.LastResult is { } r && PredictorRuntime.LastSet is { } set)
+        {
+            var (lat, lon) = set.ImpactDirection is { } d ? CubeMap.DirectionToLatLon(d) : (double.NaN, double.NaN);
+            ImGui.Text(string.Create(CultureInfo.InvariantCulture,
+                $"  #{r.Sequence} {set.Outcome}  impact {lat:F4}, {lon:F4} in {set.ImpactTime - set.ReferenceTime:F0} s  "
+                + $"ellipse {set.EllipseSemiMajor:F0} x {set.EllipseSemiMinor:F0} m{(set.LowConfidence ? " (low confidence)" : "")}"));
+            ImGui.Text(string.Create(CultureInfo.InvariantCulture,
+                $"  {set.Entries.Length} pages planned  run {r.ComputeMilliseconds:F1} ms + expand {set.BuildMilliseconds:F1} ms  runs {PredictorRuntime.Runs}"));
+        }
+        if (PredictorRuntime.LastError is { } error)
+            ImGui.Text("  last error: " + error);
+        if (PredictorRuntime.LastImpactSummary is { } impact)
+            ImGui.Text("  last " + impact);
     }
 }

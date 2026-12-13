@@ -131,4 +131,66 @@ public static class CubeMap
         int level = (int)Math.Ceiling(exact - 1e-12);
         return Math.Clamp(level, minLevel, maxLevel);
     }
+
+    /// <summary>The outward axis of a face (0 +X, 1 -X, 2 +Y, 3 -Y, 4 +Z, 5 -Z).</summary>
+    public static Vec3d FaceAxis(int face) => face switch
+    {
+        0 => new Vec3d(1, 0, 0),
+        1 => new Vec3d(-1, 0, 0),
+        2 => new Vec3d(0, 1, 0),
+        3 => new Vec3d(0, -1, 0),
+        4 => new Vec3d(0, 0, 1),
+        5 => new Vec3d(0, 0, -1),
+        _ => throw new ArgumentOutOfRangeException(nameof(face), face, "face must be 0..5"),
+    };
+
+    /// <summary>
+    /// (u, v) of <paramref name="dir"/> on the plane of <paramref name="face"/>, extended past the face if need be:
+    /// the same per-face projection as <see cref="DirectionToFaceUv"/>, but for a chosen face (so the result can lie
+    /// outside [0, 1]). False, with u = v = NaN, when the direction does not point into that face's half-space.
+    /// </summary>
+    public static bool DirectionToUvOnFace(Vec3d dir, int face, out double u, out double v)
+    {
+        double q = Vec3d.Dot(dir, FaceAxis(face));
+        if (!(q > 0))
+        {
+            u = v = double.NaN;
+            return false;
+        }
+        double a, b;
+        switch (face)
+        {
+            case 0: a = -dir.Z / q; b = -dir.Y / q; break;
+            case 1: a = dir.Z / q; b = -dir.Y / q; break;
+            case 2: a = dir.X / q; b = dir.Z / q; break;
+            case 3: a = dir.X / q; b = -dir.Z / q; break;
+            case 4: a = dir.X / q; b = -dir.Y / q; break;
+            default: a = -dir.X / q; b = -dir.Y / q; break;
+        }
+        u = a * 0.5 + 0.5;
+        v = b * 0.5 + 0.5;
+        return true;
+    }
+
+    /// <summary>Edges of a face, in the order <see cref="EdgeNeighbour"/> uses: u = 0, u = 1, v = 0, v = 1.</summary>
+    public enum Edge { U0 = 0, U1 = 1, V0 = 2, V1 = 3 }
+
+    private static readonly int[] EdgeTable = BuildEdgeTable();
+
+    /// <summary>The face across <paramref name="edge"/> of <paramref name="face"/>.</summary>
+    public static int EdgeNeighbour(int face, Edge edge) => EdgeTable[face * 4 + (int)edge];
+
+    /// <summary>Derived once from the mapping itself: step just past the middle of each edge and see where it lands.</summary>
+    private static int[] BuildEdgeTable()
+    {
+        var table = new int[FaceCount * 4];
+        for (int f = 0; f < FaceCount; f++)
+        {
+            table[f * 4 + 0] = DirectionToFaceUv(FaceUvToCubePoint(f, -1e-3, 0.5), out _, out _);
+            table[f * 4 + 1] = DirectionToFaceUv(FaceUvToCubePoint(f, 1 + 1e-3, 0.5), out _, out _);
+            table[f * 4 + 2] = DirectionToFaceUv(FaceUvToCubePoint(f, 0.5, -1e-3), out _, out _);
+            table[f * 4 + 3] = DirectionToFaceUv(FaceUvToCubePoint(f, 0.5, 1 + 1e-3), out _, out _);
+        }
+        return table;
+    }
 }

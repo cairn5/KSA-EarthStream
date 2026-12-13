@@ -260,6 +260,71 @@ internal sealed class KsaGameHost(string outputDir) : IGameHost
     public void Log(DriverLogLevel level, string message) => Write(level, message);
 
     /// <summary>
+    /// Research 07 §7.2: the controlled vehicle teleported onto the orbit through the requested state, built in the
+    /// frames the game itself uses for a surface start: r_ccf from lat/lon/alt, v_ccf from ENU, then to CCI with
+    /// v_cci = R(v_ccf + w x r_ccf). The teleport goes through the game's own input buffer (applied next frame).
+    /// </summary>
+    public string? LaunchVehicle(string bodyName, FlightStart start)
+    {
+        Celestial body = RequireBody(bodyName);
+        Vehicle? vehicle = Program.ControlledVehicle;
+        if (vehicle is null)
+        {
+            Log(DriverLogLevel.Error, "flight: no controlled vehicle to launch");
+            return null;
+        }
+        double3 up = body.GetDirCcfFromLatLon(start.Latitude, start.Longitude);
+        double3 east = double3.Cross(new double3(0, 0, 1), up);
+        east = east.LengthSquared() > 1e-12 ? east / east.Length() : new double3(0, 1, 0);
+        double3 north = double3.Cross(up, east);
+        double radius = body.MeanRadius + OceanLevelM(body) + start.AltitudeM;
+        double3 rCcf = up * radius;
+        double3 vCcf = east * start.East + north * start.North + up * start.Up;
+        double omega = ((IParentBody)body).GetAngularVelocityCci().Length();
+        double3 inertialCcf = vCcf + double3.Cross(new double3(0, 0, omega), rCcf);
+        UniverseTime now = Universe.GetElapsedTime();
+        doubleQuat ccf2Cci = body.GetCcf2Cci(now);
+        double3 rCci = rCcf.Transform(ccf2Cci);
+        double3 vCci = inertialCcf.Transform(ccf2Cci);
+        Orbit orbit = Orbit.CreateFromStateCci(body, now, rCci, vCci, new byte4(255, 255, 255, 255));
+        InputEvents.TeleportInputBuffer.Add(new InputEvents.TeleportInputData
+        {
+            Vehicle = vehicle,
+            Orbit = orbit,
+            Body2Cce = null,
+            BodyRates = double3.Zero,
+        });
+        Log(DriverLogLevel.Info, Invariant(
+            $"flight: teleport queued for '{vehicle.Id}': r_ccf |{rCcf.Length():F0}| m, v_ccf ({vCcf.X:F1}, {vCcf.Y:F1}, {vCcf.Z:F1}) m/s, inertial speed {vCci.Length():F1} m/s"));
+        return vehicle.Id;
+    }
+
+    public VehicleSample SampleVehicle(string bodyName, string vehicleId)
+    {
+        double sim = Universe.GetElapsedSeconds();
+        Vehicle? vehicle = Program.ControlledVehicle;
+        Celestial? body = FindBody(bodyName);
+        if (vehicle is null || body is null || vehicle.Id != vehicleId)
+            return new VehicleSample(sim, double.NaN, double.NaN, double.NaN, double.NaN, double.NaN, double.NaN, Lost: true);
+        vehicle.GetPhysicsStates().GetStatesCcf(out double3 p, out double3 v, out doubleQuat _);
+        double r = p.Length();
+        double3 dir = p / r;
+        double3 lla = ((IParentBody)body).GetLlaFromCcf(p);
+        double surface = Math.Max(body.GetTerrainHeightFromDirCcf(dir, accurate: false), OceanLevelM(body));
+        double altitude = r - body.MeanRadius;
+        return new VehicleSample(sim, lla.X, lla.Y, altitude, altitude - surface, v.Length(), vehicle.AccelerationBody.Length(), Lost: false);
+    }
+
+    public void FollowVehicle()
+    {
+        Vehicle? vehicle = Program.ControlledVehicle;
+        if (vehicle is null)
+            return;
+        Program.SetCameraMode(CameraMode.Orbit);
+        Program.GetMainCamera().SetFollow(vehicle, tidalLocking: false, changeControl: false, alert: false);
+    }
+
+    /// <summary>
     /// Game-log output usable before a host exists (mod load, startup errors). Every line carries the
     /// prefix, the local wall-clock time and the seconds since the driver loaded, so a step that
     /// hangs is obvious from the gap between lines.

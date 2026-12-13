@@ -55,6 +55,15 @@
       <HintPath>$(KsaDir)\Planet.Render.Core.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <!-- Orbit.CreateFromStateCci and Vehicle physics states (flight scenarios) expose Bepu types in their signatures. -->
+    <Reference Include="BepuUtilities">
+      <HintPath>$(KsaDir)\BepuUtilities.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="BepuPhysics">
+      <HintPath>$(KsaDir)\BepuPhysics.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
   </ItemGroup>
 
   <ItemGroup>

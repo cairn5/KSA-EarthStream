@@ -33,6 +33,8 @@ internal static class SelfTest
         ConfigParsing(options);
         HookTargets(options);
         StreamingSelfTest.Run(options, Check);
+        MultiFaceSelfTest.Run(Check);
+        PrefetchSelfTest.Run(options, Check);
         PoolSamplingSelfTest.Run(Check);
         ClutterSelfTest.Run(options, Check);
         BuildingsSelfTest.Run(options, Check);
@@ -179,6 +181,10 @@ internal static class SelfTest
             ("ES_SLOT_VT_FACES", nameof(ParamsLayout.SlotVtFaces)),
             ("ES_SLOT_VT_BLEND2", nameof(ParamsLayout.SlotVtBlend2)),
             ("ES_SLOT_CLIP_ORIGINS", nameof(ParamsLayout.SlotClipOrigins)),
+            ("ES_SLOT_VT_FACE_MASK", nameof(ParamsLayout.SlotVtFaceMask)),
+            ("ES_SLOT_FACE_ANCHOR_UV", nameof(ParamsLayout.SlotFaceAnchorUv)),
+            ("ES_FACE_ANCHOR_UV_COUNT", nameof(ParamsLayout.FaceAnchorUvCount)),
+            ("ES_ABS_MAX_LEVEL", nameof(ParamsLayout.AbsoluteMaxLevel)),
             ("ES_CLIP_ORIGIN_COUNT", nameof(ParamsLayout.ClipOriginCount)),
             ("ES_MAGIC", nameof(ParamsLayout.Magic)),
             ("ES_LAYOUT_VERSION", nameof(ParamsLayout.LayoutVersion)),
@@ -217,7 +223,10 @@ internal static class SelfTest
             ("ES_TABLE_SIZE", Streaming.ClipStack.TableSize),
             ("ES_TABLE_MIN_LEVEL", Streaming.ClipStack.MinLevel),
             ("ES_TABLE_FACE_SLOTS", Streaming.ClipStack.FaceSlots),
-            ("ES_CLIP_ORIGIN_COUNT", Streaming.ClipStack.TableCount),
+            ("ES_CLIP_ORIGIN_COUNT", Streaming.ClipStack.SlotTableCount),
+            ("ES_WHOLE_FACE_TABLE_BASE", Streaming.ClipStack.WholeFaceTableBase),
+            ("ES_WHOLE_FACE_MAX_LEVEL", Streaming.ClipStack.WholeFaceMaxLevel),
+            ("ES_TABLE_COUNT", Streaming.ClipStack.TableCount),
             ("ES_POOL_MIPS", Gpu.PoolSampling.Mips),
             ("ES_POOL_MAX_LOD", Gpu.PoolSampling.MaxLod),
             ("ES_MAX_ANISO_TAPS", Gpu.PoolSampling.MaxAnisoTaps),
@@ -234,8 +243,11 @@ internal static class SelfTest
         bool tailFits = ParamsLayout.TailByteOffset + ParamsLayout.BlockBytes == ParamsLayout.RequiredRangeBytes
                         && ParamsLayout.SlotClipOrigins + ParamsLayout.ClipOriginCount <= ParamsLayout.SlotCount
                         && ParamsLayout.SlotVtFaces < ParamsLayout.SlotVtBlend2
-                        && ParamsLayout.SlotVtBlend2 < ParamsLayout.SlotClipOrigins
-                        && ParamsLayout.ClipOriginCount == Streaming.ClipStack.TableCount;
+                        && ParamsLayout.SlotVtBlend2 < ParamsLayout.SlotVtFaceMask
+                        && ParamsLayout.SlotVtFaceMask < ParamsLayout.SlotClipOrigins
+                        && ParamsLayout.ClipOriginCount == Streaming.ClipStack.SlotTableCount
+                        && ParamsLayout.SlotClipOrigins + ParamsLayout.ClipOriginCount <= ParamsLayout.SlotFaceAnchorUv
+                        && ParamsLayout.SlotFaceAnchorUv + ParamsLayout.FaceAnchorUvCount <= ParamsLayout.SlotCount;
         Check(tailFits, $"block = rows {ParamsLayout.FirstRow}..127 = bytes {ParamsLayout.TailByteOffset}..{ParamsLayout.RequiredRangeBytes - 1}; slots do not overlap");
         Check(ParamsLayout.FitsBesideEngineRows(7) && !ParamsLayout.FitsBesideEngineRows(56) && ParamsLayout.FitsBesideEngineRows(55),
             "biome guard: 7 (Earth) fits, 55 fits, 56 refused (numBiomes * 2 < 112)");
@@ -271,6 +283,7 @@ internal static class SelfTest
 
         var vt = new VtBlockState { Ready = true, PoolHandle = 37, TableHandle = 38, Face = 3, MaxLevel = 18, Opacity = 0.75f,
                                     BaseMaxLevel = 10, MagnifyFilter = 1f, MaterialSuppression = 0.5f, StockMatchMip = 2f };
+        vt.SlotFaces[0] = 3;
         vt.Origins[Streaming.ClipStack.TableIndex(18, 0)] = new VtBlockState.Origin { X = 123456, Y = 54321, Level = 18, Valid = true };
         ParamsBuilder.Fill(block, view, new BlockSettings(true, DebugMode.Off, 0.6f), vt);
         int t18 = ParamsLayout.SlotClipOrigins + Streaming.ClipStack.TableIndex(18, 0);
@@ -286,11 +299,20 @@ internal static class SelfTest
                     && block.GetFloat(ParamsLayout.SlotClipOrigins, 2) == 0f;
         Check(vtOk, "VT block: flag, handles, levels, face, opacity and exact clip origins (page 123456 at L18)");
 
-        vt.Face = 2; // the camera's anchor face (3) is not the clip stack's face
+        vt.Face = 2; // the clip stack's primary face is not this viewport's anchor face (3): imagery still on (layout v4)
+        vt.SlotFaces[0] = 2; vt.SlotFaces[1] = 3; vt.SlotFaces[2] = -1;
         ParamsBuilder.Fill(block, view, new BlockSettings(true, DebugMode.Off, 0.6f), vt);
-        Check(block.GetFloat(ParamsLayout.SlotHeader, 1) == ParamsLayout.FlagBodyActive
-              && block.GetFloat(ParamsLayout.SlotVtHandles, 0) == ParamsLayout.NoHandle,
-            "VT block: no imagery when the clip stack is on another face than the anchor");
+        int mask = (int)block.GetFloat(ParamsLayout.SlotVtFaceMask, 0);
+        int f3 = ParamsLayout.SlotFaceAnchorUv + 3;
+        double uOwn = block.GetFloat(ParamsLayout.SlotAnchorUv, 0) + (double)block.GetFloat(ParamsLayout.SlotAnchorUv, 2);
+        double uFace3 = block.GetFloat(f3, 0) + (double)block.GetFloat(f3, 2);
+        Check(block.GetFloat(ParamsLayout.SlotHeader, 1) == (ParamsLayout.FlagBodyActive | ParamsLayout.FlagVtEnabled)
+              && block.GetFloat(ParamsLayout.SlotVtFaces, 0) == 2f && block.GetFloat(ParamsLayout.SlotVtFaces, 1) == 3f
+              && block.GetFloat(ParamsLayout.SlotVtFaces, 2) == -1f
+              && (mask & (1 << 3)) != 0 && (mask & (1 << 2)) == 0 // Starbase looks down -Y; +Y is behind it
+              && block.GetFloat(ParamsLayout.SlotVtFaceMask, 1) == ParamsLayout.AbsoluteMaxLevel
+              && uOwn == uFace3,
+            $"VT block v4: imagery on whatever the primary face; slot faces; anchored-face mask {mask:b6}; own face anchor uv repeated in 58+face");
     }
 
     private static void SplicerRules()
@@ -374,6 +396,19 @@ internal static class SelfTest
 
         FieldInfo? buffer = renderer.GetField("_uvOffsetsBuffer", Declared);
         Check(buffer?.FieldType.Name == "BufferEx", $"PlanetRenderer._uvOffsetsBuffer is BufferEx ({buffer?.FieldType.Name ?? "missing"})");
+
+        // The predictor (research 07 §2): its hook and the private field it reads for "engine on".
+        const BindingFlags Static = BindingFlags.DeclaredOnly | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        MethodInfo? solvers = ksa.GetType("KSA.Universe")?.GetMethod("ApplyVehicleSolvers", Static, Type.EmptyTypes);
+        Check(solvers != null && solvers.ReturnType == typeof(void), "Universe.ApplyVehicleSolvers() is static void (predictor snapshot hook)");
+        Type? vehicle = ksa.GetType("KSA.Vehicle");
+        FieldInfo? inputs = vehicle?.GetField("_manualControlInputs", Declared);
+        Check(inputs?.FieldType.Name == "ManualControlInputs"
+              && inputs.FieldType.GetField("EngineOn")?.FieldType == typeof(bool)
+              && inputs.FieldType.GetField("EngineThrottle")?.FieldType == typeof(float),
+            $"Vehicle._manualControlInputs is ManualControlInputs with EngineOn and EngineThrottle ({inputs?.FieldType.Name ?? "missing"})");
+        PropertyInfo? accel = vehicle?.GetProperty("AccelerationBody", Declared);
+        Check(accel?.PropertyType.Name == "double3", $"Vehicle.AccelerationBody is double3 ({accel?.PropertyType.Name ?? "missing"})");
     }
 
     private static void ConfigParsing(Options options)
@@ -401,6 +436,18 @@ internal static class SelfTest
             $"mod.toml ships safeMode = true: effective variant {effective.Variant}, debug {effective.DebugMode}, streaming {effective.Streaming}");
         EarthStreamConfig unsafeMode = config with { SafeMode = false };
         Check(unsafeMode.Effective() == unsafeMode, "safeMode = false leaves every other key as written");
+
+        // M5b keys: shipped values, safe mode turns the predictor off, out-of-range values clamp with a warning.
+        Check(config.Predict && config.PredictShare == 0.35 && config.PredictLeadSeconds == 120 && config.PredictMaxWarp == 10
+              && config.PredictDispersion && !config.PredictTelemetry && config.FaceSlots == 3 && !effective.Predict,
+            $"mod.toml predictor keys (predict {config.Predict}, share {config.PredictShare}, lead {config.PredictLeadSeconds} s, "
+            + $"max warp {config.PredictMaxWarp}, telemetry {config.PredictTelemetry}, face slots {config.FaceSlots}); off in safe mode");
+        var predictWarnings = new List<string>();
+        EarthStreamConfig predictKeys = EarthStreamConfig.Parse(
+            "[EarthStream]\npredict = false\npredictShare = 0.9\nfaceSlots = 7\npredictTelemetry = true\n", predictWarnings);
+        Check(!predictKeys.Predict && Math.Abs(predictKeys.PredictShare - 0.6) < 1e-6 && predictKeys.FaceSlots == 3
+              && predictKeys.PredictTelemetry && predictWarnings.Count == 1,
+            $"predictor keys parse; faceSlots 7 clamps to 3 with a warning, predictShare 0.9 to 0.6 ({predictWarnings.Count} warning(s))");
 
         warnings.Clear();
         EarthStreamConfig keys = EarthStreamConfig.Parse(

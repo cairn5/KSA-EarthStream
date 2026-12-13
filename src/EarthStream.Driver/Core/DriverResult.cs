@@ -67,6 +67,33 @@ public sealed class SunReport
     public double WarpedSeconds { get; set; }
 }
 
+/// <summary>One track point of a flight (research 07 §7.2).</summary>
+public sealed record TrackPoint(double SimTime, double WallSeconds, double Latitude, double Longitude, double AltitudeM, double AglM,
+    double SpeedMps, double AccelerationMps2);
+
+/// <summary>Where and when a flight ended.</summary>
+public sealed class ImpactReport
+{
+    public double SimTime { get; init; }
+    public double Latitude { get; init; }
+    public double Longitude { get; init; }
+
+    /// <summary>"agl" (below endWhen.aglBelowM) or "vehicle-lost" (then the last tracked position).</summary>
+    public string How { get; init; } = "";
+}
+
+/// <summary>The flight part of a run.</summary>
+public sealed class FlightReport
+{
+    public string? VehicleId { get; set; }
+    public double LaunchSimTime { get; set; }
+
+    /// <summary>"pending", "flying", "impact", "timeout" or "launch-failed".</summary>
+    public string Outcome { get; set; } = "pending";
+    public ImpactReport? Impact { get; set; }
+    public List<TrackPoint> Track { get; } = [];
+}
+
 /// <summary>
 /// What the driver reports back to run-windowed.ps1. StarMap discards the game's exit code, so this
 /// file, not the process exit code, is how a run says whether it worked. It is rewritten (temp file
@@ -101,6 +128,8 @@ public sealed class DriverResult
     public string? GameState { get; set; }
 
     public SunReport? Sun { get; set; }
+
+    public FlightReport? Flight { get; set; }
 
     public double? SunElevationStartDeg { get; set; }
     public double? SunElevationAfterWarpDeg { get; set; }

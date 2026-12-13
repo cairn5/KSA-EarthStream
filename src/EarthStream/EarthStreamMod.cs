@@ -6,6 +6,7 @@ using EarthStream.Config;
 using EarthStream.Gpu;
 using EarthStream.Gui;
 using EarthStream.Params;
+using EarthStream.Prediction;
 using EarthStream.Shader;
 using HarmonyLib;
 using KSA;
@@ -129,6 +130,30 @@ public sealed class EarthStreamMod
         }
 
         InstallClutterMask(modDir, config);
+        InstallPredictor(modDir, config);
+    }
+
+    /// <summary>
+    /// Trajectory prediction and prefetch (research 07). Only with the imagery itself; if it cannot install, the
+    /// imagery streams for the camera alone.
+    /// </summary>
+    private static void InstallPredictor(string modDir, EarthStreamConfig config)
+    {
+        if (!config.Predict)
+        {
+            Log.Info("predict = false: imagery streams for the camera only.");
+            return;
+        }
+        try
+        {
+            PredictorRuntime.Install(_harmony!, config, modDir);
+            Log.Info($"Predictor: {PredictorRuntime.Status} (share {config.PredictShare:P0}, lead {config.PredictLeadSeconds:F0} s, "
+                     + $"max warp {config.PredictMaxWarp:F0}x, face slots {config.FaceSlots}).");
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Predictor could not install; imagery streams for the camera only: {ex}");
+        }
     }
 
     /// <summary>
@@ -199,6 +224,14 @@ public sealed class EarthStreamMod
     public void OnUnload()
     {
         BuildingRuntime.Shutdown();
+        try
+        {
+            PredictorRuntime.Shutdown();
+        }
+        catch (Exception ex)
+        {
+            Log.Warning($"Stopping the predictor at unload failed: {ex.Message}");
+        }
         try
         {
             VtRuntime.Shutdown();

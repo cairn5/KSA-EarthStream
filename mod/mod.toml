@@ -112,3 +112,24 @@ buildingsMinPixels = 0
 buildingsMaxKm = 0
 # Also draw buildings into the small vessel reflection probes.
 buildingsInProbes = false
+
+# ---- Trajectory prediction and prefetch (M5b, research 07). Needs the imagery. Off in safe mode. ----
+# While the controlled vehicle can reach the ground (in the atmosphere, or periapsis below the air), a worker thread
+# predicts its path and impact twice a second from the game's own accelerometer (drag and lift as they are being
+# applied), and the pages along the track and around the impact are streamed before the vehicle gets there. If
+# anything about it goes wrong it switches itself off and the imagery carries on without it.
+predict = true
+# Most of the streaming pool the predictor may hold, 0..0.6 (the camera always keeps the rest).
+predictShare = 0.35
+# Pages needed within this many seconds count toward the predictor's share; later ones only fill spare room.
+predictLeadSeconds = 120
+# No prediction above this time warp.
+predictMaxWarp = 10
+# The six dispersion paths that give the impact ellipse (drag, density, cross-range).
+predictDispersion = true
+# JSON lines (snapshots, plans, residency events at L11+, 1 Hz frame stats, the actual impact) in the game's log
+# folder as EarthStream-telemetry-<date>.jsonl, for tools\prefetch_report. The impact line also goes to the log.
+predictTelemetry = false
+# Clip-stack face slots, 1..3: 1 = the nadir cube face only (imagery across a face edge falls back to ~1.2 km
+# texels); 3 = the nadir face and both faces across its nearer edges, so a camera near an edge sees full detail.
+faceSlots = 3

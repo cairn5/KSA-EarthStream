@@ -21,7 +21,7 @@ namespace EarthStream.Gpu;
 /// blitted on the GPU from each uploaded page; the 8-texel gutter halves per mip, so four mips keep at least one
 /// gutter texel. The shader reads the pool with explicit LODs capped at the last mip and clamps every tap inside
 /// the page image (<see cref="PoolSampling"/>), so no filter footprint wraps round to another page's edge.</item>
-/// <item><b>Tables:</b> one R32_UINT 2D array, 64² per layer, one layer per clip-stack table (42).</item>
+/// <item><b>Tables:</b> one R32_UINT 2D array, 64² per layer, one layer per clip-stack table (54: 42 slot windows plus 12 whole-face L5/L6 tables).</item>
 /// <item>Both are created once per process in GENERAL layout (like the game's SparseCubeMap) and registered in the
 /// bindless library with <c>GpuTextureSystem.BindTexture</c>. No sampler is added: the shader uses the planet's
 /// own linear-repeat and point samplers (research 01 hook #5).</item>
@@ -74,7 +74,7 @@ internal sealed class VtGpu : IDisposable
         _pageRegions = new VkBufferImageCopy[uploadsPerFrame];
         _blitRegions = new VkImageBlit[uploadsPerFrame];
 
-        // Pages first, then every table layer: the first frame uploads all 42 (zeros included), later frames fewer.
+        // Pages first, then every table layer: the first frame uploads all 54 (zeros included), later frames fewer.
         _tableStagingOffset = (long)uploadsPerFrame * PageLayout.PageBytes;
         long stagingBytes = _tableStagingOffset + (long)ClipStack.TableCount * ClipStack.BytesPerTable;
         int frames = renderer.MaxFramesInFlight;

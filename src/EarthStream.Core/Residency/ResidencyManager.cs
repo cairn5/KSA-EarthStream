@@ -48,6 +48,19 @@ public sealed record ResidencySettings
     /// <summary>Most requests outstanding at once (queued, loading or loaded-not-uploaded). Bounds RAM use.</summary>
     public int MaxOutstandingRequests { get; init; } = 256;
 
+    /// <summary>
+    /// Most outstanding requests that are not due yet (DueSeconds &gt; 0: the predictor's prefetch lane). The rest
+    /// of <see cref="MaxOutstandingRequests"/> stays open for pages wanted now, and a page wanted now that finds the
+    /// whole bound taken cancels the least urgent prefetch request (research 07 §4.4).
+    /// </summary>
+    public int MaxPrefetchOutstanding { get; init; } = 128;
+
+    /// <summary>Monotonic wall clock in seconds for the load-latency estimate; null = a Stopwatch.</summary>
+    public Func<double>? WallClock { get; init; }
+
+    /// <summary>Starting value of the load-latency estimate, wall seconds.</summary>
+    public double InitialLatencySeconds { get; init; } = 0.5;
+
     /// <summary>Warnings (missing pinned levels, failed pages). Called on the main thread.</summary>
     public Action<string>? Log { get; init; }
 }
@@ -71,6 +84,10 @@ public sealed class FrameUpdate
     public int NewRequests { get; internal set; }
     public int Cancelled { get; internal set; }
     public int Missing { get; internal set; }
+    /// <summary>Prefetch (not yet due) requests cancelled to make room for pages wanted now.</summary>
+    public int PrefetchDisplaced { get; internal set; }
+    /// <summary>Prefetch requests not issued this frame because the prefetch lane was full.</summary>
+    public int PrefetchLaneFull { get; internal set; }
     public int Failed { get; internal set; }
     /// <summary>Loaded pages held back because no slot could be freed (every slot pinned, referenced or just uploaded).</summary>
     public int Deferred { get; internal set; }
@@ -85,7 +102,7 @@ public sealed class FrameUpdate
         Frame = frame;
         Uploads.Clear();
         Evictions.Clear();
-        NewRequests = Cancelled = Missing = Failed = Deferred = OverCapacity = 0;
+        NewRequests = Cancelled = Missing = Failed = Deferred = OverCapacity = PrefetchDisplaced = PrefetchLaneFull = 0;
     }
 }
 
@@ -107,7 +124,7 @@ public sealed class FrameUpdate
 /// <see cref="StreamingCapacity"/> are admitted: the rest are not requested, and resident ones among them are the
 /// first to give up their slots. So under pressure the pool converges on the most important pages (the finest
 /// pages under the camera keep theirs; the least visible go), instead of filling with whatever loaded first.
-/// <see cref="FitSelection"/> keeps the camera's own selection inside the capacity so this is the exception.
+/// <see cref="FitSelection(SelectionSettings)"/> keeps the camera's own selection inside the capacity so this is the exception.
 /// </para>
 /// </summary>
 public sealed class ResidencyManager : IResidencyView, IDisposable
@@ -129,6 +146,10 @@ public sealed class ResidencyManager : IResidencyView, IDisposable
     private readonly HashSet<ulong> _pinnedPending = new();   // pinned keys not yet resident
     private readonly HashSet<ulong> _missing = new();         // known absent or unreadable: never re-request
     private readonly Dictionary<ulong, long> _outstanding = new(); // key -> last frame it was wanted
+    private readonly Dictionary<ulong, PagePriority> _outstandingPriority = new(); // key -> priority last requested with
+    private readonly HashSet<ulong> _prefetchLane = new();     // outstanding keys whose last priority was not yet due
+    private readonly Dictionary<ulong, double> _requestedAt = new(); // key -> wall seconds of its first request
+    private readonly Func<double> _wallClock;
     private readonly List<LoadedPage> _ready = new();         // loaded but waiting for a free slot
     private readonly HashSet<ulong> _readyKeys = new();
     private readonly List<LoadedPage> _drained = new();
@@ -146,6 +167,21 @@ public sealed class ResidencyManager : IResidencyView, IDisposable
     public ResidencySettings Settings => _settings;
     public int PinnedTargetCount => _pinned.Count;
     public int OutstandingCount => _outstanding.Count;
+
+    /// <summary>True while a request for <paramref name="key"/> is outstanding (queued, loading or loaded, not placed).</summary>
+    public bool IsRequestOutstanding(PageKey key) => _outstanding.ContainsKey(key.Value);
+
+    /// <summary>Outstanding requests in the prefetch lane (not yet due).</summary>
+    public int PrefetchOutstandingCount => _prefetchLane.Count;
+
+    /// <summary>
+    /// Exponential moving average (weight 0.1) of the wall time from a page's first request to its upload, seconds.
+    /// The predictor subtracts it from its deadlines.
+    /// </summary>
+    public double LatencyEstimateSeconds { get; private set; }
+
+    /// <summary>Uploads that fed <see cref="LatencyEstimateSeconds"/>.</summary>
+    public long LatencySamples { get; private set; }
 
     /// <summary>
     /// Slots available to streamed (unpinned) pages: the pool minus pinned pages (resident or still coming) minus
@@ -169,6 +205,14 @@ public sealed class ResidencyManager : IResidencyView, IDisposable
         _ownsLoader = ownsLoader;
         _settings = settings;
         Pool = new PagePool(settings.SlotCount, settings.HysteresisFrames);
+        LatencyEstimateSeconds = Math.Max(0, settings.InitialLatencySeconds);
+        if (settings.WallClock != null)
+            _wallClock = settings.WallClock;
+        else
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            _wallClock = () => sw.Elapsed.TotalSeconds;
+        }
     }
 
     /// <summary>
@@ -176,9 +220,15 @@ public sealed class ResidencyManager : IResidencyView, IDisposable
     /// <see cref="CameraPageBudget"/>, so the selector relaxes its threshold rather than asking for more pages
     /// than the pool can hold. Cached: calling it every frame with the same settings allocates nothing.
     /// </summary>
-    public SelectionSettings FitSelection(SelectionSettings selection)
+    public SelectionSettings FitSelection(SelectionSettings selection) => FitSelection(selection, 0);
+
+    /// <summary>
+    /// As <see cref="FitSelection(SelectionSettings)"/>, with <paramref name="extraReserve"/> more slots kept out of
+    /// the camera's budget (the predictor's floor, research 07 §4.3).
+    /// </summary>
+    public SelectionSettings FitSelection(SelectionSettings selection, int extraReserve)
     {
-        int budget = CameraPageBudget;
+        int budget = Math.Max(1, CameraPageBudget - Math.Max(0, extraReserve));
         if (selection.MaxPages <= budget) return selection;
         if (!ReferenceEquals(selection, _fitInput) || budget != _fitBudget)
         {
@@ -351,12 +401,61 @@ public sealed class ResidencyManager : IResidencyView, IDisposable
         foreach (var (key, priority) in _candidates)
         {
             bool known = _outstanding.ContainsKey(key.Value);
-            if (!known && _outstanding.Count >= _settings.MaxOutstandingRequests) continue;
+            bool prefetch = priority.DueSeconds > 0;
+            if (!known)
+            {
+                if (prefetch && _prefetchLane.Count >= _settings.MaxPrefetchOutstanding)
+                {
+                    _update.PrefetchLaneFull++;
+                    continue;
+                }
+                if (_outstanding.Count >= _settings.MaxOutstandingRequests && (prefetch || !DisplacePrefetchRequest()))
+                    continue;
+            }
             var result = _loader.Request(key, priority);
             if (result == RequestResult.Rejected) continue;
             _outstanding[key.Value] = Frame;
+            _outstandingPriority[key.Value] = priority;
+            if (prefetch) _prefetchLane.Add(key.Value);
+            else _prefetchLane.Remove(key.Value);
+            if (!known) _requestedAt.TryAdd(key.Value, _wallClock());
             if (result == RequestResult.Queued) _update.NewRequests++;
         }
+    }
+
+    /// <summary>
+    /// Cancels the least urgent outstanding prefetch request so a page wanted now can take its place. False if the
+    /// prefetch lane is empty.
+    /// </summary>
+    private bool DisplacePrefetchRequest()
+    {
+        ulong worst = 0;
+        PagePriority worstPriority = default;
+        bool found = false;
+        foreach (ulong k in _prefetchLane)
+        {
+            var p = _outstandingPriority[k];
+            if (!found || p > worstPriority || (p.CompareTo(worstPriority) == 0 && k > worst))
+            {
+                worst = k;
+                worstPriority = p;
+                found = true;
+            }
+        }
+        if (!found) return false;
+        _loader.Cancel(PageKey.FromTrustedValue(worst)); // an in-flight load is discarded when it finishes
+        ForgetOutstanding(worst);
+        _update.PrefetchDisplaced++;
+        _update.Cancelled++;
+        return true;
+    }
+
+    private void ForgetOutstanding(ulong key)
+    {
+        _outstanding.Remove(key);
+        _outstandingPriority.Remove(key);
+        _prefetchLane.Remove(key);
+        _requestedAt.Remove(key);
     }
 
     private void CancelStale()
@@ -367,7 +466,7 @@ public sealed class ResidencyManager : IResidencyView, IDisposable
                 _scratchKeys.Add(k);
         foreach (ulong k in _scratchKeys)
         {
-            _outstanding.Remove(k);
+            ForgetOutstanding(k);
             if (_loader.Cancel(PageKey.FromTrustedValue(k))) _update.Cancelled++;
         }
     }
@@ -389,6 +488,7 @@ public sealed class ResidencyManager : IResidencyView, IDisposable
             if (!IsAdmitted(page.Key, wanted) || Pool.IsResident(page.Key))
             {
                 _readyKeys.Remove(page.Key.Value);
+                _requestedAt.Remove(page.Key.Value);
                 page.Release();
                 continue;
             }
@@ -412,21 +512,25 @@ public sealed class ResidencyManager : IResidencyView, IDisposable
         foreach (var page in _drained)
         {
             _outstanding.Remove(page.Key.Value);
+            _outstandingPriority.Remove(page.Key.Value);
+            _prefetchLane.Remove(page.Key.Value);
             switch (page.Status)
             {
                 case PageLoadStatus.Missing:
+                    _requestedAt.Remove(page.Key.Value);
                     MarkMissing(page.Key);
                     _update.Missing++;
                     page.Release();
                     break;
                 case PageLoadStatus.Failed:
+                    _requestedAt.Remove(page.Key.Value);
                     MarkMissing(page.Key);
                     _update.Failed++;
                     _settings.Log?.Invoke($"page {page.Key} failed to load and will not be retried this session: {page.Error}");
                     page.Release();
                     break;
                 default:
-                    if (Pool.IsResident(page.Key)) { page.Release(); break; }
+                    if (Pool.IsResident(page.Key)) { _requestedAt.Remove(page.Key.Value); page.Release(); break; }
                     bool admitted = IsAdmitted(page.Key, wanted);
                     if (TryPlace(page, wanted, admitted)) break;
                     if (admitted)
@@ -434,7 +538,11 @@ public sealed class ResidencyManager : IResidencyView, IDisposable
                         _ready.Add(page);
                         _readyKeys.Add(page.Key.Value);
                     }
-                    else page.Release();
+                    else
+                    {
+                        _requestedAt.Remove(page.Key.Value);
+                        page.Release();
+                    }
                     break;
             }
         }
@@ -462,6 +570,12 @@ public sealed class ResidencyManager : IResidencyView, IDisposable
         if (evicted is { } e) _update.Evictions.Add(new PageEviction(slot, e));
         if (pinned) _pinnedPending.Remove(page.Key.Value);
         _update.Uploads.Add(new PageUpload(slot, page));
+        if (_requestedAt.Remove(page.Key.Value, out double requested))
+        {
+            double sample = Math.Max(0, _wallClock() - requested);
+            LatencyEstimateSeconds += 0.1 * (sample - LatencyEstimateSeconds);
+            LatencySamples++;
+        }
         return true;
     }
 
@@ -503,6 +617,9 @@ public sealed class ResidencyManager : IResidencyView, IDisposable
         _readyKeys.Clear();
         foreach (ulong k in _outstanding.Keys) _loader.Cancel(PageKey.FromTrustedValue(k));
         _outstanding.Clear();
+        _outstandingPriority.Clear();
+        _prefetchLane.Clear();
+        _requestedAt.Clear();
         if (_ownsLoader) _loader.Dispose();
     }
 }

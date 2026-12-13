@@ -176,6 +176,30 @@ public static class PageSelector
     public static bool AddExternalRequest(ExternalRequest request, SelectionSettings settings, IPageSource? catalog,
         WantedSet output, out PageKey mainPage)
     {
+        var pages = _expanded ??= new List<(PageKey Key, float Proximity)>();
+        pages.Clear();
+        if (!ExpandExternalRequest(request, settings, catalog, pages, out mainPage))
+            return false;
+        // No screen to measure against, so rank the request like a camera leaf that just meets the threshold.
+        var priority = new PagePriority(Math.Max(0, request.SecondsUntilNeeded), mainPage.Level, (float)settings.MaxPixelsPerTexel);
+        foreach (var (key, _) in pages)
+            AddWithAvailableAncestors(key, priority, catalog, output);
+        pages.Clear();
+        return true;
+    }
+
+    [ThreadStatic] private static List<(PageKey Key, float Proximity)>? _expanded;
+
+    /// <summary>
+    /// The same-level pages an external request covers, without ancestors: the main page (the coarsest level
+    /// meeting the texel size, walked up to a page with data) first, then the footprint flood, nearest rings
+    /// first. Each page carries its proximity in [0, 1]: 1 where it contains the point, falling linearly to 0 at
+    /// the footprint edge (by the angle from the point to the page's bounding cap). Rejects bad input exactly as
+    /// <see cref="AddExternalRequest"/> does. Thread-safe: scratch is per thread.
+    /// </summary>
+    public static bool ExpandExternalRequest(ExternalRequest request, SelectionSettings settings, IPageSource? catalog,
+        List<(PageKey Key, float Proximity)> output, out PageKey mainPage)
+    {
         mainPage = default;
         var d = request.Direction;
         if (!double.IsFinite(d.X) || !double.IsFinite(d.Y) || !double.IsFinite(d.Z)) return false;
@@ -190,14 +214,11 @@ public static class PageSelector
         if (catalog != null)
             while (key.Level > 0 && !catalog.HasPage(key)) key = key.Parent;
         mainPage = key;
-
-        // No screen to measure against, so rank the request like a camera leaf that just meets the threshold.
-        var priority = new PagePriority(Math.Max(0, request.SecondsUntilNeeded), key.Level, (float)settings.MaxPixelsPerTexel);
-        AddWithAvailableAncestors(key, priority, catalog, output);
+        output.Add((key, 1f));
 
         if (request.FootprintRadiusMeters > 0 && settings.MaxFootprintPages > 1)
             AddFootprint(key, d / Math.Sqrt(lengthSquared), request.FootprintRadiusMeters / settings.PlanetRadius,
-                settings.MaxFootprintPages, priority, catalog, output);
+                settings.MaxFootprintPages, output);
         return true;
     }
 
@@ -207,8 +228,8 @@ public static class PageSelector
     /// touching a disk form a connected patch, so the flood finds all of them; breadth-first means a footprint
     /// larger than the page cap loses its outer rings, not random pages.
     /// </summary>
-    private static void AddFootprint(PageKey start, Vec3d point, double reach, int maxPages, PagePriority priority,
-        IPageSource? catalog, WantedSet output)
+    private static void AddFootprint(PageKey start, Vec3d point, double reach, int maxPages,
+        List<(PageKey Key, float Proximity)> output)
     {
         var queue = _footprintQueue ??= new Queue<PageKey>();
         var seen = _footprintSeen ??= new HashSet<ulong>();
@@ -225,11 +246,13 @@ public static class PageSelector
                 if (count >= maxPages) break;
                 if (!seen.Add(nb.Value)) continue;
                 var b = PageGeometry.GetBounds(nb);
-                if (PageGeometry.AngleBetweenUnit(point, b.CentreDirection) - b.CapAngle > reach) continue;
+                double gap = PageGeometry.AngleBetweenUnit(point, b.CentreDirection) - b.CapAngle;
+                if (gap > reach) continue;
                 // Keep flooding through pages without data: the footprint may continue beyond a gap.
                 queue.Enqueue(nb);
                 count++;
-                AddWithAvailableAncestors(nb, priority, catalog, output);
+                float proximity = reach > 0 ? (float)Math.Clamp(1.0 - Math.Max(0, gap) / reach, 0, 1) : 1f;
+                output.Add((nb, proximity));
             }
         }
         queue.Clear();
@@ -249,7 +272,7 @@ public static class PageSelector
     /// Largest angle from the sub-camera point at which a surface point can still be seen: the camera's own
     /// horizon plus the horizon of a mountain <paramref name="margin"/> high.
     /// </summary>
-    internal static double HorizonAngle(double camDistance, double radius, double margin) =>
+    public static double HorizonAngle(double camDistance, double radius, double margin) =>
         Math.Acos(Math.Min(1.0, radius / camDistance)) + Math.Acos(radius / (radius + Math.Max(0, margin)));
 
     /// <summary>Distance from the camera to the nearest point of a cap whose nearest edge is <paramref name="gap"/> radians away.</summary>

@@ -87,6 +87,7 @@ public sealed record DriverTiming(
 }
 
 /// <summary>A named, scripted test: where to look, when, and how to pace it.</summary>
+/// <param name="Flight">Optional: after the poses, launch the controlled vehicle and fly it down (research 07 §7.2).</param>
 public sealed record Scenario(
     string Name,
     string Description,
@@ -95,4 +96,36 @@ public sealed record Scenario(
     SunTarget? Sun,
     bool MoveVehicle,
     DriverTiming Timing,
-    IReadOnlyList<Pose> Poses);
+    IReadOnlyList<Pose> Poses,
+    FlightSpec? Flight = null);
+
+/// <summary>Where the flight starts: lat/lon in degrees, altitude above the datum, velocity ENU in the rotating frame (m/s).</summary>
+public sealed record FlightStart(double Latitude, double Longitude, double AltitudeM, double East, double North, double Up);
+
+public enum FlightCameraMode
+{
+    /// <summary>A fixed free-camera pose, held every frame (the observer of the prefetch gate).</summary>
+    Pose,
+
+    /// <summary>The game's orbit camera following the vehicle.</summary>
+    Follow,
+}
+
+public sealed record FlightCamera(FlightCameraMode Mode, Pose? Pose);
+
+/// <summary>
+/// One screenshot of a flight: in flight when the vehicle first drops below <see cref="AglBelowM"/>, or after the
+/// impact from a pose relative to the impact point (altitude above terrain, heading, pitch).
+/// </summary>
+public sealed record FlightShot(string Name, double? AglBelowM, bool AfterImpact, double RelativeAltM, double RelativeHeading,
+    double RelativePitch, int? WarmFrames);
+
+/// <param name="EndAglBelowM">The flight ends (impact) when the vehicle is below this height above the surface.</param>
+/// <param name="EndOnVehicleLost">The flight also ends when the vehicle disappears (destroyed, control moved).</param>
+public sealed record FlightSpec(FlightStart Start, FlightCamera Camera, double TrackHz, double EndAglBelowM, bool EndOnVehicleLost,
+    double TimeoutSeconds, IReadOnlyList<FlightShot> Shots);
+
+/// <summary>One sample of the controlled vehicle (<see cref="IGameHost.SampleVehicle"/>).</summary>
+/// <param name="Lost">The launched vehicle is gone (destroyed, or control moved to another vehicle or wreckage).</param>
+public readonly record struct VehicleSample(double SimTime, double Latitude, double Longitude, double AltitudeM, double AglM,
+    double SpeedMps, double AccelerationMps2, bool Lost);

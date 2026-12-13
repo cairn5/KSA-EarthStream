@@ -27,11 +27,20 @@ public sealed record StreamingSettings
 
     /// <summary>Frames a newly uploaded page takes to fade in over its parent.</summary>
     public int FadeFrames { get; init; } = 8;
+
+    /// <summary>How prefetch pages compete with the camera's (research 07 §4).</summary>
+    public PrefetchSettings Prefetch { get; init; } = new();
+
+    /// <summary>Most prefetch requests outstanding at once (half the outstanding bound by default).</summary>
+    public int MaxPrefetchOutstanding { get; init; } = 128;
+
+    /// <summary>Clip-stack face slots in use, 1..3 (<see cref="ClipStack.ActiveSlots"/>).</summary>
+    public int FaceSlots { get; init; } = ClipStack.FaceSlots;
 }
 
 /// <summary>What the camera looks like to selection, plus where to centre the clip stack.</summary>
 /// <param name="Camera">Position (CCF), field of view, viewport height, terrain height under the camera.</param>
-/// <param name="Face">Face of the camera's nadir; the clip stack is built on it.</param>
+/// <param name="Face">Face of the camera's nadir; the clip stack's primary face.</param>
 public readonly record struct StreamingView(CameraView Camera, int Face, double U, double V);
 
 /// <summary>
@@ -45,17 +54,26 @@ public sealed class StreamingEngine : IDisposable
     private readonly ResidencyManager _residency;
     private readonly SelectionSettings _selection;
     private readonly WantedSet _wanted = new();
+    private readonly PrefetchMerger _merger;
+    private readonly int[] _finestByFace = new int[CubeMap.FaceCount];
     private readonly StreamingSettings _settings;
     private readonly Stopwatch _timer = new();
 
     public ClipStack Clip { get; } = new();
     public ResidencyManager Residency => _residency;
+    public PrefetchMerger Prefetch => _merger;
     public StreamingSettings Settings => _settings;
+    /// <summary>The camera's selection settings (the predictor's page expansion uses the same levels and footprint).</summary>
+    public SelectionSettings Selection => _selection;
 
     /// <summary>Main-thread milliseconds of the last <see cref="Tick"/> (selection + residency + tables).</summary>
     public double LastTickMilliseconds { get; private set; }
     public int LastWantedCount { get; private set; }
     public double LastThreshold { get; private set; }
+    /// <summary>Wanted pages that came from the camera (before the prefetch merge).</summary>
+    public int LastCameraWanted { get; private set; }
+    /// <summary>Camera page budget used by the last tick (C - H - F).</summary>
+    public int LastCameraBudget { get; private set; }
 
     /// <param name="log">Warnings from residency (pinning, failed pages). Called on the main thread or the init thread.</param>
     public StreamingEngine(IPageSource source, StreamingSettings settings, Action<string> log)
@@ -68,7 +86,11 @@ public sealed class StreamingEngine : IDisposable
             SlotCount = settings.PoolPages,
             UploadBudgetPerFrame = settings.UploadsPerFrame,
             Log = log,
+            ReserveSlots = Math.Max(0, settings.Prefetch.HysteresisSlots),
+            MaxPrefetchOutstanding = Math.Max(1, settings.MaxPrefetchOutstanding),
         }, ownsLoader: true);
+        _merger = new PrefetchMerger(settings.Prefetch);
+        Clip.ActiveSlots = settings.FaceSlots;
         _selection = new SelectionSettings
         {
             MaxPages = settings.CameraPages,
@@ -84,16 +106,41 @@ public sealed class StreamingEngine : IDisposable
     /// One frame: select what the camera needs, request and receive pages, then update the clip stack. The
     /// returned update is reused next frame: copy its uploads (and Release each page) before calling again.
     /// </summary>
-    public FrameUpdate Tick(in StreamingView view)
+    public FrameUpdate Tick(in StreamingView view) => Tick(view, PrefetchInput.None(double.NaN));
+
+    /// <summary>
+    /// One frame: select what the camera needs within its budget (capacity - H - the predictor's floor), merge the
+    /// prefetch pages (research 07 §4.1), request and receive pages, then update the clip stack. The returned update
+    /// is reused next frame: copy its uploads (and Release each page) before calling again.
+    /// </summary>
+    public FrameUpdate Tick(in StreamingView view, in PrefetchInput prefetch)
     {
         _timer.Restart();
         _wanted.Clear();
-        LastThreshold = PageSelector.SelectFromCamera(view.Camera, _residency.FitSelection(_selection), _source, _wanted);
+        SelectionSettings fitted = _residency.FitSelection(_selection, _merger.Floor);
+        LastCameraBudget = fitted.MaxPages;
+        LastThreshold = PageSelector.SelectFromCamera(view.Camera, fitted, _source, _wanted);
+        LastCameraWanted = _wanted.Count;
+        _merger.AddTo(_wanted, prefetch, _residency.LatencyEstimateSeconds, _selection.MaxPixelsPerTexel, _residency.StreamingCapacity);
         LastWantedCount = _wanted.Count;
         FrameUpdate update = _residency.Update(_wanted);
-        Clip.Update(_residency.Pool, view.Face, view.U, view.V, _residency.Frame, _settings.FadeFrames);
+        UpdateClip(view);
         LastTickMilliseconds = _timer.Elapsed.TotalMilliseconds;
         return update;
+    }
+
+    private void UpdateClip(in StreamingView view)
+    {
+        Array.Fill(_finestByFace, -1);
+        foreach (var (key, _) in _wanted)
+            if (key.Level > _finestByFace[key.Face]) _finestByFace[key.Face] = key.Level;
+        Clip.SetWantedFinest(_finestByFace);
+        Vec3d position = view.Camera.PositionCcf;
+        double distance = position.Length;
+        double radius = _selection.PlanetRadius;
+        Vec3d direction = distance > 0 ? position / distance : default;
+        double horizon = PageSelector.HorizonAngle(Math.Max(distance, radius + 0.01), radius, _selection.HorizonMarginMeters);
+        Clip.Update(_residency.Pool, new ClipFrame(view.Face, view.U, view.V, direction, horizon), _residency.Frame, _settings.FadeFrames);
     }
 
     /// <summary>
@@ -103,13 +150,10 @@ public sealed class StreamingEngine : IDisposable
     public FrameUpdate TickIdle()
     {
         _wanted.Clear();
+        _merger.Reset();
         FrameUpdate update = _residency.Update(_wanted);
         if (Clip.Face >= 0)
-        {
-            PageTableWindow w = Clip.Window(ClipStack.TableIndex(ClipStack.MaxLevel, 0));
-            double u = (w.OriginX + w.Width * 0.5) / (1 << w.Level), v = (w.OriginY + w.Height * 0.5) / (1 << w.Level);
-            Clip.Update(_residency.Pool, Clip.Face, u, v, _residency.Frame, _settings.FadeFrames);
-        }
+            Clip.Update(_residency.Pool, Clip.LastFrame, _residency.Frame, _settings.FadeFrames);
         return update;
     }
 

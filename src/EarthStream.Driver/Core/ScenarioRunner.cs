@@ -29,6 +29,8 @@ public sealed class ScenarioRunner
         RequestShot,
         WaitCapture,
         WaitFile,
+        FlightLaunch,
+        FlightFly,
         Done,
     }
 
@@ -64,13 +66,28 @@ public sealed class ScenarioRunner
     private HashSet<string> _screenshotsBefore = new(StringComparer.OrdinalIgnoreCase);
     private int _requestAttempts;
 
+    // Flight (research 07 §7.2). Poses run first; flight shots are appended to _poses as they come due.
+    private readonly List<Pose> _poses;
+    private bool _flown;
+    private string? _vehicleId;
+    private double _nextTrackWall;
+    private double _flightStartWall;
+    private VehicleSample? _lastSample;
+    private readonly HashSet<string> _flightShotsTaken = new(StringComparer.OrdinalIgnoreCase);
+    private bool _inFlightShot;
+    private int? _shotWarmFrames;
+    private readonly Queue<FlightShot> _impactShots = new();
+
     public ScenarioRunner(Scenario scenario, IGameHost host, string outputDir, bool keepOpen)
     {
         _scenario = scenario;
         _host = host;
         _outputDir = outputDir;
         _keepOpen = keepOpen;
-        _result = new DriverResult { Scenario = scenario.Name, ShotsPlanned = scenario.Poses.Count };
+        _poses = [.. scenario.Poses];
+        _result = new DriverResult { Scenario = scenario.Name, ShotsPlanned = scenario.Poses.Count + (scenario.Flight?.Shots.Count ?? 0) };
+        if (scenario.Flight != null)
+            _result.Flight = new FlightReport();
         Log(DriverLogLevel.Info, $"scenario '{scenario.Name}': {scenario.Poses.Count} pose(s), output {outputDir}");
         Enter(Phase.WaitForGame);
     }
@@ -79,7 +96,7 @@ public sealed class ScenarioRunner
 
     public DriverResult Result => _result;
 
-    private Pose CurrentPose => _scenario.Poses[_poseIndex];
+    private Pose CurrentPose => _poses[_poseIndex];
 
     private DriverTiming Timing => _scenario.Timing;
 
@@ -106,6 +123,8 @@ public sealed class ScenarioRunner
             case Phase.RequestShot: TickRequestShot(); break;
             case Phase.WaitCapture: TickWaitCapture(); break;
             case Phase.WaitFile: TickWaitFile(); break;
+            case Phase.FlightLaunch: TickFlightLaunch(); break;
+            case Phase.FlightFly: TickFlightFly(); break;
         }
 
         if (_phase != Phase.Done && _host.WallSeconds >= _nextHeartbeatWall)
@@ -300,8 +319,18 @@ public sealed class ScenarioRunner
 
     private void StartPose(int index)
     {
-        if (index >= _scenario.Poses.Count)
+        if (index >= _poses.Count)
         {
+            if (_scenario.Flight != null && !_flown)
+            {
+                StartFlight();
+                return;
+            }
+            if (_impactShots.Count > 0)
+            {
+                StartImpactShot(_impactShots.Dequeue());
+                return;
+            }
             Finish();
             return;
         }
@@ -323,7 +352,7 @@ public sealed class ScenarioRunner
         };
         _result.Shots.Add(_shot);
         Log(DriverLogLevel.Info, Invariant(
-            $"pose {index + 1}/{_scenario.Poses.Count} '{pose.Name}': {pose.Latitude:F5},{pose.Longitude:F5} alt {pose.Altitude:F1} m {_shot.AltitudeReference} (terrain {_altitude.TerrainHeightM:F1} m, camera datum alt {_altitude.DatumAltitudeM:F1} m), heading {pose.Heading:F0}, pitch {pose.Pitch:F1}"));
+            $"pose {index + 1}/{_poses.Count} '{pose.Name}': {pose.Latitude:F5},{pose.Longitude:F5} alt {pose.Altitude:F1} m {_shot.AltitudeReference} (terrain {_altitude.TerrainHeightM:F1} m, camera datum alt {_altitude.DatumAltitudeM:F1} m), heading {pose.Heading:F0}, pitch {pose.Pitch:F1}"));
         Enter(Phase.PlacePose);
     }
 
@@ -332,7 +361,7 @@ public sealed class ScenarioRunner
         // The first apply switches to the free camera; the following ones re-assert the pose so the
         // camera controller cannot drift it while the scene settles after the jump.
         bool first = _phaseFrames == 1;
-        _host.ApplyPose(_scenario.Body, CurrentPose, _altitude.DatumAltitudeM, first, first && _scenario.MoveVehicle);
+        _host.ApplyPose(_scenario.Body, CurrentPose, _altitude.DatumAltitudeM, first, first && _scenario.MoveVehicle && !_flown);
         if (first)
             Log(DriverLogLevel.Info, $"free camera placed; holding it for {Timing.HoldFrames} frame(s)");
         if (_phaseFrames >= Timing.HoldFrames)
@@ -356,13 +385,14 @@ public sealed class ScenarioRunner
 
         ShotRecord shot = _shot!;
         _screenshotsBefore = new HashSet<string>(_host.ListScreenshots(), StringComparer.OrdinalIgnoreCase);
-        shot.CameraOffsetM = _host.CameraOffsetM(_scenario.Body, CurrentPose, _altitude.DatumAltitudeM);
+        shot.CameraOffsetM = _inFlightShot ? double.NaN : _host.CameraOffsetM(_scenario.Body, CurrentPose, _altitude.DatumAltitudeM);
         shot.SimTimeSeconds = _host.SimTimeSeconds;
         shot.WallSeconds = _host.WallSeconds;
         if (_host.GetSunGeometry(_scenario.Body, CurrentPose.Latitude, CurrentPose.Longitude) is { } g)
             shot.SunElevationDeg = SunMath.ElevationDeg(g);
 
-        string command = PoseMath.ScreenshotCommand(Timing.ScreenshotScale, PoseMath.BuildScreenshotFlags(Timing.ScreenshotFlags, Timing.WarmFrames));
+        int warm = _shotWarmFrames ?? Timing.WarmFrames;
+        string command = PoseMath.ScreenshotCommand(Timing.ScreenshotScale, PoseMath.BuildScreenshotFlags(Timing.ScreenshotFlags, warm));
         bool accepted = _host.RequestScreenshot(command);
         // ScreenshotCapture.Request flips to active synchronously, so "not active" means it refused.
         if (!accepted || !_host.IsCaptureActive)
@@ -404,9 +434,9 @@ public sealed class ScenarioRunner
         {
             _shot!.File = destination;
             _shot.Ok = true;
-            Log(DriverLogLevel.Info, $"shot {_poseIndex + 1}/{_scenario.Poses.Count} saved: {destination}");
+            Log(DriverLogLevel.Info, $"shot {_poseIndex + 1}/{_result.ShotsPlanned} saved: {destination}");
             WriteProgress();
-            StartPose(_poseIndex + 1);
+            NextAfterShot();
             return;
         }
 
@@ -424,7 +454,158 @@ public sealed class ScenarioRunner
         _shot.Error = reason;
         Log(DriverLogLevel.Error, $"pose '{CurrentPose.Name}': {reason}");
         WriteProgress();
+        NextAfterShot();
+    }
+
+    /// <summary>After a shot: back to the flight for an in-flight shot, else the next pose.</summary>
+    private void NextAfterShot()
+    {
+        _shotWarmFrames = null;
+        if (_inFlightShot)
+        {
+            _inFlightShot = false;
+            Enter(Phase.FlightFly);
+            return;
+        }
         StartPose(_poseIndex + 1);
+    }
+
+    // ---- flight ----
+
+    private void StartFlight()
+    {
+        FlightSpec flight = _scenario.Flight!;
+        _flown = true;
+        _poseIndex = _poses.Count - 1;
+        Enter(Phase.FlightLaunch);
+        FlightStart s = flight.Start;
+        Log(DriverLogLevel.Info, Invariant(
+            $"flight: launching at {s.Latitude:F5},{s.Longitude:F5} alt {s.AltitudeM:F0} m, ENU velocity ({s.East:F1}, {s.North:F1}, {s.Up:F1}) m/s; camera {flight.Camera.Mode.ToString().ToLowerInvariant()}"));
+        _vehicleId = _host.LaunchVehicle(_scenario.Body, s);
+        FlightReport report = _result.Flight!;
+        if (_vehicleId == null)
+        {
+            report.Outcome = "launch-failed";
+            Fail("flight: the vehicle could not be launched (see the game log)");
+            return;
+        }
+        report.VehicleId = _vehicleId;
+        report.LaunchSimTime = _host.SimTimeSeconds;
+        report.Outcome = "flying";
+        if (flight.Camera.Mode == FlightCameraMode.Pose)
+            _altitude = _host.ResolveAltitude(_scenario.Body, flight.Camera.Pose!);
+    }
+
+    private void TickFlightLaunch()
+    {
+        FlightSpec flight = _scenario.Flight!;
+        if (flight.Camera.Mode == FlightCameraMode.Pose)
+            _host.ApplyPose(_scenario.Body, flight.Camera.Pose!, _altitude.DatumAltitudeM, first: _phaseFrames == 1, moveVehicle: false);
+        else if (_phaseFrames == 1)
+            _host.FollowVehicle();
+        if (_phaseFrames < Timing.HoldFrames)
+            return;
+        _flightStartWall = _host.WallSeconds;
+        _nextTrackWall = _flightStartWall;
+        Enter(Phase.FlightFly);
+    }
+
+    private void TickFlightFly()
+    {
+        FlightSpec flight = _scenario.Flight!;
+        FlightReport report = _result.Flight!;
+        if (flight.Camera.Mode == FlightCameraMode.Pose)
+            _host.ApplyPose(_scenario.Body, flight.Camera.Pose!, _altitude.DatumAltitudeM, first: false, moveVehicle: false);
+
+        VehicleSample sample = _host.SampleVehicle(_scenario.Body, _vehicleId!);
+        double wall = _host.WallSeconds;
+        if (!sample.Lost)
+        {
+            if (wall >= _nextTrackWall)
+            {
+                _nextTrackWall = wall + 1.0 / flight.TrackHz;
+                report.Track.Add(new TrackPoint(sample.SimTime, wall, sample.Latitude, sample.Longitude, sample.AltitudeM, sample.AglM,
+                    sample.SpeedMps, sample.AccelerationMps2));
+            }
+            _lastSample = sample;
+        }
+
+        bool ended = sample.Lost ? flight.EndOnVehicleLost : sample.AglM < flight.EndAglBelowM;
+        if (ended)
+        {
+            VehicleSample at = sample.Lost && _lastSample is { } last ? last : sample;
+            report.Impact = new ImpactReport
+            {
+                SimTime = sample.Lost ? _host.SimTimeSeconds : sample.SimTime,
+                Latitude = at.Latitude,
+                Longitude = at.Longitude,
+                How = sample.Lost ? "vehicle-lost" : "agl",
+            };
+            report.Outcome = "impact";
+            Log(DriverLogLevel.Info, Invariant(
+                $"flight: impact ({report.Impact.How}) at {at.Latitude:F5},{at.Longitude:F5} after {wall - _flightStartWall:F0} s wall, {report.Track.Count} track points"));
+            foreach (FlightShot pending in flight.Shots)
+            {
+                if (pending.AfterImpact)
+                    _impactShots.Enqueue(pending);
+                else if (!_flightShotsTaken.Contains(pending.Name))
+                    Note($"flight shot '{pending.Name}' (below {pending.AglBelowM:F0} m) never came due");
+            }
+            StartPose(_poses.Count);
+            return;
+        }
+
+        if (wall - _flightStartWall > flight.TimeoutSeconds)
+        {
+            report.Outcome = "timeout";
+            Fail(Invariant($"flight: no impact after {flight.TimeoutSeconds:F0} s (last AGL {_lastSample?.AglM ?? double.NaN:F0} m)"));
+            return;
+        }
+
+        if (sample.Lost || _host.IsCaptureActive)
+            return;
+        foreach (FlightShot shot in flight.Shots)
+        {
+            if (shot.AfterImpact || _flightShotsTaken.Contains(shot.Name) || !(sample.AglM < shot.AglBelowM))
+                continue;
+            _flightShotsTaken.Add(shot.Name);
+            StartFlightShot(shot, sample);
+            return;
+        }
+    }
+
+    /// <summary>A screenshot of whatever the flight camera shows now; the flight carries on meanwhile.</summary>
+    private void StartFlightShot(FlightShot shot, VehicleSample at)
+    {
+        var pose = new Pose(shot.Name, at.Latitude, at.Longitude, Math.Max(0.5, at.AglM), 0, -90, AltitudeReference.Terrain);
+        _poses.Add(pose);
+        _poseIndex = _poses.Count - 1;
+        _inFlightShot = true;
+        _shotWarmFrames = shot.WarmFrames;
+        _requestAttempts = 0;
+        _shot = new ShotRecord
+        {
+            Pose = shot.Name,
+            Index = _poseIndex,
+            Latitude = at.Latitude,
+            Longitude = at.Longitude,
+            RequestedAltitudeM = at.AglM,
+            AltitudeReference = "vehicle-agl",
+        };
+        _result.Shots.Add(_shot);
+        Log(DriverLogLevel.Info, Invariant($"flight shot '{shot.Name}' at AGL {at.AglM:F0} m"));
+        Enter(Phase.RequestShot);
+    }
+
+    /// <summary>A pose relative to the impact point, through the normal place/settle/shot steps.</summary>
+    private void StartImpactShot(FlightShot shot)
+    {
+        ImpactReport impact = _result.Flight!.Impact!;
+        _poses.Add(new Pose(shot.Name, impact.Latitude, impact.Longitude, shot.RelativeAltM, shot.RelativeHeading, shot.RelativePitch,
+            AltitudeReference.Terrain));
+        int index = _poses.Count - 1;
+        StartPose(index);
+        _shotWarmFrames = shot.WarmFrames;
     }
 
     private void Fail(string reason, bool requestExit = true)
@@ -436,13 +617,13 @@ public sealed class ScenarioRunner
 
     private void Finish(bool requestExit = true)
     {
-        bool allShots = _result.Shots.Count == _scenario.Poses.Count && _result.Shots.All(s => s.Ok);
+        bool allShots = _result.Shots.Count == _result.ShotsPlanned && _result.Shots.All(s => s.Ok);
         _result.Status = _result.Error is null && allShots ? "ok" : "failed";
         // Keep the step a failed run stopped in: it is the first thing to read after a failure.
         _result.Step = _result.Error is null ? "done" : $"done (failed in '{_result.Step}')";
         _phase = Phase.Done;
         Log(_result.Status == "ok" ? DriverLogLevel.Info : DriverLogLevel.Error,
-            $"finished: {_result.Status}, {_result.Shots.Count(s => s.Ok)}/{_scenario.Poses.Count} screenshot(s)");
+            $"finished: {_result.Status}, {_result.Shots.Count(s => s.Ok)}/{_result.ShotsPlanned} screenshot(s)");
         WriteProgress();
         if (_keepOpen)
             Log(DriverLogLevel.Info, "keep-open set: leaving the game running");
@@ -464,8 +645,8 @@ public sealed class ScenarioRunner
 
     private string StepName(Phase phase)
     {
-        string pose = _poseIndex >= 0 && _poseIndex < _scenario.Poses.Count
-            ? $"pose {_poseIndex + 1}/{_scenario.Poses.Count} '{CurrentPose.Name}'"
+        string pose = _poseIndex >= 0 && _poseIndex < _poses.Count
+            ? $"pose {_poseIndex + 1}/{_result.ShotsPlanned} '{CurrentPose.Name}'"
             : "";
         return phase switch
         {
@@ -478,6 +659,8 @@ public sealed class ScenarioRunner
             Phase.RequestShot => $"{pose}: request screenshot",
             Phase.WaitCapture => $"{pose}: capture",
             Phase.WaitFile => $"{pose}: wait for file",
+            Phase.FlightLaunch => "flight: launch",
+            Phase.FlightFly => "flight: fly",
             _ => "done",
         };
     }

@@ -5,7 +5,7 @@ namespace EarthStream.Driver.Tests;
 
 public class ScenarioLoaderTests
 {
-    private static string RepoFile(string relative, [CallerFilePath] string here = "")
+    internal static string RepoFile(string relative, [CallerFilePath] string here = "")
         => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "..", "..", "..", relative));
 
     private static string ShippedJson => File.ReadAllText(RepoFile(Path.Combine("scripts", "scenarios.json")));
@@ -36,7 +36,8 @@ public class ScenarioLoaderTests
         Assert.False(smoke.MoveVehicle);
 
         // Nothing else waits fewer frames in total.
-        static int Frames(Scenario s) => s.Timing.BootFrames + s.Poses.Count * (s.Timing.HoldFrames + s.Timing.SettleFrames + s.Timing.WarmFrames);
+        static int Frames(Scenario s) => s.Timing.BootFrames
+            + (s.Poses.Count + (s.Flight?.Shots.Count ?? 0)) * (s.Timing.HoldFrames + s.Timing.SettleFrames + s.Timing.WarmFrames);
         Assert.All(all.Where(s => s.Name != "smoke"), s => Assert.True(Frames(smoke) < Frames(s), s.Name));
     }
 

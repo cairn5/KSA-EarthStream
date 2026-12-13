@@ -117,23 +117,112 @@ public static class ScenarioLoader
                 throw new ScenarioException($"{posePath}.name: duplicate pose name '{pose.Name}'");
             poses.Add(pose);
         }
-        if (poses.Count == 0)
-            throw new ScenarioException($"{path}.poses: needs at least one pose");
+        FlightSpec? flight = null;
+        JsonElement flightElement = Optional(e, "flight", path, JsonValueKind.Object);
+        if (flightElement.ValueKind == JsonValueKind.Object)
+            flight = ReadFlight(flightElement, $"{path}.flight", defaultRef, poseNames);
+
+        if (poses.Count == 0 && flight == null)
+            throw new ScenarioException($"{path}.poses: needs at least one pose (or a flight)");
 
         SunTarget? sun = null;
         JsonElement sunElement = Optional(e, "sun", path, JsonValueKind.Object);
         if (sunElement.ValueKind == JsonValueKind.Object)
-            sun = ReadSun(sunElement, $"{path}.sun", poses[0]);
+        {
+            Pose site = poses.Count > 0 ? poses[0]
+                : new Pose("flight-start", flight!.Start.Latitude, flight.Start.Longitude, 1, 0, -90, AltitudeReference.Terrain);
+            sun = ReadSun(sunElement, $"{path}.sun", site);
+        }
 
-        return new Scenario(name, description, body, save, sun, moveVehicle, timing, poses);
+        return new Scenario(name, description, body, save, sun, moveVehicle, timing, poses, flight);
     }
 
-    private static Pose ReadPose(JsonElement e, string path, AltitudeReference defaultRef)
+    private static FlightSpec ReadFlight(JsonElement e, string path, AltitudeReference defaultRef, HashSet<string> shotNames)
+    {
+        JsonElement start = Optional(e, "start", path, JsonValueKind.Object);
+        if (start.ValueKind != JsonValueKind.Object)
+            throw new ScenarioException($"{path}.start: required");
+        string sp = $"{path}.start";
+        double lat = RequireNumber(start, "lat", sp), lon = RequireNumber(start, "lon", sp), alt = RequireNumber(start, "altM", sp);
+        if (lat is < -90 or > 90)
+            throw new ScenarioException($"{sp}.lat: {lat} is outside -90..90");
+        if (lon is < -180 or > 360)
+            throw new ScenarioException($"{sp}.lon: {lon} is outside -180..360");
+        if (alt is < 100 or > 2_000_000)
+            throw new ScenarioException($"{sp}.altM: {alt} is outside 100..2000000");
+        var flightStart = new FlightStart(lat, lon, alt,
+            GetNumber(start, "east", sp) ?? 0, GetNumber(start, "north", sp) ?? 0, GetNumber(start, "up", sp) ?? 0);
+        string? attitude = GetString(e, "attitude", path);
+        if (attitude is not (null or "keep"))
+            throw new ScenarioException($"{path}.attitude: only \"keep\" is supported");
+
+        FlightCamera camera = new(FlightCameraMode.Follow, null);
+        JsonElement cam = Optional(e, "camera", path, JsonValueKind.Object);
+        if (cam.ValueKind == JsonValueKind.Object)
+        {
+            string mode = GetString(cam, "mode", $"{path}.camera") ?? "follow";
+            camera = mode.ToLowerInvariant() switch
+            {
+                "follow" or "chase" => new FlightCamera(FlightCameraMode.Follow, null),
+                "pose" => new FlightCamera(FlightCameraMode.Pose, ReadPose(
+                    Optional(cam, "pose", $"{path}.camera", JsonValueKind.Object) is { ValueKind: JsonValueKind.Object } pe
+                        ? pe : throw new ScenarioException($"{path}.camera.pose: required for mode \"pose\""),
+                    $"{path}.camera.pose", defaultRef, defaultName: "observer")),
+                _ => throw new ScenarioException($"{path}.camera.mode: '{mode}' is not 'pose' or 'follow'"),
+            };
+        }
+
+        double trackHz = GetNumber(e, "trackHz", path) ?? 2;
+        if (trackHz is <= 0 or > 60)
+            throw new ScenarioException($"{path}.trackHz: {trackHz} is outside (0, 60]");
+        JsonElement end = Optional(e, "endWhen", path, JsonValueKind.Object);
+        double endAgl = GetNumber(end, "aglBelowM", $"{path}.endWhen") ?? 3;
+        bool endLost = GetBool(end, "vehicleLost", $"{path}.endWhen") ?? true;
+        if (!(endAgl > 0))
+            throw new ScenarioException($"{path}.endWhen.aglBelowM: must be positive");
+        double timeout = GetNumber(e, "timeoutSeconds", path) ?? 420;
+        if (!(timeout > 0))
+            throw new ScenarioException($"{path}.timeoutSeconds: must be positive");
+
+        var shots = new List<FlightShot>();
+        JsonElement list = Optional(e, "shots", path, JsonValueKind.Array);
+        int i = 0;
+        if (list.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement s in list.EnumerateArray())
+            {
+                string p = $"{path}.shots[{i++}]";
+                string name = RequireString(s, "name", p);
+                if (!PoseMath.IsSafeName(name))
+                    throw new ScenarioException($"{p}.name: '{name}' must be letters, digits, '-' or '_' (it names files)");
+                if (!shotNames.Add(name))
+                    throw new ScenarioException($"{p}.name: duplicate shot name '{name}'");
+                double? agl = GetNumber(s, "aglBelowM", p);
+                bool after = GetBool(s, "afterImpact", p) ?? false;
+                if ((agl != null) == after)
+                    throw new ScenarioException($"{p}: give exactly one of aglBelowM or afterImpact");
+                JsonElement rel = Optional(s, "relativePose", p, JsonValueKind.Object);
+                if (after && rel.ValueKind != JsonValueKind.Object)
+                    throw new ScenarioException($"{p}.relativePose: required after the impact");
+                int? warm = GetInt(s, "warmFrames", p);
+                if (warm is < 0 or > 600)
+                    throw new ScenarioException($"{p}.warmFrames: {warm} is outside 0..600");
+                double relAlt = GetNumber(rel, "alt", $"{p}.relativePose") ?? 120;
+                double relPitch = GetNumber(rel, "pitch", $"{p}.relativePose") ?? -35;
+                if (relPitch is < -90 or > 90 || !(relAlt >= 0.5))
+                    throw new ScenarioException($"{p}.relativePose: pitch must be in -90..90 and alt at least 0.5 m");
+                shots.Add(new FlightShot(name, agl, after, relAlt, GetNumber(rel, "heading", $"{p}.relativePose") ?? 0, relPitch, warm));
+            }
+        }
+        return new FlightSpec(flightStart, camera, trackHz, endAgl, endLost, timeout, shots);
+    }
+
+    private static Pose ReadPose(JsonElement e, string path, AltitudeReference defaultRef, string? defaultName = null)
     {
         if (e.ValueKind != JsonValueKind.Object)
             throw new ScenarioException($"{path}: expected an object");
 
-        string name = RequireString(e, "name", path);
+        string name = defaultName != null ? GetString(e, "name", path) ?? defaultName : RequireString(e, "name", path);
         if (!PoseMath.IsSafeName(name))
             throw new ScenarioException($"{path}.name: '{name}' must be letters, digits, '-' or '_' (it names files)");
 

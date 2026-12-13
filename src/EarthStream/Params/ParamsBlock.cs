@@ -63,9 +63,10 @@ public static class ParamsBuilder
         Fill(block, view, settings, vt: null);
 
     /// <summary>
-    /// As above, plus the virtual-texture slots from <paramref name="vt"/>. The VT flag is set only when the body
-    /// is active, the state says it is ready, and the viewport's anchor lies on the clip stack's face: the shader
-    /// reads page coordinates relative to that anchor, so another face's anchor cannot address these tables.
+    /// As above, plus the virtual-texture slots from <paramref name="vt"/>. The VT flag is set when the body is active
+    /// and the state says it is ready. The shader picks each fragment's face from its direction, so any viewport can
+    /// address the tables: on faces whose plane this viewport's anchor faces it uses the anchored uv (per-face anchor
+    /// uv in slots 58..63), elsewhere the plain direction capped at <see cref="ParamsLayout.AbsoluteMaxLevel"/>.
     /// </summary>
     public static void Fill(ParamsBlock block, in ViewInputs view, in BlockSettings settings, VtBlockState? vt)
     {
@@ -90,6 +91,7 @@ public static class ParamsBuilder
         // anchor (e.g. to a clip-stack centre); the shader already takes a general camToAnchor.
         Anchor anchor = Anchor.At(view.CameraCcf);
         WriteAnchor(block, anchor, camToAnchor: new Vec3d(0, 0, 0));
+        WriteFaceAnchors(block, anchor);
 
         block.SetFloat4(ParamsLayout.SlotDebug, Math.Clamp(settings.DebugOpacity, 0f, 1f), 0, 0, 0);
         double metresPerUv = 2.0 * view.BodyRadius; // gnomonic face spans 2R at its centre
@@ -99,7 +101,7 @@ public static class ParamsBuilder
             block.SetFloat4(ParamsLayout.SlotChecker0 + i, phase.FracU, phase.FracV, phase.ParityBits, (float)phase.CellsPerUv);
         }
 
-        if (vt is { Ready: true } && vt.Face == anchor.Face)
+        if (vt is { Ready: true })
         {
             flags |= ParamsLayout.FlagVtEnabled;
             block.SetFloat(ParamsLayout.SlotHeader, 1, flags);
@@ -107,12 +109,42 @@ public static class ParamsBuilder
         }
     }
 
+    /// <summary>
+    /// The anchor's uv on every face plane it faces (dot ≥ 0.2), in double then split hi/lo, plus the mask of those
+    /// faces. The anchor's own face is always in the mask, and its entry equals <see cref="ParamsLayout.SlotAnchorUv"/>.
+    /// </summary>
+    public static void WriteFaceAnchors(ParamsBlock block, in Anchor anchor)
+    {
+        int mask = 0;
+        for (int f = 0; f < ParamsLayout.FaceAnchorUvCount; f++)
+        {
+            bool facing = Vec3d.Dot(anchor.Direction, CubeMap.FaceAxis(f)) >= ParamsLayout.AnchoredFaceMinDot || f == anchor.Face;
+            if (facing && CubeMap.DirectionToUvOnFace(anchor.Direction, f, out double u, out double v))
+            {
+                if (f == anchor.Face)
+                {
+                    u = anchor.U;
+                    v = anchor.V;
+                }
+                (float uHi, float uLo) = Split(u);
+                (float vHi, float vLo) = Split(v);
+                block.SetFloat4(ParamsLayout.SlotFaceAnchorUv + f, uHi, vHi, uLo, vLo);
+                mask |= 1 << f;
+            }
+            else
+            {
+                block.SetFloat4(ParamsLayout.SlotFaceAnchorUv + f, 0, 0, 0, 0);
+            }
+        }
+        block.SetFloat4(ParamsLayout.SlotVtFaceMask, mask, ParamsLayout.AbsoluteMaxLevel, 0, 0);
+    }
+
     private static void WriteVt(ParamsBlock block, VtBlockState vt)
     {
         block.SetFloat4(ParamsLayout.SlotVtHandles, vt.PoolHandle, ParamsLayout.NoHandle, vt.TableHandle, ParamsLayout.NoHandle);
         block.SetFloat4(ParamsLayout.SlotVtParams, VtBlockState.MinLevel, vt.MaxLevel, vt.LevelBias, VtBlockState.TableSize);
         block.SetFloat4(ParamsLayout.SlotVtBlend, vt.DetailFadeStartLevel, vt.DetailFadeEndLevel, vt.ColourMatch, vt.ColourGain);
-        block.SetFloat4(ParamsLayout.SlotVtFaces, vt.Face, -1f, -1f, vt.Opacity);
+        block.SetFloat4(ParamsLayout.SlotVtFaces, vt.SlotFaces[0], vt.SlotFaces[1], vt.SlotFaces[2], vt.Opacity);
         block.SetFloat4(ParamsLayout.SlotVtBlend2, vt.BaseMaxLevel, vt.MagnifyFilter, vt.MaterialSuppression, vt.StockMatchMip);
         for (int t = 0; t < ParamsLayout.ClipOriginCount; t++)
         {
@@ -191,8 +223,11 @@ public sealed class VtBlockState
     public int PoolHandle { get; set; } = -1;
     public int TableHandle { get; set; } = -1;
 
-    /// <summary>The clip stack's face (face slot 0); -1 = none.</summary>
+    /// <summary>The clip stack's primary face (the main camera's nadir face); -1 = none.</summary>
     public int Face { get; set; } = -1;
+
+    /// <summary>Face held by each clip-stack face slot (-1 = none).</summary>
+    public int[] SlotFaces { get; } = [-1, -1, -1];
 
     public int MaxLevel { get; set; } = 18;
     public float LevelBias { get; set; }
