@@ -59,4 +59,4 @@ stock_false_land_m = -1.0                      # stock base height above this ov
 stock_margin_m = 1200.0
 
 [flatten]
-file = "flatten_starbase.json"                 # Pad A at 2.90 m: M3, not applied by the M0 bake
+file = "flatten_starbase.json"                 # Pad A at 2.90 m: prepare stage "flatten" (after cudem, before sea)

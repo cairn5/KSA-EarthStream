@@ -372,3 +372,35 @@ def test_merge_cudem_valid_nodata_feather_clamp_and_land():
     assert (out[water] <= wc.WATER_MAX_M + 1e-6).all()
     z = wc.merge_cudem(inv, water, cudem, np.zeros_like(weight))
     assert np.array_equal(z, inv)                                  # weight 0 changes nothing
+
+
+# ---- site flatten ------------------------------------------------------------------------------------------
+
+def test_flatten_land_inside_blend_and_water():
+    n = 61
+    x = np.arange(n, dtype=np.float64)
+    dist = np.tile(np.maximum(x - 20.0, 0.0), (3, 1))           # polygon edge at x = 20: inside 0..20, blend over 15 m
+    hl = np.full((3, n), 1.2, np.float32)
+    water = np.zeros((3, n), bool)
+    water[1, 5] = water[1, 25] = True
+    hl[1, 5] = hl[1, 25] = 0.4
+    out = heightbuild.flatten_land(hl, water, dist, 2.9, 15.0)
+    assert np.all(out[0, :21] == pytest.approx(2.9))                     # inside = level
+    ramp = out[0, 20:36]
+    assert np.all(np.diff(ramp) <= 1e-6) and ramp[0] == pytest.approx(2.9) and ramp[-1] == pytest.approx(1.2)
+    assert np.all(out[0, 36:] == pytest.approx(1.2))                     # beyond the blend: untouched
+    assert out[1, 5] == pytest.approx(0.4) and out[1, 25] == pytest.approx(0.4)   # water untouched, even inside / in the blend
+    assert out.min() >= 0.15 or (water & (out < 0.15)).any()
+    low = heightbuild.flatten_land(np.full((1, 4), 0.2, np.float32), np.zeros((1, 4), bool), np.array([[0, 5, 10, 30.0]]), 0.2, 15.0)
+    assert low.min() >= wc.LAND_MIN_M
+
+
+def test_flatten_stage_refuses_second_run(tmp_path):
+    cfg = {"paths": {"work": str(tmp_path)}, "flatten": {"file": "f.json"}, "_path": str(tmp_path / "c.toml")}
+    ring = [[-97.1545, 25.9960], [-97.1543, 25.9960], [-97.1543, 25.9962], [-97.1545, 25.9962]]
+    (tmp_path / "f.json").write_text(json.dumps({"enabled": True, "polygons": [
+        {"name": "t", "enabled": True, "levelM_ksa": 2.9, "blendM": 15.0, "ring_lonlat": ring}]}))
+    os.makedirs(tmp_path / "stack")
+    (tmp_path / "stack" / "flatten.json").write_text("[]")
+    with pytest.raises(SystemExit, match="already applied"):
+        heightbuild.build_flatten(cfg)

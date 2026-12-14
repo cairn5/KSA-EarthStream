@@ -1,16 +1,53 @@
 {
-  "description": "Site flatten polygons for starbase_heights (design 09, 3.3). Stub: the M0 bake applies none. M3 proposes the Pad A outline from the 2.2 m lidar contour around the landmark and Oliver confirms it on a preview before 'enabled' is set.",
-  "enabled": false,
-  "datum": "NAVD88",
+  "description": "Site flatten polygons for starbase_heights (stage 'flatten' of bake_heights.py prepare). Inside the ring the LAND height becomes levelM_ksa; outside it blends back to the ground by a smoothstep over blendM. Water cells are never touched. ring_lonlat is what the baker reads (WGS84, counter-clockwise, not closed); ring_local_en_m is the same ring in the site frame, kept so it can be redrawn by hand.",
+  "enabled": true,
+  "datum": "KSA",
   "polygons": [
     {
       "name": "pad_a",
-      "enabled": false,
-      "levelM_navd88": 2.90,
-      "featherM": 5.0,
+      "enabled": true,
+      "levelM_ksa": 2.90,
+      "blendM": 15.0,
       "landmark": { "lat": 25.996143841726674, "lon": -97.15441574026951 },
-      "contourM_navd88": 2.2,
-      "ring_lonlat": null
+      "frame": "site frame: origin at the landmark (the mount axis), x east, y north, metres on the game's 6371 km sphere. Old slab x -65..55, y -40..40 (masts 1.5 m in from its corners), grown 10 m each side; the wave-off apron (centre 38 m east, usable radius 15 m) lies inside it. Corners rounded, radius 15 m.",
+      "masts_local_en_m": {"NE": [53.5, 38.5], "NW": [-63.5, 38.5], "SE": [53.5, -38.5], "SW": [-63.5, -38.5]},
+      "apron_local_en_m": {"centre": [38.0, 0.0], "radius": 15.0},
+      "ring_local_en_m": [
+        [50.0, -50.0],
+        [57.5, -48.0],
+        [63.0, -42.5],
+        [65.0, -35.0],
+        [65.0, 35.0],
+        [63.0, 42.5],
+        [57.5, 48.0],
+        [50.0, 50.0],
+        [-60.0, 50.0],
+        [-67.5, 48.0],
+        [-73.0, 42.5],
+        [-75.0, 35.0],
+        [-75.0, -35.0],
+        [-73.0, -42.5],
+        [-67.5, -48.0],
+        [-60.0, -50.0]
+      ],
+      "ring_lonlat": [
+        [-97.15391546, 25.99569418],
+        [-97.15384042, 25.99571217],
+        [-97.15378539, 25.99576163],
+        [-97.15376538, 25.99582908],
+        [-97.15376538, 25.9964586],
+        [-97.15378539, 25.99652605],
+        [-97.15384042, 25.99657552],
+        [-97.15391546, 25.9965935],
+        [-97.15501607, 25.9965935],
+        [-97.15509111, 25.99657552],
+        [-97.15514614, 25.99652605],
+        [-97.15516616, 25.9964586],
+        [-97.15516616, 25.99582908],
+        [-97.15514614, 25.99576163],
+        [-97.15509111, 25.99571217],
+        [-97.15501607, 25.99569418]
+      ]
     }
   ]
 }

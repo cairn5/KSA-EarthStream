@@ -1,6 +1,6 @@
 """EarthStream height-layer baker (design 09, section 3).
 
-    python tools/baker/bake_heights.py prepare [--stages far,ndwi,fine,coarse,sea] [--workers N]
+    python tools/baker/bake_heights.py prepare [--stages far,ndwi,fine,coarse,cudem,flatten,sea] [--workers N]
     python tools/baker/bake_heights.py bake [--levels 5-15] [--workers N]
     python tools/baker/bake_heights.py validate        # stock false land, level residual, determinism, gutters
     python tools/baker/bake_heights.py preview         # hillshade + water mask under paths.previews
@@ -208,7 +208,7 @@ def write_layer_json(cfg, root, keys):
 # ---- commands ----------------------------------------------------------------------------------------------
 
 def cmd_prepare(args, cfg):
-    stages = args.stages.split(",") if args.stages else ["far", "ndwi", "fine", "coarse", "cudem", "sea"]
+    stages = args.stages.split(",") if args.stages else ["far", "ndwi", "fine", "coarse", "cudem", "flatten", "sea"]
     heightbuild.build_all(cfg, os.path.abspath(args.config), args.workers, stages)
 
 

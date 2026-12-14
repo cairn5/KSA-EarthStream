@@ -137,3 +137,10 @@ It logs to `D:\KSAData\raw\fetch_phase1.log` and records status per file in `D:\
 - Driver: minimum drop height lowered from 100 m to 5 m, `situation` added to the vehicle description, new scenario `heights-rest` (7 m release, ends on a 25 s timeout that logs the resting craft). Built, not yet run.
 - Noted: the driver's AGL is 8.6 m off at the pad, which matches the stock base height. Callers of the non-accurate height query still see stock ground (design 09 lists this under Later).
 - In flight (background agents): KSAStarship branch `feature/earthstream-ground` in worktree `C:\Users\Oliver\Code\KSAStarship-earthstream-ground` (Opus); sea colour fix in the imagery bake, output to `D:\KSAData\work\pyramid_h1_sea` (Sonnet). Usage watch cron stops them at 98% weekly.
+
+## 14 Dec: resting craft shown, KSAStarship branch built, Pad A levelled
+
+- `heights-rest` (screens `20261214-093805-heights-rest`): capsule at rest 40 m west of OLM-A, alt 4 m, AGL 2 m, speed 0, contact yes, situation Landed. The run ends "failed" by design (timeout).
+- KSAStarship: branch `feature/earthstream-ground` in worktree `C:\Users\Oliver\Code\KSAStarship-earthstream-ground` (commits 98e99cd, d3a2d59, ef3e51b; cut from feature/launch-clamps 3680230). Slab gone, pad object keeps four floodlights, PadAboveSeaM 2.9, build 0 warnings, 2234 checks pass. Masts and apron not moved (Oliver's call). Deployable folder: that worktree's `mod`. Not run in game.
+- Pad A: new baker stage `flatten`; `config/flatten_starbase.json` (old slab + 10 m, rounded, level 2.90, blend 15 m). Mount 2.94 -> 2.90, SE mast 0.78 -> 2.90, apron 1.23 -> 2.90; no water cells inside. `D:\KSAData\pyramid_h1\starbase_heights` now holds the CUDEM + flattened bake; the previous pages are at `work\starbase_heights_cudem_unflattened_backup`. Preview `previews\baker\pad_a_flatten.png` (not viewed by the lead). Not run in game.
+- Still to do for the pad test: empty `hideGroundObjects`, redraw the `pad_a_base` exclusion, deploy both mods to the test profile, run.

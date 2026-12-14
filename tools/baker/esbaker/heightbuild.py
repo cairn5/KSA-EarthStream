@@ -522,10 +522,91 @@ def build_cudem(cfg):
         json.dump({"files": files, "feather_m": feather, "cells_changed": changed}, f)
 
 
+# ---- site flatten (Pad A), patched into the finished stack -----------------------------------------------------------
+
+def _flatten_marker(cfg):
+    return _p(cfg, "flatten.json")
+
+
+def flatten_land(hl, water, dist_m, level_m, blend_m):
+    """Pure core of the flatten stage. `dist_m` is the signed distance in metres from the polygon (negative or 0 inside,
+    positive outside). Land inside takes `level_m`; outside it blends back to `hl` by a smoothstep over `blend_m`.
+    Cells where `water` is True are returned unchanged. Touched cells keep the land floor (+0.15 m).
+    Not idempotent in the blend ring (it blends the already blended ground again): the stage guards with a marker."""
+    w = 1.0 - wc.smoothstep(0.0, blend_m, dist_m)
+    w = np.where(water, 0.0, w)
+    new = hl + (level_m - hl) * w
+    new = np.where(w > 0, np.maximum(new, wc.LAND_MIN_M), hl)
+    return new.astype(hl.dtype)
+
+
+def local_en_to_lonlat(lat0, lon0, east_m, north_m):
+    """Site-frame metres (x east, y north, the game's 6371 km sphere) -> lon, lat."""
+    lat = lat0 + np.asarray(north_m, np.float64) / heights.M_PER_DEG
+    lon = lon0 + np.asarray(east_m, np.float64) / (heights.M_PER_DEG * math.cos(math.radians(lat0)))
+    return lon, lat
+
+
+def build_flatten(cfg):
+    """Level the polygons of the [flatten] file in the land height `hl` of the ground stack, in place, on every cell
+    size from 1 to 16 m (coarser cells cannot show a 140 m site). Refuses to run twice: rerun far, fine and coarse first."""
+    from shapely import distance, contains_xy, points
+    from shapely.geometry import Polygon
+    f = cfg.get("flatten", {}).get("file")
+    if not f:
+        log("flatten: [flatten].file unset, nothing to do")
+        return
+    spec = json.load(open(os.path.join(os.path.dirname(cfg["_path"]), f), encoding="utf-8"))
+    polys = [p for p in spec.get("polygons", []) if spec.get("enabled") and p.get("enabled") and p.get("ring_lonlat")]
+    if not polys:
+        log("flatten: disabled or no ring, nothing to do")
+        return
+    if os.path.exists(_flatten_marker(cfg)):
+        raise SystemExit("flatten already applied to this stack; rerun the far, fine and coarse stages first")
+    meta = json.load(open(_p(cfg, "stack.json")))
+    georef, report = heights.ground_georef(), []
+    for p in polys:
+        ll = np.array(p["ring_lonlat"], np.float64)
+        x, y = georef.forward(ll[:, 0], ll[:, 1])
+        poly, level, blend = Polygon(np.stack([x, y], 1)), float(p["levelM_ksa"]), float(p["blendM"])
+        for grid, cells in (("fine", heights.FINE_CELLS), ("coarse", (16,))):
+            g = meta[grid]
+            for cell in cells:
+                hl = np.load(_p(cfg, f"{grid}_c{cell}_hl.npy"), mmap_mode="r+")
+                wf = np.load(_p(cfg, f"{grid}_c{cell}_wf.npy"), mmap_mode="r")
+                x0, y0, x1, y1 = poly.bounds
+                pad = blend + 2 * cell
+                c0 = max(int((x0 - pad - g["x0"]) // cell), 0)
+                c1 = min(int((x1 + pad - g["x0"]) // cell) + 1, hl.shape[1])
+                r0 = max(int((g["y0"] - (y1 + pad)) // cell), 0)
+                r1 = min(int((g["y0"] - (y0 - pad)) // cell) + 1, hl.shape[0])
+                if c1 <= c0 or r1 <= r0:
+                    continue
+                cx = g["x0"] + (np.arange(c0, c1) + 0.5) * cell
+                cy = g["y0"] - (np.arange(r0, r1) + 0.5) * cell
+                gx, gy = np.meshgrid(cx, cy)
+                inside = contains_xy(poly, gx, gy)
+                dist = np.where(inside, 0.0, distance(poly, points(gx, gy)))
+                old = np.array(hl[r0:r1, c0:c1])
+                water = np.array(wf[r0:r1, c0:c1]) >= 128
+                new = flatten_land(old, water, dist, level, blend)
+                hl[r0:r1, c0:c1] = new
+                hl.flush()
+                n_water = int((inside & water).sum())
+                log(f"flatten {p['name']} {grid} c{cell}: {int(inside.sum())} cells inside ({n_water} water, skipped), "
+                    f"{int((new != old).sum())} changed")
+                report.append({"polygon": p["name"], "grid": grid, "cell": cell, "inside": int(inside.sum()),
+                               "water_inside": n_water, "changed": int((new != old).sum())})
+    with open(_flatten_marker(cfg), "w") as fh:
+        json.dump(report, fh, indent=1)
+
+
 def build_all(cfg, cfg_path, workers, stages):
     cfg["_path"] = cfg_path
     if {"far", "fine", "coarse"} & set(stages) and os.path.exists(_cudem_marker(cfg)):
         os.remove(_cudem_marker(cfg))
+    if {"far", "fine", "coarse"} & set(stages) and os.path.exists(_flatten_marker(cfg)):
+        os.remove(_flatten_marker(cfg))
     if "far" in stages:
         build_far(cfg)
     if "ndwi" in stages:
@@ -536,5 +617,7 @@ def build_all(cfg, cfg_path, workers, stages):
         build_coarse(cfg)
     if "cudem" in stages:
         build_cudem(cfg)
+    if "flatten" in stages:
+        build_flatten(cfg)
     if "sea" in stages:
         build_sea_field(cfg)
