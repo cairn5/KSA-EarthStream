@@ -5,6 +5,7 @@ using EarthStream.Clutter;
 using EarthStream.Config;
 using EarthStream.Gpu;
 using EarthStream.Gui;
+using EarthStream.Heights;
 using EarthStream.Params;
 using EarthStream.Prediction;
 using EarthStream.Shader;
@@ -20,7 +21,8 @@ namespace EarthStream;
 /// (<see cref="ParamsChannel"/>) and the imagery streaming (<see cref="VtRuntime"/>). Every step fails soft: whatever
 /// cannot install is logged and the game stays stock, and an exception inside any hook later switches EarthStream
 /// off for the session (<see cref="FailSoft"/>). With <c>safeMode = true</c> only the shader swap is installed,
-/// showing the debug checker, with no imagery streaming.
+/// showing the debug checker, with no imagery streaming. Real terrain heights (<see cref="HeightRuntime"/>, mod.toml
+/// <c>heights</c>) have their own Harmony id and their own fail-soft, and are off by default and in safe mode.
 /// </summary>
 [StarMapMod]
 public sealed class EarthStreamMod
@@ -96,6 +98,8 @@ public sealed class EarthStreamMod
             GroundOverride.Shutdown();
         }
 
+        InstallHeights(modDir, config);
+
         if (!config.ShaderInjection)
         {
             Log.Info("shaderInjection = false: Planet.frag stays stock and no patches are installed.");
@@ -132,7 +136,8 @@ public sealed class EarthStreamMod
         try
         {
             VtRuntime.Install(_harmony, config);
-            Log.Info($"Imagery streaming: {VtRuntime.Status} (pyramid {config.PyramidPath}).");
+            Log.Info($"Imagery streaming: {VtRuntime.Status} (pyramid {config.PyramidPath}"
+                     + (HeightRuntime.Installed ? $", or {config.HeightsPyramidPath} once the heights are armed)." : ")."));
         }
         catch (Exception ex)
         {
@@ -142,6 +147,61 @@ public sealed class EarthStreamMod
 
         InstallClutterMask(modDir, config);
         InstallPredictor(modDir, config);
+    }
+
+    /// <summary>
+    /// Real terrain heights and the water fixes that go with them (research 09). Independent of the Planet.frag swap
+    /// and of the imagery. The core hooks install all or nothing; the land-not-sea patches and the ocean mask are
+    /// optional on top, and a failure in one of those leaves the heights able to arm.
+    /// </summary>
+    private static void InstallHeights(string modDir, EarthStreamConfig config)
+    {
+        try
+        {
+            if (!HeightRuntime.Install(config, modDir))
+            {
+                Log.Info($"Heights: {HeightRuntime.Status}.");
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Heights could not install; the ground stays stock: {ex}");
+            HeightRuntime.Shutdown();
+            return;
+        }
+
+        Harmony harmony = HeightRuntime.Harmony!;
+        try
+        {
+            LandNotSea.Install(harmony, config);
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Heights: the land-not-sea patches could not install; the heights carry on without them: {ex}");
+        }
+
+        if (!config.HeightsOceanMask)
+        {
+            Log.Info("heightsOceanMask = false: the far-ocean shore mask stays stock.");
+            return;
+        }
+        string library = Path.Combine(modDir, OceanFragPatch.LibraryRelativePath);
+        if (!File.Exists(library))
+        {
+            Log.Warning($"{library} is missing; the far-ocean shore mask stays stock.");
+            return;
+        }
+        try
+        {
+            // The handle first: a swapped shader with no handle in its UBO draws the stock mask.
+            if (OceanMaskHandle.Install(harmony) && OceanShaderSwap.Install(harmony, File.ReadAllText(library)))
+                Log.Info("Heights: ocean mask hooks installed (Ocean.frag swap and atlas handle).");
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Heights: the ocean mask could not install; the far-ocean shore mask stays stock: {ex}");
+        }
     }
 
     /// <summary>
@@ -236,6 +296,18 @@ public sealed class EarthStreamMod
     {
         BuildingRuntime.Shutdown();
         GroundOverride.Shutdown();
+        if (HeightRuntime.Installed)
+        {
+            try
+            {
+                OceanShaderSwap.Restore();
+            }
+            catch (Exception ex)
+            {
+                Log.Warning($"Restoring Ocean.frag at unload failed: {ex.Message}");
+            }
+            HeightRuntime.Shutdown();
+        }
         try
         {
             PredictorRuntime.Shutdown();

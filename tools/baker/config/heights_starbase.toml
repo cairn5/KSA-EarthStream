@@ -1,0 +1,60 @@
+# Height layer 'starbase_heights' (design 09, section 3). Read by bake_heights.py.
+[paths]
+raw = "D:/KSAData/raw"
+pyramid = "D:/KSAData/pyramid_h1"
+work = "D:/KSAData/work/heights"             # ground stack, fields, logs
+previews = "D:/KSAData/work/heights/previews"
+osm = "D:/KSAData/raw/osm/starbase_osm_map_20261212.json"
+imagery_config = "layers_h1.toml"             # for the NIR aerials the NDWI water comes from
+
+[layer]
+name = "starbase_heights"
+min_level = 5
+max_level = 15
+priority = 100
+face = 3
+attribution = "USGS 3DEP 1 m lidar DEM (Lower Rio Grande 2018, public domain); Copernicus GLO-30 DEM (c) ESA, produced using Copernicus data and information funded by the EU; water outline from the NOAA 2022-23 and NAIP 2024 aerials, OpenStreetMap coast (ODbL)"
+licence = "Public domain (USGS), Copernicus licence (GLO-30), ODbL 1.0 (OSM coast)"
+
+[region]                                       # 1 deg x 2 deg; coverage ramps to 0 over the outer land_ramp_m
+lat_min = 25.0
+lat_max = 27.0
+lon_min = -98.0
+lon_max = -96.95
+
+[datum]
+source = "NAVD88"
+offset_m = 0.02                                # KSA 0 m = NAVD88 + 0.02 m (mean sea level at Port Isabel)
+
+[sources]
+lidar = "elevation/usgs_1m/*.tif"
+glo30 = "elevation/copdem_glo30/*.tif"
+glo30_opening_m = 90.0                         # against buildings and trees
+glo30_gaussian_m = 45.0
+feather_m = 250.0                              # lidar -> GLO-30
+
+[water]
+flat_max_m = 0.6                               # exactly-flat regions below this are water
+ndwi_ground_max_m = 0.5
+bank_ramp_m = 3.0
+river_buffer_m = 250.0                         # Rio Grande, from OSM way 376984220
+river_way_id = 376984220
+gulf_offshore_m = [6000.0, 12000.0]            # water this far from any land counts as open Gulf even outside the sea polygons
+[water.kinds]                                  # depth below the band edge = min(k * d, cap), d = metres from the bank
+flat = { k = 0.075, cap = 1.0 }
+river = { k = 0.10, cap = 3.0 }
+gulf = { k = 0.01, cap = 15.0 }
+
+[coverage]
+land_ramp_m = 25000.0
+edge_noise_m = 2500.0
+noise_wavelengths_m = [20000.0, 9000.0, 4000.0, 1800.0, 800.0]
+east_taper_m = 3000.0
+sea_full_m = 10000.0                           # full coverage out to here from the real coast ...
+sea_ramp_m = 10000.0                           # ... then a smoothstep to 0 over this
+sea_noise_m = 1500.0
+stock_false_land_m = -1.0                      # stock base height above this over real water is false land
+stock_margin_m = 1200.0
+
+[flatten]
+file = "flatten_starbase.json"                 # Pad A at 2.90 m: M3, not applied by the M0 bake

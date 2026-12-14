@@ -3,6 +3,7 @@
     python tools/baker/bake.py list
     python tools/baker/bake.py bake starbase_noaa2022 [--levels 11-18] [--workers 14] [--force] [--bbox lat0,lat1,lon0,lon1]
     python tools/baker/bake.py bake all
+    python tools/baker/bake.py --config tools/baker/config/layers_h1.toml bake all --dry-run   # heights release: sea kept, into pyramid_h1
     python tools/baker/bake.py osm-polygons            # regenerate config/naip_override_polygons.json
     python tools/baker/bake.py sea-polygons            # regenerate config/sea_polygons.json from OSM coastline
     python tools/baker/bake.py stock                   # dump Earth_Diffuse mips via the game's Ktx.dll (read only)
@@ -55,6 +56,9 @@ def cmd_bake(args, config):
     reports = []
     for name in names:
         layer = layers.load_layer(name, config)
+        if args.dry_run:
+            reports.append(engine.dry_run_layer(layer, args.workers, parse_levels(args.levels), bbox))
+            continue
         reports.append(engine.bake_layer(layer, args.workers, parse_levels(args.levels), args.force, bbox))
     print(json.dumps(reports, indent=1))
 
@@ -138,6 +142,7 @@ def main():
     b.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     b.add_argument("--force", action="store_true", help="ignore the incremental state and rebake every page")
     b.add_argument("--bbox", help="lat_min,lat_max,lon_min,lon_max: only pages touching this box")
+    b.add_argument("--dry-run", action="store_true", help="plan only: pages, missing inputs, time and size estimate; writes nothing")
     sub.add_parser("osm-polygons")
     sub.add_parser("sea-polygons")
     sub.add_parser("stock")

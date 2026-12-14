@@ -193,6 +193,80 @@
         { "name": "edge-50km-oblique", "lat": 44.6, "lon": -90.0, "alt": 50000, "heading": 0, "pitch": -30 },
         { "name": "corner-300km", "lat": 35.26, "lon": -45.0, "alt": 300000, "heading": 0, "pitch": -60 }
       ]
+    },
+    {
+      "name": "heights-pad",
+      "description": "Real terrain heights, M1 run 1 (research 09 §9): deploy with -Set heights=true heightsDebugMarkers=true heightsOceanMask=false. Free camera: OLM-A from 25 m and a 300 m oblique, the beach at 30 m, a pose 5 km west and then the dunes at 30 m (the approach from far off), South Bay at 1500 m, a 5 km nadir. Expect: ground at 0-3 m with correct lighting, driver-result.json terrain height at OLM-A 2.6-3.0 m, the Gulf at the real beach about 500 m east of the pad, water in South Bay, flats dry, the stock pad object on the ground, few or no pines, every height marker half-sunk in the drawn ground, rocks by the dunes on the ground to within about 1 m, no shimmer on kerbs and dune faces; EarthStream window: heights armed, slot 12, slot drift 0, no vehicle inside coverage at arming. A second run with -Set heightsLevelBias=0 only if this one shimmers or looks soft.",
+      "sun": { "elevationDeg": 35, "phase": "morning", "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
+      "timing": { "settleFrames": 240 },
+      "poses": [
+        { "name": "olm-a-25m-west", "lat": 25.99614, "lon": -97.1533, "alt": 25, "heading": 270, "pitch": -8 },
+        { "name": "olm-a-300m-oblique", "lat": 25.9967, "lon": -97.1544, "alt": 300, "heading": 270, "pitch": -35 },
+        { "name": "beach-30m-east", "lat": 25.9962, "lon": -97.1500, "alt": 30, "heading": 90, "pitch": -10 },
+        { "name": "approach-5km-west", "lat": 25.9962, "lon": -97.2015, "alt": 300, "heading": 90, "pitch": -8 },
+        { "name": "dunes-30m-east", "lat": 25.9962, "lon": -97.1518, "alt": 30, "heading": 90, "pitch": -12 },
+        { "name": "south-bay-1500m-nadir", "lat": 26.0200, "lon": -97.1850, "alt": 1500, "heading": 0, "pitch": -90 },
+        { "name": "olm-a-5km-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 5000, "heading": 0, "pitch": -90 }
+      ]
+    },
+    {
+      "name": "heights-drop",
+      "description": "Real terrain heights, M1 run 2 (research 09 §9): deploy with -Set heights=true heightsOceanMask=false. The prefetch-drop capsule released at rest 100 m (the lowest start the driver accepts) over the ground 40 m west of OLM-A, chase camera. Expect: it comes to rest on the drawn ground, radar altitude near 0, Situation Landed and never Sailing or Floating, no underwater fog; EarthStream window: under the active vessel CPU L15 and GPU window L14, O1 hits counting, sync loads small. The driver's AGL comes from the game's terrain height function, which the armed heights answer, so it reads against the real ground; the flight ends 3 m above it and the afterImpact shots are taken once the capsule has settled.",
+      "sun": { "elevationDeg": 35, "phase": "morning", "lat": 25.9967, "lon": -97.1544, "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
+      "poses": [],
+      "flight": {
+        "start": { "lat": 25.9967, "lon": -97.1548, "altM": 100, "east": 0, "north": 0, "up": 0 },
+        "attitude": "keep",
+        "spawn": { "when": "always", "vehicles": ["Gemini7:capsule", "Gemini7", "Rocket"], "timeoutSeconds": 30 },
+        "camera": { "mode": "follow" },
+        "trackHz": 4,
+        "endWhen": { "aglBelowM": 3, "vehicleLost": true },
+        "timeoutSeconds": 180,
+        "shots": [
+          { "name": "agl-50m", "aglBelowM": 50 },
+          { "name": "landed-first-frame", "afterImpact": true, "relativePose": { "alt": 40, "heading": 270, "pitch": -25 }, "warmFrames": 60 },
+          { "name": "landed-settled", "afterImpact": true, "relativePose": { "alt": 15, "heading": 270, "pitch": -12 }, "warmFrames": 300 }
+        ]
+      }
+    },
+    {
+      "name": "heights-coast",
+      "description": "The sea at every altitude, M2 run 1 (research 09 §9): deploy with -Set heights=true heightsOceanMask=true. The coast at Boca Chica beach from 0.3, 5, 15, 25 and 100 km, nadir and oblique; then from 400 km with the region near the horizon 700 km away; then 80 km inland at 3 km. Expect: the sea meets the real beach at every altitude, lagoons keep water or photo colour (heightsOceanMaskDepthM), no blobby seam 2 km offshore between 10 and 20 km, no flicker on the flats, no patchy water towards the horizon, from 400 km the real coast that does not switch as the camera moves, no ocean over visible land along the offshore edge of the region, and inland the ground rising smoothly to the stock plateau with no terraces.",
+      "sun": { "elevationDeg": 35, "phase": "morning", "lat": 25.9967, "lon": -97.1544, "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
+      "timing": { "settleFrames": 240 },
+      "poses": [
+        { "name": "coast-300m-oblique", "lat": 25.9962, "lon": -97.1500, "alt": 300, "heading": 0, "pitch": -20 },
+        { "name": "coast-5km-nadir", "lat": 25.9962, "lon": -97.1500, "alt": 5000, "heading": 0, "pitch": -90 },
+        { "name": "coast-5km-oblique", "lat": 25.9962, "lon": -97.1500, "alt": 5000, "heading": 0, "pitch": -35 },
+        { "name": "coast-15km-nadir", "lat": 25.9962, "lon": -97.1500, "alt": 15000, "heading": 0, "pitch": -90 },
+        { "name": "coast-15km-oblique", "lat": 25.9962, "lon": -97.1500, "alt": 15000, "heading": 0, "pitch": -35 },
+        { "name": "coast-25km-nadir", "lat": 25.9962, "lon": -97.1500, "alt": 25000, "heading": 0, "pitch": -90 },
+        { "name": "coast-25km-oblique", "lat": 25.9962, "lon": -97.1500, "alt": 25000, "heading": 0, "pitch": -35 },
+        { "name": "coast-100km-nadir", "lat": 25.9962, "lon": -97.1500, "alt": 100000, "heading": 0, "pitch": -90 },
+        { "name": "coast-100km-oblique", "lat": 25.9962, "lon": -97.1500, "alt": 100000, "heading": 0, "pitch": -40 },
+        { "name": "far-400km-horizon", "lat": 32.29, "lon": -97.1500, "alt": 400000, "heading": 180, "pitch": -28 },
+        { "name": "inland-80km-3km", "lat": 26.0000, "lon": -97.9500, "alt": 3000, "heading": 90, "pitch": -20 }
+      ]
+    },
+    {
+      "name": "heights-splash",
+      "description": "Land is not sea, M2 run 2 (research 09 §9): deploy with -Set heights=true heightsOceanMask=true. The prefetch-drop capsule released at rest 100 m over the Gulf 1 km east of the real beach, chase camera, then left to settle. Expect: no ocean contact in the air, contact at the water, it floats, and once asleep Situation Floating at sea level; EarthStream window: O1 hits stay 0 out here. The driver has no save step: make the quicksave by hand after the last shot, for the save-load check of run 3 (loaded with heights armed the craft is where it was, Floating at sea level, and the window shows O1 Floating skips only if the real ground there is dry).",
+      "sun": { "elevationDeg": 35, "phase": "morning", "lat": 25.9967, "lon": -97.1544, "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
+      "poses": [],
+      "flight": {
+        "start": { "lat": 25.9962, "lon": -97.1395, "altM": 100, "east": 0, "north": 0, "up": 0 },
+        "attitude": "keep",
+        "spawn": { "when": "always", "vehicles": ["Gemini7:capsule", "Gemini7", "Rocket"], "timeoutSeconds": 30 },
+        "camera": { "mode": "follow" },
+        "trackHz": 4,
+        "endWhen": { "aglBelowM": 3, "vehicleLost": true },
+        "timeoutSeconds": 180,
+        "shots": [
+          { "name": "agl-50m", "aglBelowM": 50 },
+          { "name": "splash-first-frame", "afterImpact": true, "relativePose": { "alt": 40, "heading": 270, "pitch": -25 }, "warmFrames": 60 },
+          { "name": "splash-settled", "afterImpact": true, "relativePose": { "alt": 15, "heading": 270, "pitch": -12 }, "warmFrames": 600 }
+        ]
+      }
     }
   ]
 }

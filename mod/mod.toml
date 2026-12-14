@@ -154,3 +154,37 @@ predictTelemetry = false
 # Clip-stack face slots, 1..3: 1 = the nadir cube face only (imagery across a face edge falls back to ~1.2 km
 # texels); 3 = the nadir face and both faces across its nearer edges, so a camera near an edge sees full detail.
 faceSlots = 3
+
+# ---- Real terrain heights (research 09). Off in safe mode. Independent of the imagery and of its fail-soft. ----
+# A streamed height layer replaces the stock ground inside its coverage (Starbase: real beach, dunes, flats and
+# lagoons, the pad at 2.9 m, not on a 65 m plateau), both drawn and for physics. Off until the first in-game run
+# with it has passed. It arms once, in the first frame, or not at all: if anything it needs is missing the ground
+# stays stock everywhere. Once armed it is never taken back in that session.
+heights = false
+# Pyramid root used while the heights are armed: the height layer plus the imagery baked to go with it (the sea
+# kept, sea-bed fill offshore). "" = <dataRoot>\pyramid_h1. With heights off or not armed, `pyramid` above is used.
+heightsPyramid = ""
+# The far ocean (camera above 10-20 km) follows the real coast inside coverage: Ocean.frag is spliced. false = the
+# stock mask, which calls most of Laguna Madre land from high up.
+heightsOceanMask = true
+# Far-ocean mask depths in metres [d0, d1]: water shallower than d0 is drawn as land (photo colour), deeper than d1
+# as opaque ocean. [1.5, 4.0] keeps shallow lagoons photo-coloured from orbit.
+heightsOceanMaskDepthM = [0.15, 0.8]
+# Land is not sea: a craft standing on dry real ground is not in the ocean (stock would count the pad as within
+# reach of the waves) ...
+heightsOceanContactFix = true
+# ... ocean height queries there return the still sea level, so radar altitude reads to the ground ...
+heightsOceanQueryFix = true
+# ... and no underwater fog for a camera over dry ground.
+heightsUnderwaterFix = true
+# Far water is drawn a little lower (vertex spacing x heightsSagK, at most heightsSagCapM metres), so shallow water
+# far from the camera stays under the ocean mesh, which sags between its vertices.
+heightsSagK = 0.003
+heightsSagCapM = 5.0
+# Which height level the terrain mesh reads, in levels: -0.5 reads one level coarser than the mesh spacing asks for
+# (calmer, no shimmer); 0 reads the sharpest level.
+heightsLevelBias = -0.5
+# Debug: reserved for a tint of the ground that comes from the height layer (no effect yet).
+heightsDebugTint = false
+# Debug: draw the game's own terrain-height markers (256 spheres at the physics ground height) round the camera.
+heightsDebugMarkers = false

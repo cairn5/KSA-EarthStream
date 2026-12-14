@@ -31,8 +31,13 @@ public static class BasePlacement
     public const double FlatSpreadM = 2.0;
     public const double PlinthMarginM = 1.5;
     public const double MinBaseM = 0.5;
+    /// <summary>
+    /// The floor once real heights are armed (design 09 §6): the tidal flats stand at 0.34-0.48 m and the bake keeps
+    /// all land at +0.15 m or higher, so <see cref="MinBaseM"/> would drop real buildings as "under the sea".
+    /// </summary>
+    public const double MinBaseHeightsM = 0.10;
 
-    public static BaseResult Compute(ReadOnlySpan<double> heights, double plinthM)
+    public static BaseResult Compute(ReadOnlySpan<double> heights, double plinthM, double minBaseM = MinBaseM)
     {
         var finite = new List<double>(heights.Length);
         bool allZero = true;
@@ -54,7 +59,7 @@ public static class BasePlacement
         double median = n % 2 == 1 ? finite[n / 2] : 0.5 * (finite[n / 2 - 1] + finite[n / 2]);
         double spread = max - min;
         double b = spread <= FlatSpreadM ? min : Math.Min(median, min + Math.Max(0.0, plinthM - PlinthMarginM));
-        BaseStatus status = b < MinBaseM ? BaseStatus.UnderSea : BaseStatus.Ok;
+        BaseStatus status = b < minBaseM ? BaseStatus.UnderSea : BaseStatus.Ok;
         return new BaseResult(status, b, min, median, max, n);
     }
 
@@ -64,6 +69,12 @@ public static class BasePlacement
     /// </summary>
     public static bool LandmarkReady(double height, double lo = 40.0, double hi = 120.0) =>
         double.IsFinite(height) && height != 0.0 && height >= lo && height <= hi;
+
+    /// <summary>
+    /// The readiness check once real heights are armed: the ground is no longer near the 65 m pad decal, so only
+    /// "a heightmap answered" is left (finite and not exactly 0).
+    /// </summary>
+    public static bool LandmarkReadyAnyDatum(double height) => double.IsFinite(height) && height != 0.0;
 
     /// <summary>Histogram of base spreads for the window: bins 0-1, 1-2, 2-4, 4-6, 6-10, 10+ m.</summary>
     public static int[] SpreadHistogram(IEnumerable<double> spreads)

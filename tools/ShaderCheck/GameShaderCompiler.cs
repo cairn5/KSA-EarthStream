@@ -7,7 +7,7 @@ using RenderCore.Shaders;
 
 namespace EarthStream.ShaderCheck;
 
-internal sealed record ShaderCompileResult(bool Ok, string Status, string Messages, long SpirvBytes, long Warnings);
+internal sealed record ShaderCompileResult(bool Ok, string Status, string Messages, long SpirvBytes, long Warnings, byte[] Spirv);
 
 /// <summary>
 /// The compile step of ShaderModuleUtils.FromString without the Vulkan module: the same static shaderc compiler,
@@ -28,15 +28,19 @@ internal static class GameShaderCompiler
 
     /// <summary>A compute shader with extra macros (e.g. SNAP_TO_MESH), as ComputePipelineWrapper.BuildPipeline compiles it.</summary>
     public static ShaderCompileResult CompileCompute(string source, string debugName, bool rayQueries, params string[] macros) =>
-        Compile(source, debugName, rayQueries, ShaderKind.ComputeShader, macros);
+        Compile(source, debugName, rayQueries, ShaderKind.ComputeShader, [.. macros.Select(m => (m, ""))]);
 
-    private static ShaderCompileResult Compile(string source, string debugName, bool rayQueries, ShaderKind kind, string[] macros)
+    /// <summary>A compute shader with valued macros (e.g. SPARSE_TEXTURES_SET 6); an empty value defines the bare name.</summary>
+    public static ShaderCompileResult CompileCompute(string source, string debugName, bool rayQueries, (string Name, string Value)[] defines) =>
+        Compile(source, debugName, rayQueries, ShaderKind.ComputeShader, defines);
+
+    private static ShaderCompileResult Compile(string source, string debugName, bool rayQueries, ShaderKind kind, (string Name, string Value)[] macros)
     {
         using CompileOptions options = ShaderCompilerResolve.GetCompileOptionsWithIncludeCallback();
         if (rayQueries)
             options.AddMacroDefinition("RAY_QUERIES_SUPPORTED"u8, ReadOnlySpan<byte>.Empty);
-        foreach (string macro in macros)
-            options.AddMacroDefinition(Encoding.UTF8.GetBytes(macro), ReadOnlySpan<byte>.Empty);
+        foreach ((string macro, string value) in macros)
+            options.AddMacroDefinition(Encoding.UTF8.GetBytes(macro), Encoding.UTF8.GetBytes(value));
 
         byte[] code = Encoding.UTF8.GetBytes(source);
         byte[] name = NativeText.Utf8Z(debugName);
@@ -47,6 +51,10 @@ internal static class GameShaderCompiler
             status.ToString(),
             result.GetErrorMessage() ?? "",
             (long)result.GetLength().Value,
-            (long)result.GetNumWarnings().Value);
+            (long)result.GetNumWarnings().Value,
+            status == CompilationStatus.Success ? CopySpirv(result) : []);
     }
+
+    private static unsafe byte[] CopySpirv(CompilationResult result) =>
+        new ReadOnlySpan<byte>(result.GetBytes(), checked((int)result.GetLength().Value)).ToArray();
 }

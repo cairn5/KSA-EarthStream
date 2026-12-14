@@ -20,6 +20,7 @@ Tests: `dotnet run --project tests/EarthStream.Core.Tests` (optionally `-- <name
 | Selection | `PageSelector`, `CameraView`, `ExternalRequest`, `SelectionSettings`, `WantedSet` | main |
 | Residency | `ResidencyManager`, `PagePool`, `FrameUpdate` | main |
 | Indirection | `PageTableEntry`, `PageTableWindow`, `PageTableBuilder`, `PageTableUpdater` | main |
+| Heights (design 09, format.md §3c) | `HeightCodec`, `HeightSampling`, `HeightLayerSet`, `HeightPageStore`, `HeightField`, `ClipmapLayout`, `ClipmapWindows`, `ClipmapComposer`, `HeightLevelMath`, `DryLandRule` | `HeightField` any; `ClipmapComposer` one worker (or main with `pinnedOnly`); the rest pure |
 
 ## Addressing (format.md §1-2)
 

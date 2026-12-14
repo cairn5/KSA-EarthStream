@@ -351,7 +351,8 @@ internal static class BuildingRuntime
         Vec3d siteCcf = SurfaceFrame.DirCcf(_set!.Origin.Lat, _set.Origin.Lon) * radius;
         double siteDistance = (cameraCcf - siteCcf).Length;
 
-        if (!_placementDone && main && siteDistance < SampleGateM)
+        // With heights on, the ground is only final once they are armed or have given up (research 09 §6).
+        if (!_placementDone && main && siteDistance < SampleGateM && Heights.HeightRuntime.Settled)
             SampleTerrain(body);
         if (Placed == 0 || siteDistance > SiteGateM + 5_000)
         {
@@ -455,7 +456,12 @@ internal static class BuildingRuntime
                 return;
             }
             LandmarkHeight = h;
-            if (!BasePlacement.LandmarkReady(h))
+            if (Heights.HeightRuntime.Armed)
+            {
+                if (BasePlacement.LandmarkReadyAnyDatum(h))
+                    Log.Info($"Buildings: terrain ready, site origin at {h:F2} m on the real ground; sampling footprints.");
+            }
+            else if (!BasePlacement.LandmarkReady(h))
                 Log.Warning($"Buildings: terrain at the site origin is {h:F2} m, outside the 40-120 m expected under datum A; placing anyway.");
             else
                 Log.Info($"Buildings: terrain ready, site origin at {h:F2} m above the mean radius; sampling footprints.");
@@ -486,7 +492,9 @@ internal static class BuildingRuntime
 
     private static void PlaceOne(Entry e, double meanRadius)
     {
-        e.Base = BasePlacement.Compute(e.Heights, _set!.PlinthM);
+        // Real tidal flats lie at 0.3-0.5 m: under the stock datum's sea cut-off, above the real one.
+        e.Base = BasePlacement.Compute(e.Heights, _set!.PlinthM,
+            Heights.HeightRuntime.Armed ? BasePlacement.MinBaseHeightsM : BasePlacement.MinBaseM);
         if (e.Base.Status != BaseStatus.Ok)
         {
             Skip(e, e.Base.Status == BaseStatus.UnderSea ? $"under the game's sea (base {e.Base.Base:F1} m)" : $"terrain {e.Base.Status}");

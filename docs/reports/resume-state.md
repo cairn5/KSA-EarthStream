@@ -85,3 +85,31 @@ It logs to `D:\KSAData\raw\fetch_phase1.log` and records status per file in `D:\
 - Checked in game 16:26 (`starbase-pad` scenario, test profile with a copy of KSAStarship, now disabled there): slab gone, masts stay, tanks drawn. KSAStarship logs "Aero" tag errors there only because KSAero is not in the test profile.
 - Main profile (`Documents\My Games\Kitten Space Agency\mods\EarthStream`) deployed twice on Oliver's yes: 15:52 and 16:28 (this build, safeMode false). Manifest backup `manifest.toml.bak-before-earthstream-20261213`.
 - Direction agreed, not built: fuse all sources per area with coarser levels as fallback; stream heights into the stock mesh (idea 2) for Starbase with the water fix; every stock launch site gets the Starbase treatment; no LOD privilege for Starbase.
+
+## 13 Dec evening: heights and water (design 09), M0 build in flight
+
+- Design: `docs/research/09-heights-water-design.md` (written by workflow `wf_51ef7d62-33f`, reviewed; one blocker and about 20 lesser findings being folded in by the build workflow's first agent).
+- Build workflow (M0, offline only): run id `wf_b5778f15-ab1`, task `wppd965jr`. Order: revise-design, then build:core + build:shaders + build:baker in parallel, then build:runtime, then three reviewers, then fix-and-gate.
+- Script: `C:\Users\Oliver\.claude\projects\C--Users-Oliver-Code-VAi\13a00606-370a-46d2-865f-ec566d72c957\workflows\scripts\earthstream-heights-m0-build-wf_b5778f15-ab1.js`. Journal (one result line per finished agent) is in `...\subagents\workflows\wf_b5778f15-ab1\journal.jsonl`.
+- To resume after a stop: `Workflow({scriptPath: <script>, resumeFromRunId: "wf_b5778f15-ab1"})`. Finished agents come back from cache; the agent that was cut off runs again from its start and will find its own half-written files in the worktree. Before resuming, add a line to that agent's prompt only (not to COMMON, which would void the cache): "an earlier attempt was cut off; inspect the files your package owns and continue from them".
+- Nothing from this build is committed. The agents were told not to commit; the lead commits after the gate.
+- Usage watch (Oliver, 13 Dec): a session cron checks plan usage every 10 minutes and stops the workflow when either weekly figure reaches 94% (so it lands at or under 95%). At 21:45: 5-hour 92%, weekly all models 85%, weekly Fable 41%.
+- NOAA CUDEM sea-bed tiles downloaded with Oliver's yes: `D:\KSAData\raw\elevation\noaa_cudem\ncei19_n26X00_w097X25_2020v1.tif` (102,968,780 bytes) and `ncei19_n26X25_w097X25_2020v1.tif` (112,315,125 bytes). Not yet opened or used; the M0 bake uses synthetic depths.
+
+## 14 Dec 01:20: lean relaunch, world download
+
+- Oliver: keep usage to a minimum. The M0 build was stopped (task `wppd965jr`) and relaunched from the same run id `wf_b5778f15-ab1` as task `w61orwlw4`, in a cheaper form: design revision reused from cache; Core on Opus, shaders on Opus, baker on Sonnet, runtime on the session model, then ONE review-fix-gate agent on Opus (was three reviewers plus a fixer). The previous script is kept beside the new one as `.js.bak`.
+- Usage at relaunch: 5-hour 11%, weekly all models 88%, weekly Fable 46%. The usage watch (session cron, every 15 minutes) stops the workflow at 94% weekly.
+- World base imagery (Oliver's yes, up to 100 GB): `tools/data/fetch_world_s2.py` is downloading the Sentinel-2 L2A 120 m Mosaic (AWS open data, CC-BY 4.0), 647 tiles, 83.2 GB transfer, stored lossless as 3-band uint16 in `D:\KSAData\raw\global\s2_mosaic120_2020\` (about 60 GB expected). Northern tiles from 2020-07-12, southern from 2020-01-11. Log: `fetch.log` there. Re-running the script resumes. It stops itself if D: drops under 25 GB free.
+- Why not the OpenLandMap Landsat used for the Gulf: its 30 m tiles have no overviews, so the world would be about 700 GB.
+- Not done: nothing bakes the world yet. The baker has only ever produced face 3, and a world bake at L9 (about 104 m) is about 65 GB of pages on today's format, which does not fit beside the source; L8 (about 207 m, about 16 GB) does.
+- Game runs: the 13 Dec "approved for today" no longer applies. Ask before every run and deploy.
+
+## 14 Dec 03:26: build stopped by the usage watch at 94% weekly
+
+- Usage at the stop: weekly all models 94%, weekly Fable 53%, 5-hour 54%. Weekly resets Fri 18 Dec 18:00. The watch cron is deleted.
+- Finished (results in the journal, files uncommitted in the worktree, 45 changed or new paths): design revision; A Core (`src/EarthStream.Core/Heights/`, tests); C Shaders (two GLSL libraries, splice builders, `HeightSelfTest`); D Baker (`D:\KSAData\pyramid_h1\starbase_heights`, L5..L15, 4497 pages, 235 MB, synthetic depths; imagery rebake also ran); B Mod runtime (`src/EarthStream/Heights/`, all hooks behind `heights = false`). B reported the whole offline gate green with 0 build warnings. I have not re-run the gate myself.
+- Cut off: `review-fix-gate` (the single reviewer and fixer). It may have left edits in the worktree: check `git status` and `git diff` before trusting anything it touched.
+- Resume: `Workflow({scriptPath: <the m0-build script>, resumeFromRunId: "wf_b5778f15-ab1"})` reruns only the review agent.
+- Still to do after that: commit; CUDEM depths rebake (tiles are on disk); M1 in-game check (ask Oliver first).
+- World download still running (task `bqq2jm84g`): 205 of 647 tiles, 23.7 of 83.2 GB at 03:25, 3.2 MB/s.

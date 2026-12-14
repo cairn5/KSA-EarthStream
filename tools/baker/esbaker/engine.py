@@ -282,6 +282,30 @@ def coverage_rects(keys) -> list:
     return sorted(rects, key=lambda r: (r["level"], r["face"], r["y0"], r["x0"]))
 
 
+def dry_run_layer(layer: Layer, workers: int, levels=None, bbox=None) -> dict:
+    """What a bake would do, without writing or reading any page data: complete source files, fields, mips present,
+    pages to bake, and time and size estimated from the layer's last bake report. Touches no network and no output."""
+    levels = list(levels or range(layer.min_level, layer.max_level + 1))
+    root = mip_root(layer)
+    missing_mips = [s.name for s in layer.sources if not s.open_mips(root)]
+    layer.load_fields(require=True)
+    plan = plan_pages(layer, levels, bbox)
+    planned = sum(len(plan[L]) for L in levels)
+    out = {"layer": layer.name, "sources": len(layer.sources), "levels": [levels[0], levels[-1]], "planned_pages": planned,
+           "mips_missing": missing_mips, "out_dir": layer.out_dir, "fields": sorted(layer.field_digests)}
+    rep_path = os.path.join(layer.work_dir, "last_bake_report.json")
+    if os.path.exists(rep_path):
+        with open(rep_path) as f:
+            rep = json.load(f)
+        per_page = rep["seconds"]["cpu_per_page_ms"] / 1000.0
+        partial = rep["planned"] < 0.5 * planned          # the last run was an incremental one: its size says nothing
+        out["estimate"] = {"seconds": round(planned * per_page / max(workers, 1) + 30.0),
+                           "megabytes": None if partial else round(rep["bytes"] / 1e6 * planned / max(rep["planned"], 1)),
+                           "basis": f"last bake: {rep['planned']} pages, {rep['bytes'] / 1e6:.0f} MB, {per_page * 1000:.0f} ms CPU per page"
+                                    + (" (partial run: size unknown, use the old pyramid's)" if partial else "")}
+    return out
+
+
 def bake_layer(layer: Layer, workers: int, levels=None, force: bool = False, bbox=None,
                extra_layers=()) -> dict:
     t_start = time.time()
@@ -516,7 +540,7 @@ def write_layer_json(layer: Layer, keys):
                                   else ("source nodata" if cfg.get("source_type") == "reflectance" else "none")}
     prof = layer.sea_fill_profile()
     if prof and layer.fill_field is not None:
-        meta["waterCut"]["seaFill"] = {"alphaM": [float(v) for v in prof["alpha_m"]],
+        meta["waterCut"]["seaFill"] = {"mode": prof["mode"], "alphaM": [float(v) for v in prof["alpha_m"]],
                                        "colourM": [float(v) for v in prof["colour_m"]],
                                        "noiseM": float(prof["alpha_noise_m"]),
                                        "colourTo": "stock Earth_Diffuse mip 0",

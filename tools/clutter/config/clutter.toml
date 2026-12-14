@@ -8,8 +8,9 @@
 [paths]
 work = "D:/KSAData/work/clutter"
 previews = "D:/KSAData/previews/clutter"
-# Every pyramid the masks are written into (the mod reads the one its `pyramid` key points at).
-pyramids = ["D:/KSAData/pyramid", "D:/KSAData/pyramid_blend", "D:/KSAData/pyramid_blend2"]
+# Every pyramid the masks are written into (the mod reads the one its `pyramid` key points at). pyramid_h1 is the heights
+# release (rebaked imagery with the sea kept, plus the height layer): run `clutter.py bake --pyramid D:/KSAData/pyramid_h1` after the rebake.
+pyramids = ["D:/KSAData/pyramid", "D:/KSAData/pyramid_blend", "D:/KSAData/pyramid_blend2", "D:/KSAData/pyramid_h1"]
 
 [layers.starbase_noaa2022]
 index = "ndvi"          # bands 1 (red) and 4 (NIR)

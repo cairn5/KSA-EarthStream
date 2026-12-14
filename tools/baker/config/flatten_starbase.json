@@ -1,0 +1,16 @@
+{
+  "description": "Site flatten polygons for starbase_heights (design 09, 3.3). Stub: the M0 bake applies none. M3 proposes the Pad A outline from the 2.2 m lidar contour around the landmark and Oliver confirms it on a preview before 'enabled' is set.",
+  "enabled": false,
+  "datum": "NAVD88",
+  "polygons": [
+    {
+      "name": "pad_a",
+      "enabled": false,
+      "levelM_navd88": 2.90,
+      "featherM": 5.0,
+      "landmark": { "lat": 25.996143841726674, "lon": -97.15441574026951 },
+      "contourM_navd88": 2.2,
+      "ring_lonlat": null
+    }
+  ]
+}

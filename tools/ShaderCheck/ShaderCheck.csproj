@@ -28,6 +28,8 @@
     <Compile Include="..\..\src\EarthStream\Gpu\PoolSampling.cs" Link="Linked\PoolSampling.cs" />
     <Compile Include="..\..\src\EarthStream\Shader\ClutterPatch.cs" Link="Linked\ClutterPatch.cs" />
     <Compile Include="..\..\src\EarthStream\Prediction\PrefetchBridge.cs" Link="Linked\PrefetchBridge.cs" />
+    <Compile Include="..\..\src\EarthStream\Shader\HeightPatch.cs" Link="Linked\HeightPatch.cs" />
+    <Compile Include="..\..\src\EarthStream\Shader\OceanFragPatch.cs" Link="Linked\OceanFragPatch.cs" />
   </ItemGroup>
 
   <!-- The engine library the linked streaming code is written against. -->

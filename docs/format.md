@@ -47,7 +47,7 @@
 
 Optional keys, which readers may ignore: `feather` `{ "edgeM": 250 }`; `waterCut` `{ "mode": "sea"|"all"|"none", "featherM": 10, "source": "ndwi+polygon", "seaFill": { "alphaM": [500, 1600], "colourM": [0, 1100], "noiseM": 400, "colourTo": "stock Earth_Diffuse mip 0", "alongShoreTaperM": 4000 } }`; `colourFit` `{ "reference": "<layer>"|"stock", "global": [[g, o] x3], "localSigmaM": .., "taperM": .., "gainFields": [..] }`.
 
-- `kind`: `albedo`, `night` or `water`.
+- `kind`: `albedo`, `night`, `water` or `height` (§3c).
 - `format` in v0: `rgba8-deflate`. Later: `bc1-zstd`, `bc7-zstd`, `bc4-zstd`.
 - `priority`: higher wins when layers overlap. Starbase is 100, global is 10.
 
@@ -86,6 +86,45 @@ One mask per albedo layer (research 05), baked by `tools\clutter` from the layer
 - **`clutter.json`** beside it records the index parameters, sources, build time and per-mask statistics, and the layer's thinning `strength` (0..1, default 1 when missing). A `masks` entry may carry its own `strength`, which replaces the layer's for that file. The mod reads only these strengths; mod.toml `clutterLayerStrength` overrides them for every mask of a layer.
 - **Window masks** (`clutter_<name>_L<level>.esmk`, a `masks` entry with `"window"`): a finer mask of the same layer over a lat/lon box, with its own strength and index. Its G is the box feathered inside its edge (times the layer's footprint feather), not the albedo alpha: inside the box the ground is known whether or not the photo is drawn. With `"water": "bare"` source nodata (Landsat: water) counts as covered bare ground, so stock clutter also goes where the real world is water but KSA has land.
 - **Runtime composite:** masks are taken in layer priority order (highest first), and within a layer the finer level first (a window before the layer's main mask). With coverage g, density r and strength s of a layer, a candidate is kept with probability `Σ left·g·(1 - s·(1 - cap·smoothstep(lo, hi, r))) + left_end`, where `left` starts at 1 and is multiplied by `1 - g` after each layer; ground no layer covers keeps the stock density. s = 1 applies the ecotype policy in full, s = 0 leaves the stock clutter. The region directory carries s in texel `2r+1` `.w`.
+
+## 3c. Height layers (`kind: "height"`, design 09 §3)
+
+Same keys, pages (256 px, 240 payload + 8 gutter), ESPK packs and `coverage.json` as imagery. Data folder `D:\KSAData\pyramid_h1\<layer>\`.
+
+**`layer.json`** adds, for `height` only:
+
+```json
+{ "name": "starbase_heights", "kind": "height", "format": "rgba8-deflate", "minLevel": 5, "maxLevel": 15, "priority": 100,
+  "heightCoding": { "name": "h22c10", "stepM": 0.005, "zeroCode": 2200000 },
+  "verticalDatum": { "source": "NAVD88", "offsetM": 0.02 },
+  "seaBand": { "waterMaxM": -0.3, "landMinM": 0.15 },
+  "sources": ["..."] }
+```
+
+- `heightCoding` is required; a reader refuses any other name, step or zero code. The other keys are informative.
+- Level range must lie in 5..15 (the atlas holds L5..L15).
+- One layer wins per point: the highest `priority` that has its `minLevel` page there (ties: the order the runtime lists the layers). No per-texel compositing across height layers.
+- The pyramid is closed upward: every page above `minLevel` has its parent. Pages at a level may stop where finer sources stop (L12..L15 only where a fine source contributes); the reader then uses the finest level present at the point.
+
+**Texel code `h22c10`:** each texel's four bytes are one little-endian uint32.
+
+| Bits | Content |
+|---|---|
+| 0-21 | `code22`; height = `(code22 - 2200000) * 0.005` m (range -11000 to +9971.515 m), metres above KSA 0 m = NAVD88 + 0.02 m |
+| 22-31 | coverage `cov` 0..1023; weight = `cov / 1023` |
+
+- Encode: `code22 = clamp(floor(h / 0.005 + 0.5) + 2200000, 0, 4194303)`, `cov = floor(clamp(c, 0, 1) * 1023 + 0.5)`. `floor(x + 0.5)` rounds halves up (towards +infinity), also for negative heights. Compute `h / 0.005` in float64 as a division (not `h * 200`, not in float32), so both codecs land on the same code at a half step. NaN is never written.
+- Golden vectors (bytes in file order): h 2.67, c 1 -> `D6 93 E1 FF`; h -0.30, c 0.5 -> `84 91 21 80`; h 0, c 0 -> `C0 91 21 00`.
+- The alpha byte is the top 8 bits of coverage. A constant page is a 4-byte blob (flag bit 0) like any other.
+- Coverage is a function of ground position only, prefiltered per texel, equal at every level and in gutters; its quantisation dither and any edge noise are pure functions of (face, level, face-grid texel x, y), never of the page key, tile or bake order. So a gutter texel equals the neighbour's payload texel byte for byte.
+- Height is defined at least 2 texels beyond coverage > 0. Water texels are at -0.3 m or lower, land at +0.15 m or higher (except across a shoreline).
+- Never filter, mip or byte-blend these pages.
+
+**Reading (the one bilinear, `HeightSampling.Bilinear`):** for image coordinates `(x, y)` in the 256² page, gutter included, texel centres at +0.5 (payload texel i of page X has its centre at `8 + i + 0.5`, i.e. `x = (u * 2^L - X) * 240 + 8`): `i0 = floor(x - 0.5)`, `f = x - 0.5 - i0`, same for y; the four texels `i0, i0 + 1` x `j0, j0 + 1` with weights `(1 - f)(1 - g)`, `f(1 - g)`, `(1 - f)g`, `fg`. Coverage-premultiplied: `C = Σ w c`, `H = Σ w c h / C`. When `C = 0`, `H` is the plain `Σ w h` (it has no weight anywhere it is used). Final height = `mix(stock, H, C)`.
+
+**Coverage box** (where the runtime anchors coarse windows): per face, the page bounding box of the layer's `coverage.json` rectangles at `minLevel`, then at each finer level in turn while that level's box lies inside the previous one and is smaller by less than one page of the previous level on every side. The last box kept is the layer's coverage box on that face. Without `coverage.json` the runtime lists the pack indexes instead, so the file is optional but saves opening every pack.
+
+**Header and atlas** (runtime only, not on disk): design 09 §1.4; the magic is the bytes `45 53 48 31`.
 
 ## 4. Runtime residency (summary; details live in the code)
 

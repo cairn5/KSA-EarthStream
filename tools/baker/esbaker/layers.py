@@ -29,6 +29,11 @@ SEA_FILL_DEFAULTS = {
     "colour_noise_m": 350.0,         # ... likewise shifted by noise
     "noise_wavelengths_m": [3000.0, 1500.0, 750.0, 375.0, 190.0],
     "noise_gain": 0.6,
+    # mode "seabed" (heights release): the fill is the sea bed under the carved water, not sand over stock land.
+    "mode": "sand",
+    "offshore_field": None,          # seabed: bake_heights.py's offshore.npz (sea ramp, water distance from land, signed distance)
+    "seabed_m": [0.0, 700.0],        # seabed: beach colour -> seabed_colour over this water distance from land
+    "seabed_colour": [0.010, 0.014, 0.017],
 }
 
 
@@ -78,6 +83,7 @@ class Layer:
     gains: list = field(default_factory=list)   # 3-channel multiplicative gain fields (outside = 1)
     global_fit: np.ndarray | None = None        # (3, 2) per-channel gain, offset in display-linear
     fill_field: object = None    # fields.GroundField: the open-sea sand fill (water.sea_fill_field channels)
+    offshore: object = None      # fields.GroundField: the height layer's offshore ramp (seabed fill only)
     field_digests: dict = field(default_factory=dict)
 
     @property
@@ -118,7 +124,7 @@ class Layer:
         self.edge = self.shore = None
         self.shores = []
         self.gains, self.global_fit, self.field_digests = [], None, {}
-        self.fill_field = None
+        self.fill_field = self.offshore = None
         d = self.fields_dir
 
         def load(fn):
@@ -152,6 +158,14 @@ class Layer:
             self.fill_field = load(SEA_FILL_FIELD)
             if self.fill_field is None and (require if need_fill is None else need_fill):
                 raise FileNotFoundError(f"{self.name}: {SEA_FILL_FIELD} missing; run `bake.py fit`")
+            prof = self.sea_fill_profile()
+            if prof["mode"] == "seabed":
+                p = prof["offshore_field"]
+                if p and os.path.exists(p):
+                    self.field_digests["offshore"] = file_digest(p)
+                    self.offshore = GroundField.load(p)
+                elif require or need_fill:
+                    raise FileNotFoundError(f"{self.name}: offshore field {p} missing; run bake_heights.py prepare")
         fit_path = os.path.join(d, "colour_fit.json")
         if os.path.exists(fit_path):
             self.field_digests["colour_fit.json"] = file_digest(fit_path)
@@ -213,6 +227,8 @@ class Layer:
         from .fields import filtered_smoothstep, smoothstep
         if not self.cfg.get("sea_fill") or self.fill_field is None:
             return None
+        if self.sea_fill_profile()["mode"] == "seabed":
+            return self._seabed_alpha(lat, lon, texel_m)
         p, f, s, _, n = self._fill_terms(lat, lon, texel_m)
         a0, a1 = (float(v) for v in p["alpha_m"])
         lo, hi = (float(v) for v in p["inland_m"])
@@ -224,6 +240,31 @@ class Layer:
             out *= filtered_smoothstep(0.0, float(self.cfg["feather_m"]), self.edge.sample(lat, lon), texel_m)
         return np.clip(out, 0.0, 1.0)
 
+    def _seabed_alpha(self, lat, lon, texel_m: float) -> np.ndarray:
+        """Seabed fill coverage: the height layer's offshore ramp (1 within 10 km of the real coast, 0 by 20 km), stopped
+        landward at `inland_m` from the waterline like the sand fill, times the Landsat footprint feather."""
+        from .fields import filtered_smoothstep
+        p = self.sea_fill_profile()
+        off = self.offshore.sample(lat, lon)
+        lo, hi = (float(v) for v in p["inland_m"])
+        out = np.clip(off[..., 0], 0.0, 1.0).astype(np.float64)
+        out *= filtered_smoothstep(-hi, -lo, off[..., 2], texel_m)
+        if self.edge is not None:
+            out *= filtered_smoothstep(0.0, float(self.cfg["feather_m"]), self.edge.sample(lat, lon), texel_m)
+        return np.clip(out, 0.0, 1.0)
+
+    def _seabed_colour(self, lat, lon) -> np.ndarray:
+        from .fields import smoothstep
+        p = self.sea_fill_profile()
+        f = self.fill_field.sample(lat, lon)
+        dist = self.offshore.sample(lat, lon)[..., 1]
+        t = smoothstep(float(p["seabed_m"][0]), float(p["seabed_m"][1]), dist)[..., None]
+        dark = np.asarray(p["seabed_colour"], np.float32)
+        beach = f[..., 1:4]
+        # The beach colour field only exists along the mapped coast (f[..., 7] is its weight): elsewhere it is all sea bed.
+        t = np.where((f[..., 7] > 0.01)[..., None], t, 1.0)
+        return (beach + (dark - beach) * t).astype(np.float32)
+
     def sea_fill_colour(self, lat, lon, texel_m: float = 0.0) -> np.ndarray:
         """Display-linear RGB of the fill: the beach colour at the waterline, turning into the stock colour map's
         colour over `colour_m` (noise-shifted by up to `colour_noise_m`), so where the fill thins out it is
@@ -231,6 +272,8 @@ class Layer:
         from .fields import smoothstep
         if self.fill_field is None:
             raise FileNotFoundError(f"{self.name}: {SEA_FILL_FIELD} missing; run `bake.py fit`")
+        if self.sea_fill_profile()["mode"] == "seabed":
+            return self._seabed_colour(lat, lon)
         p, f, s, n, _ = self._fill_terms(lat, lon, texel_m)
         c0, c1 = (float(v) for v in p["colour_m"])
         shifted = s + float(p["colour_noise_m"]) * n * smoothstep(0.0, max(c1, 1.0), s)

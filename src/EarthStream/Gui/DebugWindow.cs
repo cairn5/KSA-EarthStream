@@ -4,7 +4,9 @@ using EarthStream.Buildings;
 using EarthStream.Clutter;
 using EarthStream.Config;
 using EarthStream.Core.Clutter;
+using EarthStream.Core.Heights;
 using EarthStream.Gpu;
+using EarthStream.Heights;
 using EarthStream.Core;
 using EarthStream.Core.Residency;
 using EarthStream.Params;
@@ -120,6 +122,7 @@ internal static class DebugWindow
     {
         ImGui.Text($"Planet.frag: {PlanetShaderSwap.Status}");
         DrawBuildings();
+        DrawHeights(); // before the fail-soft line: the heights do not go down with the imagery
         if (FailSoft.Disabled)
         {
             ImGui.Text($"EarthStream is off after an error ({FailSoft.Reason ?? "unknown"}); see the log. Restart the game to retry.");
@@ -181,6 +184,58 @@ internal static class DebugWindow
             ImGui.Text("  skipped " + s);
         foreach (string a in BuildingRuntime.Attribution.Take(1))
             ImGui.Text(a); // ODbL: OpenStreetMap credit while buildings are drawn
+    }
+
+    private static readonly HeightRuntime.WindowInfo[] HeightWindows = new HeightRuntime.WindowInfo[ClipmapLayout.LevelCount];
+
+    private static void DrawHeights()
+    {
+        if (!HeightRuntime.Installed)
+        {
+            ImGui.Text($"Heights: {HeightRuntime.Status}");
+            return;
+        }
+        ImGui.Separator();
+        ImGui.Text($"Heights: {HeightRuntime.State.ToString().ToLowerInvariant()} ({HeightRuntime.Status})");
+        ImGui.Text(string.Create(CultureInfo.InvariantCulture,
+            $"  slot {HeightRuntime.Slot}  slot drift {HeightRuntime.SlotDrift}  splices: {HeightPipelines.Summary()}"));
+        ImGui.Text(string.Create(CultureInfo.InvariantCulture,
+            $"  height calls at load {HeightRuntime.EvaluatesAtLoad}, at arming {HeightRuntime.EvaluatesAtArming}  errors {HeightRuntime.EvaluateErrors}  "
+            + $"vehicles inside coverage at arming {HeightRuntime.VehiclesInsideAtArming}"));
+        if (HeightRuntime.Store is { } store)
+            ImGui.Text(string.Create(CultureInfo.InvariantCulture,
+                $"  pages: {store.PinnedPages} pinned, {store.CachedPages}/{HeightPageStore.LruCapacity} cached, composer {store.ComposerPages}/{HeightPageStore.ComposerCapacity}  "
+                + $"sync loads {store.SyncLoads} (worst {store.WorstSyncLoadMs:F1} ms)  failures {store.Failures}"));
+        ImGui.Text($"  land is not sea: {LandNotSea.Status}  O1 {LandNotSea.O1Hits} (Floating skipped {LandNotSea.O1FloatingSkips})  "
+                   + $"O2 {LandNotSea.O2Hits}  O3 {LandNotSea.O3Hits}");
+        ImGui.Text($"  ocean mask: Ocean.frag {OceanShaderSwap.Status}  handle writes {OceanMaskHandle.Writes}");
+        if (!HeightRuntime.Armed)
+            return;
+
+        if (KSA.Program.ControlledVehicle is { } vehicle && HeightRuntime.Body is { } body && vehicle.Parent == body && HeightRuntime.Field is { } field)
+        {
+            vehicle.GetPhysicsStates().GetStatesCcf(out var p, out _, out _);
+            var dir = new Vec3d(p.X, p.Y, p.Z);
+            ImGui.Text($"  under the active vessel: GPU window L{HeightRuntime.GpuLevelAt(dir)}  CPU L{field.FinestLevelAt(dir)}");
+        }
+        (int ready, int composing) = HeightRuntime.ComposerQueue;
+        HeightGpu? gpu = HeightRuntime.Gpu;
+        ImGui.Text($"  window face {HeightRuntime.WindowFace}  tiles uploaded {gpu?.TilesUploaded ?? 0}  headers {gpu?.HeadersUploaded ?? 0}  "
+                   + $"ready {ready}  composing {(composing < 0 ? "-" : "L" + composing)}");
+        HeightRuntime.CopyWindows(HeightWindows);
+        foreach (HeightRuntime.WindowInfo w in HeightWindows)
+            ImGui.Text($"    L{w.Level}: origin ({w.OriginX}, {w.OriginY})  {(w.Valid ? "valid" : "invalid")}"
+                       + $"{(w.Anchored ? "  anchored" : "")}{(w.Wanted ? "" : "  not wanted")}");
+
+        float bias = HeightRuntime.LevelBias;
+        if (ImGui.SliderFloat("Height level bias", ref bias, -2f, 1f))
+        {
+            HeightRuntime.LevelBias = MathF.Round(bias * 8f) / 8f; // the header carries eighths of a level
+            HeightRuntime.MarkHeaderDirty();
+        }
+        bool markers = HeightRuntime.DebugMarkers;
+        if (ImGui.Checkbox("Terrain-height markers (CPU height function)", ref markers))
+            HeightRuntime.DebugMarkers = markers;
     }
 
     private static void DrawClutter()

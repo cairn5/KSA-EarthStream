@@ -153,6 +153,50 @@ public sealed record EarthStreamConfig
     public string Body { get; init; } = "Earth";
 
     /// <summary>
+    /// Real terrain heights (research 09): a streamed height layer replaces the stock ground inside its coverage, on
+    /// the GPU and for physics. Off in safe mode, and off by default until the M1 run has passed.
+    /// </summary>
+    public bool Heights { get; init; }
+
+    /// <summary>
+    /// Pyramid root used while heights are on: the height layer plus the imagery baked to go with it (sea kept);
+    /// empty = DataRoot\pyramid_h1. With heights off, or when they cannot arm, <see cref="PyramidPath"/> is used.
+    /// </summary>
+    public string HeightsPyramid { get; init; } = "";
+
+    public string HeightsPyramidPath => string.IsNullOrWhiteSpace(HeightsPyramid) ? Path.Combine(DataRoot, "pyramid_h1") : HeightsPyramid;
+
+    /// <summary>Splice Ocean.frag so the far-ocean shore mask follows the real coast inside coverage (research 09 §5.4).</summary>
+    public bool HeightsOceanMask { get; init; } = true;
+
+    /// <summary>A craft on dry real ground is not in the sea (O1, research 09 §5.5).</summary>
+    public bool HeightsOceanContactFix { get; init; } = true;
+
+    /// <summary>Ocean height queries over dry real ground return the still level, not a wave (O2).</summary>
+    public bool HeightsOceanQueryFix { get; init; } = true;
+
+    /// <summary>No underwater pass for a camera over dry real ground (O3).</summary>
+    public bool HeightsUnderwaterFix { get; init; } = true;
+
+    /// <summary>Far water is drawn lower by vertex spacing x this, so it stays under the sagging ocean mesh; 0..0.1275.</summary>
+    public float HeightsSagK { get; init; } = 0.003f;
+
+    /// <summary>Upper limit of that sag in metres, 0..25.5.</summary>
+    public float HeightsSagCapM { get; init; } = 5f;
+
+    /// <summary>Far-ocean mask: water shallower than the first depth (m, 0..2.55) reads as land, deeper than the second (m, up to 25.5) as ocean.</summary>
+    public float HeightsOceanMaskD0M { get; init; } = 0.15f;
+    public float HeightsOceanMaskD1M { get; init; } = 0.8f;
+
+    /// <summary>Level bias of the mesh's height lookup: - reads coarser (calmer), + finer; -4..4 in eighths.</summary>
+    public float HeightsLevelBias { get; init; } = -0.5f;
+
+    public bool HeightsDebugTint { get; init; }
+
+    /// <summary>Draw the game's own terrain-height markers under the camera (the CPU height function) while heights are armed.</summary>
+    public bool HeightsDebugMarkers { get; init; }
+
+    /// <summary>
     /// Trajectory prediction and prefetch (M5b, research 07): while the controlled vehicle can reach the ground, a
     /// worker predicts its path and impact and the pages there are streamed ahead of arrival.
     /// </summary>
@@ -214,7 +258,7 @@ public sealed record EarthStreamConfig
     /// streaming, whatever the other keys say. Without it, the config unchanged.
     /// </summary>
     public EarthStreamConfig Effective() => SafeMode
-        ? this with { Variant = ShaderVariant.DebugOverlays, DebugMode = DebugMode.Checker, Streaming = false, Buildings = false, Predict = false }
+        ? this with { Variant = ShaderVariant.DebugOverlays, DebugMode = DebugMode.Checker, Streaming = false, Buildings = false, Predict = false, Heights = false }
         : this;
 
     /// <summary>Parses the [EarthStream] table of a mod.toml text. Problems go to <paramref name="warnings"/>.</summary>
@@ -397,6 +441,46 @@ public sealed record EarthStreamConfig
                 case "hideGroundObjects":
                     config = config with { HideGroundObjects = ReadIdList(key, value, config.HideGroundObjects, warnings) };
                     break;
+                case "heights":
+                    config = config with { Heights = ReadBool(key, value, config.Heights, warnings) };
+                    break;
+                case "heightsPyramid":
+                    // Empty is allowed here: it means <dataRoot>\pyramid_h1.
+                    config = config with { HeightsPyramid = value is TomlString hp ? hp.Value.Trim() : ReadString(key, value, config.HeightsPyramid, warnings) };
+                    break;
+                case "heightsOceanMask":
+                    config = config with { HeightsOceanMask = ReadBool(key, value, config.HeightsOceanMask, warnings) };
+                    break;
+                case "heightsOceanContactFix":
+                    config = config with { HeightsOceanContactFix = ReadBool(key, value, config.HeightsOceanContactFix, warnings) };
+                    break;
+                case "heightsOceanQueryFix":
+                    config = config with { HeightsOceanQueryFix = ReadBool(key, value, config.HeightsOceanQueryFix, warnings) };
+                    break;
+                case "heightsUnderwaterFix":
+                    config = config with { HeightsUnderwaterFix = ReadBool(key, value, config.HeightsUnderwaterFix, warnings) };
+                    break;
+                case "heightsSagK":
+                    config = config with { HeightsSagK = Math.Clamp(ReadFloat(key, value, config.HeightsSagK, warnings), 0f, 0.1275f) };
+                    break;
+                case "heightsSagCapM":
+                    config = config with { HeightsSagCapM = Math.Clamp(ReadFloat(key, value, config.HeightsSagCapM, warnings), 0f, 25.5f) };
+                    break;
+                case "heightsOceanMaskDepthM":
+                {
+                    (float d0, float d1) = ReadDepthPair(key, value, (config.HeightsOceanMaskD0M, config.HeightsOceanMaskD1M), warnings);
+                    config = config with { HeightsOceanMaskD0M = d0, HeightsOceanMaskD1M = d1 };
+                    break;
+                }
+                case "heightsLevelBias":
+                    config = config with { HeightsLevelBias = Math.Clamp(ReadFloat(key, value, config.HeightsLevelBias, warnings), -4f, 4f) };
+                    break;
+                case "heightsDebugTint":
+                    config = config with { HeightsDebugTint = ReadBool(key, value, config.HeightsDebugTint, warnings) };
+                    break;
+                case "heightsDebugMarkers":
+                    config = config with { HeightsDebugMarkers = ReadBool(key, value, config.HeightsDebugMarkers, warnings) };
+                    break;
                 default:
                     warnings.Add($"unknown key '{key}' in [{TableName}] ignored");
                     break;
@@ -487,6 +571,20 @@ public sealed record EarthStreamConfig
                 warnings.Add($"'{key}.{layer}' = {v.SerializedValue} is not a number 0..1; ignored");
         }
         return result;
+    }
+
+    /// <summary>[d0, d1] in metres with 0 <= d0 < d1, inside what the atlas header can carry (centimetres and decimetres in a byte).</summary>
+    private static (float, float) ReadDepthPair(string key, TomlValue value, (float D0, float D1) fallback, List<string> warnings)
+    {
+        if (value is TomlArray { Count: 2 } array)
+        {
+            double? d0 = array[0] switch { TomlDouble d => d.Value, TomlLong l => l.Value, _ => null };
+            double? d1 = array[1] switch { TomlDouble d => d.Value, TomlLong l => l.Value, _ => null };
+            if (d0 is { } a && d1 is { } b && a >= 0 && a <= 2.55 && b > a && b <= 25.5)
+                return ((float)a, (float)b);
+        }
+        warnings.Add($"'{key}' = {value.SerializedValue} is not [d0, d1] in metres (0 <= d0 <= 2.55, d0 < d1 <= 25.5); keeping [{fallback.D0}, {fallback.D1}]");
+        return fallback;
     }
 
     private static string ReadHotkey(string key, TomlValue value, string fallback, List<string> warnings)

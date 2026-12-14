@@ -10,7 +10,7 @@ public sealed record LayerInfo
     public const string FormatRgba8Deflate = "rgba8-deflate";
 
     [JsonPropertyName("name")] public string Name { get; init; } = "";
-    /// <summary><c>albedo</c>, <c>night</c> or <c>water</c>.</summary>
+    /// <summary><c>albedo</c>, <c>night</c>, <c>water</c> or <c>height</c>.</summary>
     [JsonPropertyName("kind"), JsonRequired] public string Kind { get; init; } = "albedo";
     [JsonPropertyName("format")] public string Format { get; init; } = FormatRgba8Deflate;
     [JsonPropertyName("pageSize")] public int PageSize { get; init; } = PageLayout.PageSize;
@@ -25,6 +25,32 @@ public sealed record LayerInfo
     [JsonPropertyName("source")] public string[]? Source { get; init; }
     [JsonPropertyName("built")] public string? Built { get; init; }
     [JsonPropertyName("builderVersion")] public string? BuilderVersion { get; init; }
+    /// <summary>Height layers only (format.md §3c): the texel code. Required for <c>height</c>.</summary>
+    [JsonPropertyName("heightCoding")] public HeightCodingInfo? HeightCoding { get; init; }
+    /// <summary>Height layers only: the datum the heights were taken from, and the offset added to reach KSA's 0 m.</summary>
+    [JsonPropertyName("verticalDatum")] public VerticalDatumInfo? VerticalDatum { get; init; }
+    /// <summary>Height layers only: the carve band (water at or below <c>waterMaxM</c>, land at or above <c>landMinM</c>).</summary>
+    [JsonPropertyName("seaBand")] public SeaBandInfo? SeaBand { get; init; }
+    [JsonPropertyName("sources")] public string[]? Sources { get; init; }
+
+    public sealed record HeightCodingInfo
+    {
+        [JsonPropertyName("name")] public string Name { get; init; } = "";
+        [JsonPropertyName("stepM")] public double StepM { get; init; }
+        [JsonPropertyName("zeroCode")] public int ZeroCode { get; init; }
+    }
+
+    public sealed record VerticalDatumInfo
+    {
+        [JsonPropertyName("source")] public string? Source { get; init; }
+        [JsonPropertyName("offsetM")] public double OffsetM { get; init; }
+    }
+
+    public sealed record SeaBandInfo
+    {
+        [JsonPropertyName("waterMaxM")] public double WaterMaxM { get; init; }
+        [JsonPropertyName("landMinM")] public double LandMinM { get; init; }
+    }
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -35,7 +61,9 @@ public sealed record LayerInfo
     };
 
     /// <summary>The layer kinds format.md §3 defines.</summary>
-    public static readonly IReadOnlyList<string> Kinds = ["albedo", "night", "water"];
+    public static readonly IReadOnlyList<string> Kinds = ["albedo", "night", "water", "height"];
+
+    public const string KindHeight = "height";
 
     /// <summary>Parses <c>layer.json</c>. Throws <see cref="InvalidDataException"/> if it is not valid JSON or lacks a required field.</summary>
     public static LayerInfo Parse(string json)
@@ -63,5 +91,12 @@ public sealed record LayerInfo
             throw new InvalidDataException($"layer '{Name}': kind '{Kind}' is not one of {string.Join(", ", Kinds)}");
         if (MinLevel < 0 || MaxLevel > PageLayout.MaxLevel || MinLevel > MaxLevel)
             throw new InvalidDataException($"layer '{Name}': bad level range {MinLevel}..{MaxLevel}");
+        if (Kind == KindHeight)
+        {
+            // A height page read with the wrong code is a wrong ground, not a wrong colour: refuse anything else.
+            var c = HeightCoding ?? throw new InvalidDataException($"layer '{Name}': height layer without heightCoding");
+            if (c.Name != Heights.HeightCodec.Name || c.StepM != Heights.HeightCodec.StepM || c.ZeroCode != Heights.HeightCodec.ZeroCode)
+                throw new NotSupportedException($"layer '{Name}': heightCoding {c.Name}/{c.StepM}/{c.ZeroCode} is not supported (reads {Heights.HeightCodec.Name})");
+        }
     }
 }

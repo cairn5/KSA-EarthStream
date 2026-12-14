@@ -6,6 +6,7 @@ using Core;
 using EarthStream.Config;
 using EarthStream.Core;
 using EarthStream.Core.Residency;
+using EarthStream.Heights;
 using EarthStream.Params;
 using EarthStream.Prediction;
 using EarthStream.Shader;
@@ -46,6 +47,10 @@ internal static class VtRuntime
 
     private static bool _opening;
     private static bool _openFailed;
+
+    /// <summary>Frames spent waiting for the heights to arm or give up before the imagery root is chosen.</summary>
+    private static int _rootWaitFrames;
+    private const int RootWaitFrames = 900;
     private static LayerCatalog? _catalog;
     private static StreamingEngine? _engine;
     private static CoverageFillSource? _source;
@@ -206,9 +211,16 @@ internal static class VtRuntime
                 return true;
             if (_opening || _openFailed || _stopped)
                 return false;
+            // The heights root holds imagery baked for real ground (sea kept); it is only right once they are armed.
+            // They settle within a frame or two of the first renderer; the cap covers a hook that never runs.
+            if (!HeightRuntime.Settled && ++_rootWaitFrames < RootWaitFrames)
+            {
+                Status = "waiting for the heights to arm before choosing the pyramid";
+                return false;
+            }
             _opening = true;
             int generation = _generation;
-            string root = _config.PyramidPath;
+            string root = HeightRuntime.ImageryRoot(_config);
             Status = "opening layers";
             Task.Run(() => OpenLayers(root, generation));
             return false;
