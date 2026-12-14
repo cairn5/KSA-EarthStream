@@ -148,3 +148,5 @@ It logs to `D:\KSAData\raw\fetch_phase1.log` and records status per file in `D:\
 - 14 Dec ~10:45: MAIN profile deploy on Oliver's yes (EarthStream + KSAStarship branch): EarthStream 964ef63 build with safeMode=false, heights=true, hideGroundObjects=[]; KSAStarship feature/earthstream-ground ef3e51b (vent settings kept). Previous folders in mods\backup-before-earthstream-ground-deploy-20261214. Sea colour fix not in yet.
 
 - 14 Dec ~11:10: sea colour fix baked to D:\KSAData\work\pyramid_h1_sea (3.8 GB; Landsat, NOAA, NAIP): sea-bed fill darkens with depth (e-fold 3 m), aerial open sea kept only 200-500 m off the waterline. Preview previews\baker\sea_colour_before_after.jpg: teal rectangle and sand sea gone; a pale streak remains within 1 km of the beach. NOT swapped in: the game was running. Swap when it is closed: robocopy D:\KSAData\work\pyramid_h1_sea D:\KSAData\pyramid_h1 /E
+
+- 14 Dec ~11:40: sea colour imagery swapped into D:\KSAData\pyramid_h1 (game closed). docs/HANDOFF.md written. Usage watch cron deleted (no agents running).
