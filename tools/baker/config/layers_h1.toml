@@ -59,7 +59,14 @@ noise_gain = 0.6
 mode = "seabed"
 offshore_field = "D:/KSAData/work/heights/offshore.npz"
 seabed_m = [0.0, 700.0]                 # beach colour -> seabed_colour over this water distance from land
-seabed_colour = [0.010, 0.014, 0.017]   # display-linear dark neutral, slightly cool
+seabed_colour = [0.010, 0.014, 0.017]   # (distance proxy; unused while seabed_height_root is set)
+# Depth colouring (2026-12-14): the game draws real, very clear water over the carved sea bed, so the fill is read as the sea
+# bed itself. Depth comes from the baked height layer (KSA metres, water <= -0.3): beach colour at 0 m, exponentially to the
+# deep colour, deep + (beach - deep) * exp(-depth / efold): 37% beach at efold (3 m), ~3% at 10 m. Beyond the height layer's
+# data the fill is the deep colour.
+seabed_height_root = "D:/KSAData/pyramid_h1/starbase_heights"
+seabed_efold_m = 3.0
+seabed_deep_colour = [0.010, 0.030, 0.045]   # display-linear, very dark blue-green
 
 # ---------------------------------------------------------------------------------------
 [layers.starbase_noaa2022]
@@ -85,7 +92,8 @@ max_sub = 4
 # Blending (research 04). Alpha is coverage x footprint feather x open-sea cut x cutouts, each a
 # function of ground position from the fields `bake.py fields` writes; colour fits from `bake.py fit`.
 feather_m = 250.0                 # alpha 0 at the footprint edge -> 1 at 250 m inside
-water_cut = "none"                # heights release: the sea is kept ("sea" cut it, "all" cut inland water too)
+water_cut = "sea_surf"            # heights release: only the surf zone of the open sea is kept ("sea" cut it all, "all" cut inland water too)
+surf_keep_m = [200.0, 500.0]      # the photo's open sea: full to 200 m seaward of the waterline, 0 by 500 m (Landsat's sea bed fill shows beyond)
 water_feather_m = 10.0            # across the waterline
 # NOAA is the colour reference of the site and is never pulled to another layer (Landsat follows it,
 # see gulf_landsat202507.aerial_match). No sand fill in the aerial pages: under the cut Landsat's fill shows
@@ -109,7 +117,8 @@ attribution = "USDA FPAC Business Center, NAIP 2024 (Texas, 60 cm, flown 2024-10
 licence = "Public domain"
 max_sub = 4
 feather_m = 250.0
-water_cut = "none"
+water_cut = "sea_surf"
+surf_keep_m = [200.0, 500.0]
 water_feather_m = 10.0
 # Robust global gain to NOAA (land, clear of the cutouts) plus a 60 m low-pass gain field near NOAA's
 # edge and cutouts. No pull to Landsat: Landsat follows the aerials (gulf_landsat202507.aerial_match).

@@ -47,3 +47,25 @@ def test_srgb_round_trip_and_tone_curve():
     t = colour.reflectance_tone(np.array([0.0, 0.05, 0.25, 0.3, 0.35]), gain=3.2, black=0.01, knee=0.8,
                                 exposure_gamma=1.0)
     assert t[0] == 0 and np.all(np.diff(t) > 0) and t[-1] < 1.0   # bright sand still has headroom
+
+
+def test_depth_colour_exponential():
+    import numpy as np
+    from esbaker.layers import depth_colour
+    beach, deep = np.array([0.4, 0.35, 0.25]), np.array([0.010, 0.030, 0.045])
+    d = np.array([0.0, 3.0, 10.0, 50.0])
+    c = depth_colour(np.broadcast_to(beach, (4, 3)), deep, d, 3.0)
+    assert np.allclose(c[0], beach, atol=1e-6)
+    assert np.allclose((c[1] - deep) / (beach - deep), np.exp(-1), atol=1e-5)   # ~37% sand at 3 m
+    assert np.all((c[2] - deep) / (beach - deep) < 0.04)                          # essentially deep by 10 m
+    assert np.allclose(c[3], deep, atol=1e-6)
+    assert np.allclose(depth_colour(beach, deep, -2.0, 3.0), beach)               # above water: beach
+
+
+def test_surf_keep_feather():
+    import numpy as np
+    from esbaker.layers import surf_keep
+    sd = np.array([50.0, 0.0, -100.0, -200.0, -350.0, -500.0, -900.0])   # land positive
+    k = surf_keep(sd, [200.0, 500.0])
+    assert np.allclose(k[:4], 1.0) and np.allclose(k[5:], 0.0)
+    assert 0.0 < k[4] < 1.0 and abs(k[4] - 0.5) < 1e-6
