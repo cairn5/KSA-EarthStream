@@ -601,7 +601,7 @@ internal sealed class KsaGameHost(string outputDir) : IGameHost
         vehicle.GetPhysicsStates().GetStatesCcf(out double3 p, out double3 v, out doubleQuat _);
         double r = p.Length();
         double3 lla = ((IParentBody)body).GetLlaFromCcf(p);
-        double surface = Math.Max(body.GetTerrainHeightFromDirCcf(p / r, accurate: false), OceanLevelM(body));
+        double surface = Math.Max(body.GetTerrainHeightFromDirCcf(p / r, accurate: true), OceanLevelM(body));
         double altitude = r - body.MeanRadius;
         return Invariant($"{lla.X:F5},{lla.Y:F5} alt {altitude:F0} m AGL {altitude - surface:F0} m speed {v.Length():F1} m/s (ccf)");
     }
@@ -731,7 +731,7 @@ internal sealed class KsaGameHost(string outputDir) : IGameHost
         double r = p.Length();
         double3 dir = p / r;
         double3 lla = ((IParentBody)body).GetLlaFromCcf(p);
-        double surface = Math.Max(body.GetTerrainHeightFromDirCcf(dir, accurate: false), OceanLevelM(body));
+        double surface = Math.Max(body.GetTerrainHeightFromDirCcf(dir, accurate: true), OceanLevelM(body));
         double altitude = r - body.MeanRadius;
         return new VehicleSample(sim, lla.X, lla.Y, altitude, altitude - surface, v.Length(), vehicle.AccelerationBody.Length(), Lost: false);
     }
