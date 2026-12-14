@@ -113,3 +113,19 @@ It logs to `D:\KSAData\raw\fetch_phase1.log` and records status per file in `D:\
 - Resume: `Workflow({scriptPath: <the m0-build script>, resumeFromRunId: "wf_b5778f15-ab1"})` reruns only the review agent.
 - Still to do after that: commit; CUDEM depths rebake (tiles are on disk); M1 in-game check (ask Oliver first).
 - World download still running (task `bqq2jm84g`): 205 of 647 tiles, 23.7 of 83.2 GB at 03:25, 3.2 MB/s.
+
+## 14 Dec 08:35: M0 committed, M1 run in game
+
+- Commit `472d0ee`: heights and water M0. Gate re-run by the lead: build 0 warnings, Core 150/150, pytest 206, ShaderCheck all passed. The cut-off review agent had made no repo edits.
+- Test profile deployed 08:31 with `heights=true heightsDebugMarkers=true heightsOceanMask=false` (Oliver's yes for this deploy and the two M1 runs).
+- `heights-pad` (screens `20261214-083129-heights-pad`): armed, slot 12, all five splices ok; CPU terrain at OLM-A 2.69 m; real beach, surf, dunes, South Bay water; buildings on the real ground. Open: from 5 km the Gulf reads as pale sand with dark ripples and a teal square where the aerial's sea ends (transparent shallow water over the sea-bed fill; M2 subject). The stock pad disc shows at OLM-A because KSAStarship is off in the test profile (M3).
+- `heights-drop` (screens `20261214-083313-heights-drop`): the capsule fell from 100 m (the driver's lowest start) past the old 65 m plateau level and was destroyed at the real ground about 4.5 s after release, as free fall predicts. Not shown: a craft resting on the ground, Situation Landed not Sailing. Needs a softer landing (lower spawn or a parachute craft).
+- In flight: a Sonnet agent is adding NOAA CUDEM depths to the baker, baking into `D:\KSAData\work\pyramid_h1_cudem` (not into `pyramid_h1`). Its changes are uncommitted until checked.
+
+## 14 Dec 09:40: real sea-bed depths swapped in
+
+- Baker: new prep stage `cudem` merges NOAA CUDEM into water heights only (min(CUDEM + 0.02, -0.3), 200 m feather to the invented depths where CUDEM has no data). 83 baker tests pass; validate clean.
+- `D:\KSAData\pyramid_h1\starbase_heights` now holds the CUDEM bake (235 MB). The invented-depth pages are kept at `D:\KSAData\work\starbase_heights_synthetic_depths_backup`. The ground stack in `work\heights\stack` was patched in place.
+- Depths: Gulf 2 km off the beach 11.0 m; Brazos Santiago Pass 13.9 m; South Bay 0.7 m; Rio Grande mouth 0.3 m (the clamp).
+- Seen in the preview (`previews\baker\heights_cudem_depth.png`), not fixed: a straight step in the sea bed along the Rio Grande latitude (CUDEM's own data changes at the border) and a step at CUDEM's east edge near lon -97.0 (about 22 m to the 15 m cap). Both are under deep water.
+- Not run in the game with the new depths.

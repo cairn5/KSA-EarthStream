@@ -354,3 +354,21 @@ def test_baked_waterline_is_the_lidar_waterline():
     agree = (water == truth) | ~np.isfinite(h)
     assert agree.mean() > 0.97, agree.mean()
     reader.close()
+
+
+def test_merge_cudem_valid_nodata_feather_clamp_and_land():
+    n = 6
+    inv = np.full((1, n), -0.8, np.float32)                       # invented depth
+    water = np.array([[1, 1, 1, 1, 1, 0]], bool)
+    cudem = np.array([[-5.0, np.nan, -5.0, 1.0, -0.1, -5.0]], np.float32)      # NAVD88
+    weight = np.array([[1.0, 1.0, 0.5, 1.0, 1.0, 1.0]], np.float32)
+    out = wc.merge_cudem(inv, water, cudem, weight, 0.02)
+    assert out[0, 0] == pytest.approx(-4.98)                      # valid: cudem + 0.02
+    assert out[0, 1] == pytest.approx(-0.8)                       # nodata: invented kept
+    assert out[0, 2] == pytest.approx(0.5 * -4.98 + 0.5 * -0.8)   # feather half way
+    assert out[0, 3] == pytest.approx(wc.WATER_MAX_M)             # above water: classification wins
+    assert out[0, 4] == pytest.approx(wc.WATER_MAX_M)
+    assert out[0, 5] == pytest.approx(-0.8)                       # land cell untouched
+    assert (out[water] <= wc.WATER_MAX_M + 1e-6).all()
+    z = wc.merge_cudem(inv, water, cudem, np.zeros_like(weight))
+    assert np.array_equal(z, inv)                                  # weight 0 changes nothing

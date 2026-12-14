@@ -29,6 +29,8 @@ offset_m = 0.02                                # KSA 0 m = NAVD88 + 0.02 m (mean
 [sources]
 lidar = "elevation/usgs_1m/*.tif"
 glo30 = "elevation/copdem_glo30/*.tif"
+cudem = "elevation/noaa_cudem/*.tif"           # NOAA CUDEM 1/9 arc-second topobathy, NAVD88: real water depths where it has data
+cudem_feather_m = 200.0                        # invented -> CUDEM depth, over this distance inside its valid area
 glo30_opening_m = 90.0                         # against buildings and trees
 glo30_gaussian_m = 45.0
 feather_m = 250.0                              # lidar -> GLO-30

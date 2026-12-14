@@ -426,8 +426,106 @@ def build_sea_field(cfg):
     log(f"offshore field {H}x{W}: false-land cells {int(false_land.sum())}, ramp>0 cells {int((ramp > 0).sum())}")
 
 
+# ---- CUDEM bathymetry, patched into the finished stack ---------------------------------------------------
+
+def _cudem_marker(cfg):
+    return _p(cfg, "cudem.json")
+
+
+def build_cudem(cfg):
+    """Replace the invented water depth by NOAA CUDEM where it has data, feathered over sources.cudem_feather_m, in place
+    in every `hw` array of the stack (far 16 m, fine 1-8 m, coarse 16-1024 m). Only water cells (wf >= 0.5) change; land
+    is never read or written. Not repeatable on the same stack (the feather would compound): rerun far, fine, coarse
+    first, which also removes the marker."""
+    import rasterio
+    from rasterio.enums import Resampling
+    from rasterio.warp import reproject, transform_bounds
+    s = cfg["sources"]
+    if not s.get("cudem"):
+        log("cudem: sources.cudem unset, invented depths kept")
+        return
+    if os.path.exists(_cudem_marker(cfg)):
+        raise SystemExit("cudem already merged into this stack; rerun the far, fine and coarse stages first")
+    files = sorted(glob.glob(os.path.join(cfg["paths"]["raw"], s["cudem"])))
+    if not files:
+        log("cudem: no files match, invented depths kept")
+        return
+    off, feather = cfg["datum"]["offset_m"], float(s.get("cudem_feather_m", 200.0))
+    dss = [rasterio.open(p) for p in files]
+    res, crs = dss[0].res[0], dss[0].crs
+    left, right = min(d.bounds.left for d in dss), max(d.bounds.right for d in dss)
+    top, bottom = max(d.bounds.top for d in dss), min(d.bounds.bottom for d in dss)
+    W, H = int(round((right - left) / res)), int(round((top - bottom) / res))
+    mos = np.full((H, W), np.nan, np.float32)
+    for d in dss:
+        a = d.read(1).astype(np.float32)
+        nd = d.nodata if d.nodata is not None else LIDAR_NODATA
+        a[(a == nd) | (a <= LIDAR_NODATA + 1) | ~np.isfinite(a)] = np.nan
+        r0, c0 = int(round((top - d.bounds.top) / res)), int(round((d.bounds.left - left) / res))
+        dst = mos[r0:r0 + a.shape[0], c0:c0 + a.shape[1]]
+        np.copyto(dst, a, where=np.isnan(dst))
+        d.close()
+    stf = Affine(res, 0, left, 0, -res, top)
+    ok = np.isfinite(mos)
+    mos = np.minimum(mos, np.float32(wc.WATER_MAX_M - off))       # land and shoals count as the -0.3 m band edge when averaged
+    mos[~ok] = np.nan
+    log(f"cudem: {len(files)} tiles, {H}x{W} at {res:.3e} deg, {ok.mean():.2f} valid")
+    gx0, gy0, gx1, gy1 = transform_bounds(crs, heights.GROUND_CRS, left, bottom, right, top)
+
+    def sample(grid_x0, grid_y0, cell, r0, r1, c0, c1, src, method):
+        dst = np.full((r1 - r0, c1 - c0), np.nan, np.float32)
+        reproject(src, dst, src_transform=stf, src_crs=crs, dst_transform=Affine(cell, 0, grid_x0 + c0 * cell, 0, -cell, grid_y0 - r0 * cell),
+                  dst_crs=heights.GROUND_CRS, resampling=method, src_nodata=np.nan, dst_nodata=np.nan)
+        return dst
+
+    meta = json.load(open(_p(cfg, "stack.json")))
+    cg, fg = meta["coarse"], meta["fine"]
+    # Feather weight on the 16 m coarse grid: 0 at the edge of CUDEM's valid area (or a hole), 1 `feather` metres inside.
+    H16, W16 = cg["shape"]
+    frac = np.zeros((H16, W16), np.float32)
+    reproject(ok.astype(np.float32), frac, src_transform=stf, src_crs=crs, dst_transform=Affine(16, 0, cg["x0"], 0, -16, cg["y0"]),
+              dst_crs=heights.GROUND_CRS, resampling=Resampling.average, src_nodata=None, dst_nodata=0.0)
+    w16 = feather_weight(frac, 16.0, feather)
+    jobs = [("far_hw16", "far_wf16", cg, 16)] + [(f"fine_c{c}_hw", f"fine_c{c}_wf", fg, c) for c in heights.FINE_CELLS] \
+        + [(f"coarse_c{c}_hw", f"coarse_c{c}_wf", cg, c) for c in heights.COARSE_CELLS]
+    changed = {}
+    for hwn, wfn, g, cell in jobs:
+        hw = np.load(_p(cfg, hwn + ".npy"), mmap_mode="r+")
+        wfa = _load(cfg, wfn, True)
+        r_lo = max(int(math.floor((g["y0"] - gy1) / cell)) - 2, 0)
+        r_hi = min(int(math.ceil((g["y0"] - gy0) / cell)) + 2, hw.shape[0])
+        c_lo = max(int(math.floor((gx0 - g["x0"]) / cell)) - 2, 0)
+        c_hi = min(int(math.ceil((gx1 - g["x0"]) / cell)) + 2, hw.shape[1])
+        method = Resampling.bilinear if cell <= 4 else Resampling.average
+        n = 0
+        step = max(256, int(2e7 // max(c_hi - c_lo, 1)))
+        for r0 in range(r_lo, r_hi, step):
+            r1 = min(r0 + step, r_hi)
+            c = sample(g["x0"], g["y0"], cell, r0, r1, c_lo, c_hi, mos, method)
+            if not np.isfinite(c).any():
+                continue
+            wsl = np.full(c.shape, np.nan, np.float32)
+            reproject(w16, wsl, src_transform=Affine(16, 0, cg["x0"], 0, -16, cg["y0"]), src_crs=heights.GROUND_CRS,
+                      dst_transform=Affine(cell, 0, g["x0"] + c_lo * cell, 0, -cell, g["y0"] - r0 * cell), dst_crs=heights.GROUND_CRS,
+                      resampling=Resampling.bilinear, src_nodata=None, dst_nodata=0.0)
+            sl = (slice(r0, r1), slice(c_lo, c_hi))
+            water = np.asarray(wfa[sl]).astype(np.float32) >= (127.5 if wfa.dtype == np.uint8 else 0.5)
+            old = np.array(hw[sl])
+            new = wc.merge_cudem(old, water, c, wsl, off)
+            hw[sl] = new
+            n += int((new != old).sum())
+        hw.flush()
+        del hw
+        changed[hwn] = n
+        log(f"cudem: {hwn} {n} cells changed")
+    with open(_cudem_marker(cfg), "w") as f:
+        json.dump({"files": files, "feather_m": feather, "cells_changed": changed}, f)
+
+
 def build_all(cfg, cfg_path, workers, stages):
     cfg["_path"] = cfg_path
+    if {"far", "fine", "coarse"} & set(stages) and os.path.exists(_cudem_marker(cfg)):
+        os.remove(_cudem_marker(cfg))
     if "far" in stages:
         build_far(cfg)
     if "ndwi" in stages:
@@ -436,5 +534,7 @@ def build_all(cfg, cfg_path, workers, stages):
         build_fine(cfg, cfg_path, workers)
     if "coarse" in stages:
         build_coarse(cfg)
+    if "cudem" in stages:
+        build_cudem(cfg)
     if "sea" in stages:
         build_sea_field(cfg)

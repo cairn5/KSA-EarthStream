@@ -208,7 +208,7 @@ def write_layer_json(cfg, root, keys):
 # ---- commands ----------------------------------------------------------------------------------------------
 
 def cmd_prepare(args, cfg):
-    stages = args.stages.split(",") if args.stages else ["far", "ndwi", "fine", "coarse", "sea"]
+    stages = args.stages.split(",") if args.stages else ["far", "ndwi", "fine", "coarse", "cudem", "sea"]
     heightbuild.build_all(cfg, os.path.abspath(args.config), args.workers, stages)
 
 

@@ -72,6 +72,17 @@ def depth_m(d, k, cap) -> np.ndarray:
     return np.maximum(-(0.3 + np.minimum(np.asarray(k) * np.asarray(d, np.float64), cap)), DEPTH_FLOOR_M).astype(np.float32)
 
 
+def merge_cudem(hw, water, cudem, weight, offset_m=0.02) -> np.ndarray:
+    """Real bathymetry into the water height. `cudem` is NAVD88 metres (NaN = no data), `weight` in [0, 1] the feather
+    towards it (0 at the edge of its coverage). Water cells with data take min(cudem + offset, -0.3 m) blended with the
+    invented height by `weight`; classification wins, so a cell CUDEM puts above -0.3 m is clamped to -0.3 m.
+    Land cells (and water cells without data) keep their value."""
+    c = np.asarray(cudem, np.float64)
+    target = np.clip(c + offset_m, DEPTH_FLOOR_M, WATER_MAX_M)
+    w = np.where(np.isfinite(c), np.clip(weight, 0.0, 1.0), 0.0)
+    return np.where(water & (w > 0.0), w * np.nan_to_num(target) + (1.0 - w) * hw, hw).astype(np.float32)
+
+
 def carve_land(h, d_water) -> np.ndarray:
     """Land at least +0.15 m, lifted by 0.15 m at the bank and ramped back over 3 m."""
     lift = 0.15 * (1.0 - smoothstep(0.0, BANK_RAMP_M, d_water))
