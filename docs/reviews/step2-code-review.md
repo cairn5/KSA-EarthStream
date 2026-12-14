@@ -156,3 +156,31 @@ Disk layout: `<root>/cache.lock`, `<root>/net/<h2>/<hash>/<offset>-<length>.blk`
 **Known shortcuts:** tile arrays fetched whole, not sliced (a 12000 px file at 256 px blocks has 2209 tiles, so about 35 KB of arrays: fine); no range coalescing across tiles; separate-plane tiles interleaved per pixel (slow, correct); a new byte[] per tile; strip images assume a short last strip; SubIFDs ignored; old-style LZW and bit depths below 8 not supported.
 
 **Checks run:** build 0 warnings; 14 Tiff tests. Every level of 16 fixtures byte-exact (SHA-256) against rasterio: uint8, uint16, int16, int32, float32, float64; predictors 1, 2, 3; none, DEFLATE, LZW; BigTIFF; big-endian classic and BigTIFF; separate planes; strips; an internal mask; a rotated ModelTransformation; PixelIsPoint. Transforms, EPSG, raster type and NoData match rasterio to 1e-9. 16-way parallel reads match sequential. Real local files byte-exact on several levels: NOAA 14632, NAIP 2024 (predictor 2), Copernicus N25W098 (predictor 3, PixelIsPoint), USGS 1 m (LZW, predictor 3); these tests skip when the files are absent. Mutation checks: flipping the float plane order or the LZW early-change rule fails several tests.
+
+### 10.4 Page bake and Python twin
+
+**Commits:** in the 10.4 commit (see git log).
+
+**Files:** `src/EarthStream.Bake/Bake/` (Colour.cs, Sources.cs, PageMapping.cs, Resampler.cs, PageBaker.cs; namespace `EarthStream.Bake.Baking`); tests `tests/EarthStream.Bake.Tests/BakeTests.cs`, `BakeTwinTests.cs`; fixtures `tests/EarthStream.Bake.Tests/Fixtures/bake/` (make_bake_fixtures.py, bake_fixtures.json, 12 sparse `.gtif` cut from the live sources, 6 reference pages `ref_*.espg`); Python twin `tools/baker/esbaker/twin.py`, CLI `tools/baker/twin_page.py` (render, compare), `tools/baker/tests/test_twin.py`.
+
+**What it does:** `SourceCatalogue.Default` picks the source by level: L5..L8 the Sentinel-2 120 m mosaic, L9..L12 WorldCover 2021. Each `IImagerySource` lists the rasters (files, bands, CRS, datum shift) a page needs; `SingleCogSource` covers any one COG (NOAA, NAIP, tests). `PageBaker.BakeAsync` maps the page's 65 x 65 control grid into each raster, plans the overview and window as `resample.py` does, reads by range, resamples in premultiplied linear RGBA (Catmull-Rom or bilinear on mip 0 when f <= 1, S x S sub-samples on an overview when f > 1, S <= 4), takes a coverage-weighted mean across files, applies `ReflectanceTone`, sRGB-encodes with straight alpha, bleeds colour into transparent texels, and encodes the pack blob with `PackFormat.EncodeRgba`.
+
+Verified live on 14 Dec: WorldCover folders are one per degree of latitude (`rgbnir/2021/N25/...N25W098...`), south uses `S01`, missing tiles 404; reflectance scale 0.0001 from the files' own band metadata. The 120 m mosaic has periods `2020/7/12` and `2020/1/11`, 648 zone-band folders each, `<zone><band>/B04.tif`; its scale is not stated anywhere (x 10000 inferred). Its overviews are floor-sized (5021 to 2510 px), so the true overview pixel is the size ratio: both C# and Python scale per axis by it.
+
+**Review targets:** `Resampler.Plan` and `LevelForMip` (nominal decimation rounding); `PageBaker.ReadWindowAsync` (nodata per channel); `MapToRaster` (the EPSG:4326 longitude unwrap is C# only, untested across the antimeridian); `OpenFileAsync` caching (404 remembered as no data, transient failures retried).
+
+**Known issues:**
+- WorldCover has data over the sea, ending in straight 1° edges next to missing tiles (seen at Starbase L10: a hard edge at -97.0°). The water cut (10.7b) has to fix this.
+- The 120 m mosaic is about 1.5x brighter than WorldCover on the same Starbase page (medians 0.169/0.157/0.126 against 0.114/0.112/0.082): a visible step at the L8/L9 switch until a per-source gain is added.
+- The default tone is Landsat's from `layers.toml`, which makes Sentinel-2 muted and hazy next to NOAA. A Sentinel-2 tone fit is still to do.
+- The Geneva page straddles zones 31T and 32T, but 32T has no data in that window, so the zone straddle is only half exercised.
+
+**Probable bug sites:**
+- Byte-exact agreement with the twin proves the port follows the rule, not that the rule is right. Independent checks: the twin equals `resample.reproject` on mip 0, the overview model was checked against live data, WorldCover lines up with NOAA within about 1 texel at L12.
+- Pages containing a pole (longitude range and the 1° tile listing).
+- The `MaxWindowPixels` guard (2048 x 2048): what happens to a page that needs more.
+- The opened-file cache in `PageBaker` is unbounded.
+
+**Known shortcuts:** no water cut, footprint feather or ladder colour matching (10.7b); no page cache or persistent headers (10.5); NAIP internal masks not used; no per-source gain; NIR zeroed in the fixtures and pixels outside the read windows are 0; scalar resampler, 100-300 ms per page.
+
+**Checks run:** solution build 0 warnings; Bake tests 71/71; Core 150/150; ShaderCheck selftest; pytest (baker, buildings, roofs) 218 passed. C# against the Python twin byte-identical (max and mean difference 0) on 6 pages: WorldCover Starbase L12 (two tiles) and L10 (overview), WorldCover Jorat L11 (46.5 N), mosaic Starbase L8 and Geneva L8 (two zones), NOAA OLM-A L16 with the datum shift. Mutation checks: a half-pixel offset gives max difference 55; dropping the datum shift moves the NOAA window by 4 px. Live bake once (`ES_LIVE=1`): f3/L10/448,261 in 1.27 s, 2 reads, 1.53 MB, identical to the fixture bake. Previews in `D:\KSAData\previews\bake10_4\`, looked at by the agent and the lead. Network for fixtures: about 15-25 MB.
