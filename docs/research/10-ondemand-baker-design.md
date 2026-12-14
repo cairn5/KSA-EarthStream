@@ -59,61 +59,94 @@ Licence note: the Copernicus DEM licence allows free use with attribution [D]. W
 
 NAIP 0.6 m from Microsoft Planetary Computer: anonymous range reads worked on four files [V] although the docs say a SAS token is needed [D]; a free token endpoint answered [V]. DEFLATE with predictor 2, UTM (NAD83). The AWS NAIP buckets are requester-pays [V] and are not used.
 
-## 1b. Hand-baked sites fetched on demand (Starbase aerials)
+## 1b. Aerial photos on demand, and blending them in
 
-Oliver, 14 Dec: the client must also fetch the aerials used at Starbase itself, and blend them smoothly into the coarser layers. Today they are baked offline from files on D: and shipped as packs.
+Oliver, 14 Dec: the client must also fetch aerial photos like the ones used at Starbase, and blend them smoothly into the coarser layers, and Starbase must not be privileged.
 
-### The two Starbase aerials
+### The ladder of detail
 
-| | NOAA 2022-23 (`starbase_noaa2022`) | NAIP 2024 (`starbase_naip2024`) |
+Each level doubles the detail of the one before. Pages run from L5 (about 1.7 km per texel) to L18 (about 0.2 m). Where each source sits:
+
+| Levels | Texel | Source | Where |
+|---|---|---|---|
+| (none) | about 5 km | stock KSA colour map | everywhere, always |
+| L5..L8 | 1.7 km to 207 m | Sentinel-2 120 m mosaic | everywhere |
+| L9..L12 | 104 m to 13 m | Sentinel-2 10 m (WorldCover) | everywhere |
+| L11..L17 | 26 m to 0.4 m | national aerials (NAIP 0.6 m) | where published |
+| L11..L18 | 26 m to 0.2 m | sharper aerials (NOAA 0.25 m) | where published |
+
+So we go up the ladder in steps: coarse satellite, then fine satellite, then aerials. We never jump from the 120 m mosaic straight to aerials, because the 10 m layer is global and always sits under them. The overlap at L11 and L12 is where the aerials fade in.
+
+Today (14 Dec) only the Gulf has a satellite layer (Landsat 30 m, L5..L10), and the aerials exist only at Starbase.
+
+### Colour matching: the same rule everywhere
+
+Oliver, 14 Dec: Starbase is not privileged. Any place gets the same treatment once we have its sources, so nothing about matching may need a per-site file.
+
+**Rule:** each source is matched to the layer directly below it on the ladder, at a coarse scale only. Its own fine detail is kept.
+
+For a texel of source X at ground position p, with B the composite of the layers below X:
+
+    out(p) = X(p) * G(p),     G(p) = clamp( LP_s[B](p) / LP_s[X](p), gmin, gmax )
+
+- LP_s is a low-pass (blur) of scale s in ground metres, computed in linear light, per channel on luminance with a limited chroma correction, as `colourfit.py` does today.
+- s is set per rung: about 2 km for the 120 m mosaic over the stock map, about 500 m for the 10 m layer over the 120 m mosaic, about 100 m for aerials over the 10 m layer.
+- Both low-passes are computed from **coarser pages**, not from the page being baked: LP at 100 m only needs texels of about 25 m, which is L11 for both X and B. So a page bake reads a few coarse pages of its own source and of the layer below. Those exist first, because coarse levels are baked before fine.
+- G is therefore a function of ground position and of data that is the same every time. Pages baked in different runs, at different levels, and in the gutters get the same G, so they meet without seams.
+- Changed ground (new buildings since the satellite image, a newer aerial than the one below) must not drag the colour. The low-pass ignores texels where X and B disagree by more than a threshold, as the robust fit does today, and G is clamped.
+- One global tone setting per source (reflectance to display colour, §4) carries most of the match. G only fixes what is left locally. If G is often far from 1, the tone setting is wrong, not G.
+
+**Consequence:** the satellite layer is the colour reference everywhere, Starbase included. In December, pulling the aerials towards Landsat made the site 1.2x brighter and warmer than NOAA. That came mostly from Landsat's tone, so the test is whether the Sentinel-2 tone setting gets Starbase close to NOAA's look before G is applied.
+
+### Alpha (fading in)
+
+Also with no per-site file:
+
+- **Footprint feather:** alpha rises from 0 at the edge of the source's data to 1 at about 250 m inside it. The edge is where the source has no data (nodata, outside every tile), measured in ground metres from the source's own coverage at a coarse level, so it is a function of ground position too.
+- **Open sea:** the sea cut uses the WorldCover water class (§1, Water) and the source's own near-infrared waterline at the page, not `sea_polygons.json`.
+- **Between aerials:** where two aerials overlap, the newer wins (design 08, F3: the newer source wins). That replaces the hand-drawn NAIP-over-NOAA cutouts for the general case.
+
+### What stays site-specific
+
+Only the extras that design 08 already allows hand-baked sites:
+
+- hand-drawn overrides where the generic rule picks the wrong photo (today's `naip_override_polygons.json`);
+- heights from lidar and sea-bed depths, the pad flatten, buildings with lidar roofs, clutter masks.
+
+These are optional files that sit on top. Without them a place still gets the full ladder.
+
+### Finding sources
+
+A source catalogue lists each source with its coverage, levels, priority and how to find its tiles:
+
+- Sentinel-2 120 m and WorldCover: global, tile names computed from latitude and longitude.
+- NOAA Digital Coast imagery: US coasts, one project per area, found from NOAA's project list; each project folder has a VRT listing its tiles with extents [V for project 14632].
+- NAIP: contiguous US, found through the Planetary Computer STAC [V].
+
+The catalogue is shipped with the mod and is the same for everyone. Starbase is simply the first place where NOAA and NAIP both cover the ground.
+
+### The two aerials at Starbase
+
+| | NOAA 2022-23 (project 14632) | NAIP 2024 |
 |---|---|---|
 | URL | `https://coastalimagery.blob.core.windows.net/digitalcoast/BrownsvilleTX_RGBN_2022_14632/2022_<E>e_<N>n_orthomosaic.tif` [V] | `https://naipeuwest.blob.core.windows.net/naip/v002/tx/2024/tx_060cm_2024/<quad5>/m_<id>_<ne\|nw\|se\|sw>_14_060_<date>.tif` [V] |
 | Access | Anonymous Azure blob, listing works [V] | Anonymous range reads worked; token endpoint as fallback (§1) [V] |
-| Tiling | 3 x 3 km tiles named by the NW corner in UTM metres; the folder also has a **VRT listing every tile with its extent**, a tile-index shapefile and a URL list [V] | Quarter-quads (about 6.8 x 7.4 km), found by listing or through the Planetary Computer STAC [V] |
-| Format | COG, 12000 px, 0.25 m, 4 bands RGBN uint8, pixel-interleaved, **DEFLATE with no predictor**, 256 px blocks, overviews to /64 [V] | COG, 0.6 m, 4 bands RGBN uint8, pixel-interleaved, **DEFLATE with predictor 2**, 512 px blocks, overviews to /32 [V] |
-| CRS | EPSG:6343, NAD83(2011) / UTM 14N [V] | EPSG:26914 (NAD83 / UTM 14N; really NAD83(2011)) [V] |
+| Tiling | 3 x 3 km tiles named by the NW corner in UTM metres; VRT, tile-index shapefile and URL list in the folder [V] | Quarter-quads (about 6.8 x 7.4 km) [V] |
+| Format | COG, 12000 px, 0.25 m, RGBN uint8, pixel-interleaved, DEFLATE, no predictor, 256 px blocks, overviews to /64 [V] | COG, 0.6 m, RGBN uint8, pixel-interleaved, DEFLATE with predictor 2, 512 px blocks, overviews to /32 [V] |
+| CRS | EPSG:6343, NAD83(2011) / UTM 14N [V] | EPSG:26914 (really NAD83(2011)) [V] |
 | Licence | CC0 | Public domain |
 
-Nothing new is needed to decode them: both are within §2. Two things are new for the client:
+Two things are new for the client:
 
-- **A real datum shift.** At Starbase, NAD83(2011) is about 1.1 m from WGS84 (ITRF2014 at epoch 2023). That is 4 pixels of NOAA, and the heights, buildings and pad flatten are all baked with the shift. So the client must port `esbaker/datum.py` (99 lines, a time-dependent Helmert transform); treating NAD83 as WGS84 (the shortcut in §2 for later NAIP elsewhere) is not good enough here.
-- **Volume.** At L18 (about 0.2 m) a 10 x 10 km area is of the order of 3-4 GB of fetched source. That is what the out-of-game client (§7) is for. In flight, the camera only ever needs a small part of it.
-
-### Why the blend cannot simply move into the per-page bake
-
-Today's smooth blend (research 04, `esbaker/colourfit.py`) is built from fields computed over the whole site:
-
-- NAIP gets a robust global colour fit to NOAA, plus a 60 m low-pass gain field near NOAA's edge and the cutouts.
-- The coarse layer (Landsat) is pulled to the aerials at low frequency (luminance 400 m, falling back to 3 km, limited chroma), extrapolated outwards and faded over 20 km. The aerials are never pulled to the coarse layer: when they were, the site came out 1.2x brighter and warmer than NOAA.
-- Alpha is coverage x a 250 m footprint feather x the open-sea cut x the NAIP cutouts. The sea cut uses the aerials' own near-infrared waterline plus `sea_polygons.json`.
-- The open-sea sand fill along the beach lives in the coarse layer, from its own field (`[sea_fill]` in `layers.toml`).
-
-Each of these needs pixels from far outside the page being baked (a 3 km low-pass, a 20 km taper, the distance to the footprint edge). A client that bakes one page at a time from fetched blocks cannot compute them.
-
-### Design: a site recipe plus fetched pixels
-
-Split a hand-baked site in two:
-
-1. **The recipe**, made offline by the Python tools (F9: Python stays the tool for hand-baked sites) and shipped with the mod. It holds everything that needs the whole area, and it is small:
-   - source list: URL patterns or the tile index (from NOAA's VRT, NAIP's STAC), CRS, datum and epoch, bands, levels, priority, attribution;
-   - colour: the global fit coefficients, and the low-pass gain fields as small coarse grids (they are smooth by construction: 60 m, 400 m and 3 km sigmas), in ground coordinates;
-   - alpha: the footprint as polygons (the feather is a distance to them, cheap per texel), the cutout polygons, the sea polygons and the waterline threshold;
-   - the gain field that pulls the **on-demand Sentinel-2 layer** to the aerials around the site, with its 20 km fade, and the open-sea fill field. Both are what Landsat carries today; they move to the S2 layer.
-2. **The pixels**, fetched by the client page by page, exactly like the S2 layer. The page bake applies the recipe: datum shift, resample, global fit, gain fields sampled at each texel's ground position, alpha from polygons and the page's own near-infrared waterline.
-
-Because every field is a function of ground position (as `colourfit.py` already requires), the same texel gets the same answer in any page, at any level and in the gutter. So pages baked on different days join without seams, which is the property the smooth blend depends on.
-
-The layer stack stays as it is: NOAA (100) over NAIP (90) over S2 (50), composited on the CPU, with the S2 layer as the base class and the aerials as detail class in the shader (research 04 §3). Their levels overlap at L11 and L12, where the feather and the gain fields do the blending.
-
-### What the recipe does not change
-
-Heights (lidar, CUDEM, flatten), buildings and clutter masks stay hand-baked files for now. The same recipe-plus-pixels split could later cover the lidar ground (3DEP 1 m is a COG too), but the fusion stages (`heightbuild.py`, 623 lines) are a bigger port.
+- **A real datum shift.** NAD83(2011) is about 1.1 m from WGS84 at Starbase (4 NOAA pixels), and the heights, buildings and pad flatten are baked with the shift. So the client ports `esbaker/datum.py` (99 lines, a time-dependent Helmert transform) and applies it to every NAD83 source, not only at Starbase.
+- **Volume.** At L18 a 10 x 10 km area is of the order of 3-4 GB of fetched source. That is what the out-of-game client (§7) is for; in flight the camera needs only a small part of it.
 
 ### Checks
 
-- C# pages from recipe plus fetched blocks against today's Python pages in `pyramid_h1` for the same keys (the Python baker gets a "recipe" export path, so both start from one set of fields).
-- The datum shift checked against `datum.py` on a grid of points.
-- One known seam test: two neighbouring pages baked in separate runs, gutters compared.
+- C# aerial pages against today's Python pages in `pyramid_h1` for the same keys. They will differ in colour (different reference), so compare structure and alignment exactly and colour only within a tolerance.
+- The datum shift against `datum.py` on a grid of points.
+- Seam test: neighbouring pages baked in separate runs, gutters compared; and a page against its parent at the next level down.
+- Look in game at Starbase: does it keep NOAA's look closely enough with Sentinel-2 as the reference?
 
 ## 2. What the client must be able to decode
 
@@ -203,7 +236,7 @@ A small console tool, `tools/EarthStream.Prefetch`, using the same library and c
 | 10.5 | Page cache, `Deferred`, `OnDemandLayer` in the mod | Core tests; in game (ask Oliver) |
 | 10.6 | Scheduler with camera and predictor work | Core tests; in game (ask Oliver) |
 | 10.7 | Out-of-game prefetch client | Offline run against the live sources (asks first if large) |
-| 10.7b | Site recipes: Python export of the Starbase recipe, C# datum shift, recipe-driven aerial bake (NOAA, NAIP), S2 pulled to the aerials | C# against today's Python pages; datum against `datum.py`; cross-run seam test |
+| 10.7b | Aerials on demand: source catalogue, C# datum shift, NOAA and NAIP bake, ladder colour matching and feathering | C# against today's Python pages; datum against `datum.py`; seam tests; in game at Starbase (ask Oliver) |
 | 10.8 | Elevation on demand (GLO-30) into the height layer | Against the Python GLO-30 path |
 | 10.9 | More sources: Earth Index V7, NAIP, 3DEP | Per source |
 
@@ -215,5 +248,5 @@ Sections 10.1 to 10.4 are offline and need no game. 10.5 is the first that needs
 2. Cache defaults: 20 GB pages, 2 GB blocks. Fine?
 3. The local 53 GB 120 m mosaic on D: is no longer needed for the bake (the client fetches the same mosaic). Keep it as an offline reference, or delete it to free D: (now 30 GB free)?
 4. Network fetching on by default for players, or opt-in on first start?
-5. Site recipes (§1b): keep the aerials as the colour reference and pull the S2 layer to them near the site (today's choice with Landsat), rather than design 08's "hand-bakes fitted to the base under them"?
+5. §1b makes Sentinel-2 the colour reference everywhere, Starbase included. If Starbase then drifts too far from NOAA's look, is a better global Sentinel-2 tone setting the fix (this design's view), rather than a Starbase exception?
 6. Once the Starbase aerials are fetched on demand, stop shipping their packs, or keep the packs as an offline fallback?

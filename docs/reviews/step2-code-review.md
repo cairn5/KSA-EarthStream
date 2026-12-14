@@ -70,13 +70,15 @@ Probable bug sites (for the sections that touch them):
 - WorldCover in EPSG:4326 oversamples longitude at high latitude: the box filter footprint must use the true ground size, not the pixel count.
 - The 120 m mosaic is split by UTM zone and latitude band: pages that straddle a zone edge need two files, each in its own projection.
 
-Probable bug sites for site recipes (design 10 §1b):
+Probable bug sites for aerials on demand and ladder matching (design 10 §1b):
 
 - Datum: NOAA is EPSG:6343 (NAD83(2011)), NAIP says EPSG:26914 (plain NAD83) but is really NAD83(2011). The C# shift must match `esbaker/datum.py` sign and epoch (2023.0 NOAA, 2024.8 NAIP); a sign error is about 2 m and still looks plausible in game.
 - Block sizes and predictors differ per source: NOAA 256 px blocks, no predictor; NAIP 512 px, predictor 2; WorldCover 1024 px, predictor 2 on uint16. Easy to apply the wrong predictor and get a smeared but valid-looking image.
-- Gain fields stored as coarse grids: interpolation must be in ground coordinates, identical in the Python export and the C# reader, or the level change (L10 to L11) and the gutters will show steps.
-- Footprint feather from polygons: distance must be ground metres, not degrees or pixels.
-- The open-sea fill and the S2 pull move from the Landsat layer to the S2 layer: the Landsat layer must not apply them as well if both layers stay in the stack.
+- Ladder gain G: both low-passes must come from the same coarse level for every page of a rung, or pages at different levels get different G and the level change shows as a step. Check the code picks the low-pass level from the rung's scale, never from the page's own level.
+- Ladder ordering: a fine page's G reads coarse pages of the layer below. If one of those is still Deferred, the bake must wait (Deferred) rather than use G = 1 or a stock fallback and cache the result as final.
+- Changed-ground rejection in the low-pass: a threshold that is too loose drags colour at new buildings; too tight leaves G undefined over large changed areas (fall back to the global tone, not to 1 x garbage).
+- Footprint feather: distance must be ground metres from the source's coverage at a fixed coarse level, not degrees or pixels, and not from the page's own nodata (which would differ per level).
+- The open-sea fill and the pull to the aerials move off the Landsat layer: if Landsat stays in the stack, it must not apply them as well.
 
 Ideas carried into the design:
 
