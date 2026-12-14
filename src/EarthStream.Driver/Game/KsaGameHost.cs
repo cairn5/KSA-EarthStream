@@ -586,6 +586,7 @@ internal sealed class KsaGameHost(string outputDir) : IGameHost
             Probe("parent", () => vehicle.Parent is Celestial c ? c.Id : vehicle.Parent?.GetType().Name ?? "none"),
             Probe("position", () => DescribePosition(vehicle, bodyName)),
             Probe("contact", () => vehicle.Situation.HasAnyContact() ? "yes" : "no"),
+            Probe("situation", () => vehicle.Situation.ToString() ?? "null"),
             Probe("inPhysicsRadius", () => vehicle.GetPhysicsStates().Environment.InPhysicsRadius ? "yes" : "no"),
             Probe("bodyRate", () => Invariant($"{vehicle.GetPhysicsStates().GetBodyRates().Length():F3} rad/s")),
             Probe("accel", () => Invariant($"{vehicle.AccelerationBody.Length():F2} m/s2")),

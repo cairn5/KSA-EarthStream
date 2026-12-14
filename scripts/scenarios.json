@@ -230,6 +230,24 @@
       }
     },
     {
+      "name": "heights-rest",
+      "description": "Real terrain heights: the drop capsule released at rest 7 m above the datum (about 2 m of fall) 40 m west of OLM-A. It never meets the AGL end condition, so the run ends on the 25 s timeout and the log line 'flight: timeout; vehicle: ...' gives altitude, contact and situation of the resting craft. Expect: contact yes, a landed situation (not floating or sailing), altitude near terrain + capsule half height, body rate near 0.",
+      "sun": { "elevationDeg": 35, "phase": "morning", "lat": 25.9967, "lon": -97.1544, "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
+      "poses": [],
+      "flight": {
+        "start": { "lat": 25.9967, "lon": -97.1548, "altM": 7, "east": 0, "north": 0, "up": 0 },
+        "attitude": "keep",
+        "spawn": { "when": "always", "vehicles": ["Gemini7:capsule", "Gemini7", "Rocket"], "timeoutSeconds": 30 },
+        "camera": { "mode": "follow" },
+        "trackHz": 2,
+        "endWhen": { "aglBelowM": -1000, "vehicleLost": true },
+        "timeoutSeconds": 25,
+        "shots": [
+          { "name": "released", "aglBelowM": 1000 }
+        ]
+      }
+    },
+    {
       "name": "heights-coast",
       "description": "The sea at every altitude, M2 run 1 (research 09 §9): deploy with -Set heights=true heightsOceanMask=true. The coast at Boca Chica beach from 0.3, 5, 15, 25 and 100 km, nadir and oblique; then from 400 km with the region near the horizon 700 km away; then 80 km inland at 3 km. Expect: the sea meets the real beach at every altitude, lagoons keep water or photo colour (heightsOceanMaskDepthM), no blobby seam 2 km offshore between 10 and 20 km, no flicker on the flats, no patchy water towards the horizon, from 400 km the real coast that does not switch as the camera moves, no ocean over visible land along the offshore edge of the region, and inland the ground rising smoothly to the stock plateau with no terraces.",
       "sun": { "elevationDeg": 35, "phase": "morning", "lat": 25.9967, "lon": -97.1544, "ifUnreachable": "noon", "overshootToleranceDeg": 2 },

@@ -148,8 +148,8 @@ public static class ScenarioLoader
             throw new ScenarioException($"{sp}.lat: {lat} is outside -90..90");
         if (lon is < -180 or > 360)
             throw new ScenarioException($"{sp}.lon: {lon} is outside -180..360");
-        if (alt is < 100 or > 2_000_000)
-            throw new ScenarioException($"{sp}.altM: {alt} is outside 100..2000000");
+        if (alt is < 5 or > 2_000_000)
+            throw new ScenarioException($"{sp}.altM: {alt} is outside 5..2000000");
         var flightStart = new FlightStart(lat, lon, alt,
             GetNumber(start, "east", sp) ?? 0, GetNumber(start, "north", sp) ?? 0, GetNumber(start, "up", sp) ?? 0);
         string? attitude = GetString(e, "attitude", path);

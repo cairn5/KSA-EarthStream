@@ -129,3 +129,11 @@ It logs to `D:\KSAData\raw\fetch_phase1.log` and records status per file in `D:\
 - Depths: Gulf 2 km off the beach 11.0 m; Brazos Santiago Pass 13.9 m; South Bay 0.7 m; Rio Grande mouth 0.3 m (the clamp).
 - Seen in the preview (`previews\baker\heights_cudem_depth.png`), not fixed: a straight step in the sea bed along the Rio Grande latitude (CUDEM's own data changes at the border) and a step at CUDEM's east edge near lon -97.0 (about 22 m to the 15 m cap). Both are under deep water.
 - Not run in the game with the new depths.
+
+## 14 Dec 09:35: sea runs, work in flight (Oliver: finish step 1 except the code review, stop at 99% weekly)
+
+- `heights-coast` with `heightsOceanMask=true` (screens `20261214-091350-heights-coast`, sheet.jpg): correct from 25 km to orbit (real coast, Laguna Madre, ship channel). From 300 m to 15 km the Gulf reads as brown sand with ripples plus a teal rectangle at Starbase: KSA's clear water shows the imagery under it (sand-coloured sea-bed fill; aerial sea kept to the photo edge). Inland at 80 km: smooth, no terraces.
+- `heights-splash`: capsule destroyed on the water from 100 m, so floating is not shown.
+- Driver: minimum drop height lowered from 100 m to 5 m, `situation` added to the vehicle description, new scenario `heights-rest` (7 m release, ends on a 25 s timeout that logs the resting craft). Built, not yet run.
+- Noted: the driver's AGL is 8.6 m off at the pad, which matches the stock base height. Callers of the non-accurate height query still see stock ground (design 09 lists this under Later).
+- In flight (background agents): KSAStarship branch `feature/earthstream-ground` in worktree `C:\Users\Oliver\Code\KSAStarship-earthstream-ground` (Opus); sea colour fix in the imagery bake, output to `D:\KSAData\work\pyramid_h1_sea` (Sonnet). Usage watch cron stops them at 98% weekly.
