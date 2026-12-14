@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Console test runner, same pattern as EarthStream.Core.Tests: dotnet run, optional name filter, exit 0 = all passed.
+       No test touches the network. Fixtures are small files made by tests/EarthStream.Bake.Tests/Fixtures/make_fixtures.py. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>EarthStream.Bake.Tests</RootNamespace>
+    <AssemblyName>EarthStream.Bake.Tests</AssemblyName>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\EarthStream.Bake\EarthStream.Bake.csproj" />
+    <ProjectReference Include="..\..\src\EarthStream.Core\EarthStream.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

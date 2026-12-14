@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- On-demand baker (design 10): COG reader, decoders, projections, HTTP range fetching, page bake.
+       No game types and no NuGet packages, so the mod, the out-of-game prefetch client and the tests
+       can all load it. Network code lives here, never in Core. -->
+  <PropertyGroup>
+    <RootNamespace>EarthStream.Bake</RootNamespace>
+    <AssemblyName>EarthStream.Bake</AssemblyName>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\EarthStream.Core\EarthStream.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="EarthStream.Bake.Tests" />
+  </ItemGroup>
+</Project>

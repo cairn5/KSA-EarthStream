@@ -83,3 +83,76 @@ Probable bug sites for aerials on demand and ladder matching (design 10 §1b):
 Ideas carried into the design:
 
 - A client that runs outside the game, so a player can request tiles ahead of time (for example overnight). Design 10 §7. (Oliver, 14 Dec.)
+
+### 10.2 HTTP range fetcher and caches
+
+**Commits:** in the 10.1-10.4 commit (see git log).
+
+**Files:** `src/EarthStream.Bake/Net/` (RangeFetcher.cs, RangeFetcherOptions.cs, HttpRangeSource.cs, DiskBlockCache.cs, MemoryLru.cs, HeaderCache.cs, CacheRootLock.cs, CacheStorage.cs); tests `tests/EarthStream.Bake.Tests/NetTests.cs`.
+
+**What it does:** `RangeFetcher` owns one HttpClient, a global concurrency cap (6), timeouts and retries with backoff and jitter (5xx, 408, 429 with Retry-After; no retry on other 4xx). 404, 403 and 410 are permanent and remembered for the session. Concurrent identical reads are coalesced into one request. Cache granularity is the exact requested range (url, offset, length), in memory (256 MB LRU) and on disk (2 GB LRU, files with magic, length and CRC32, written atomically). `HeaderCache` keeps opaque per-file blobs on disk. `CacheRootLock` stops two processes sharing a cache root. Offline mode still serves cache hits and fails only misses (a deliberate choice: cached pages keep showing).
+
+Disk layout: `<root>/cache.lock`, `<root>/net/<h2>/<hash>/<offset>-<length>.blk`, `<root>/hdr/<h2>/<hash>/<kind>.bin`, hash = first 32 hex of SHA-256 of the URL.
+
+**Review targets:** `RangeFetcher.ReadAsync` and `LoadAsync` (coalescing, removal from the in-flight map inside the lock); `FetchWithRetriesAsync` (retry classification); `ReadPartialAsync` (206 validation, Content-Range check); `DiskBlockCache` LRU and eviction.
+
+**Known issues:**
+- `Length` is learned only from a 206, 200 or 416 response and is not persisted; a disk hit alone does not set it.
+- The header cache has no cap and no versioning of its own: callers must put a version in their blobs.
+
+**Probable bug sites:**
+- Cancellation: a coalesced fetch runs on the fetcher's own shutdown token, so cancelling one caller only abandons its wait. Check no waiter can be left hanging and that an all-cancelled fetch cannot surface an exception later.
+- Dispose leaves the semaphore and shutdown source undisposed on purpose (background loads may still touch them). Check for use after dispose.
+- Eviction races: reads open with `FileShare.Delete` and treat vanished files as misses; a failed delete drops the entry from the index and leaves an orphan file uncounted until the next restart's scan, so the disk cap can be exceeded.
+- Disk recency is mirrored to file mtime on hits, best effort; the order after a restart comes from mtime.
+- A server that answers 200 to a range request: only the wanted slice is read, up to 32 MB, then a permanent error. Check the slice offset maths on the streamed body.
+
+**Known shortcuts:** ranges that overlap but are not identical do not share cache entries; one extra byte[] copy per hit; synchronous disk IO inside `Task.Run`; no per-host limit; no proxy handling; callers must not mutate returned memory (the memory cache stores the arrays).
+
+**Checks run:** build 0 warnings; 28/28 Net tests (in-process HttpMessageHandler; ranges, 206 validation, 404 remembered, 503 then success, 429 Retry-After, timeout, coalescing, memory and disk hits, cap eviction, corrupt file refetch, offline, lock refusal, truncated body, mismatched Content-Range, 200 ignoring Range, cancellation). One live read of 16 KB from the Copernicus DEM bucket (TIFF magic OK). Not verified: a real stalled socket, stale lock after a real process kill, non-S3 servers, non-Windows.
+
+### 10.3 Projections and datum shift
+
+**Commits:** in the 10.1-10.4 commit (see git log).
+
+**Files:** `src/EarthStream.Bake/Geo/` (Ellipsoid.cs, TransverseMercator.cs, Crs.cs, Helmert.cs, Georef.cs); tests `tests/EarthStream.Bake.Tests/GeoFixtures.cs`, `GeoProjectionTests.cs`, `GeoDatumTests.cs`; fixtures `tests/EarthStream.Bake.Tests/Fixtures/geo/make_geo_fixtures.py` and `geo_fixtures.json` (pyproj 3.8.0 / PROJ 9.8.1, and `esbaker.datum.Georef` itself).
+
+**What it does:** `Crs.FromEpsg` gives EPSG:4326, WGS84 UTM (32601-32660, 32701-32760), NAD83 UTM (26901-26923) and NAD83(2011) UTM (6330-6348 for zones 1N-19N, 6328 and 6329 for 59N and 60N). Transverse Mercator uses the Krüger series to 6th order. `Georef(epsg, shift, epoch)` mirrors `datum.py`: with `Itrf2014ToNad83_2011`, lat/lon at height 0 on GRS80 go to geocentric, through the 14-parameter time-dependent Helmert at the epoch, back to geodetic (height dropped), then the CRS's own projection; the inverse reverses each step. x is always easting or longitude.
+
+**Review targets:**
+- `Helmert.cs`: coordinate-frame convention, linearised rotation matrix `[[1,rz,-ry],[-rz,1,rx],[ry,-rx,1]]`, rotations in arc-seconds, scale in ppm, rates as `p + dp*(epoch - 2010)`, reverse as `R^T (X - T) / scale`.
+- Inverse geocentric: a 10-step iteration (PROJ uses a closed form).
+
+**Known issues:** none seen.
+
+**Probable bug sites:**
+- The Helmert convention is only checked at epochs 2023.0 and 2024.8. A rate-sign error would hide if both epochs happened to agree; check one far epoch (for example 2010.0 and 2030.0) against pyproj.
+- A shift applied with a non-NAD83 code (4326, 326xx) is allowed. Only the 4326 case was checked against PROJ; 32614 with a shift was reasoned, not tested. The page bake should only ever use the shift with NAD83 sources, so consider refusing it elsewhere.
+- Longitude wrap to [-180, 180) in UTM forward and inverse: zones 1 and 60 across the antimeridian are tested; check sources that straddle it.
+
+**Known shortcuts:** no state plane, no Albers (6350), no geographic NAD83 (4269, 6318), no UPS (polar).
+
+**Checks run:** build 0 warnings; 14 Geo tests: UTM against pyproj, worst 3.8e-9 m over 1210 points out to 3.5° off the central meridian; Georef with the shift against datum.py, worst 3.3e-9 m (82 points); round trips 4e-14° (UTM) and 3.6e-12° (Georef); Starbase shift at 2023.0 is +1.057 m east, -0.380 m north (1.123 m), at 2024.8 1.142 m; Krüger coefficient order check; FromEpsg on all 165 codes and 13 rejected.
+
+### 10.1 TIFF and COG reader
+
+**Commits:** in the 10.1-10.3 commit (see git log).
+
+**Files:** `src/EarthStream.Bake/Tiff/` (TiffTypes.cs, TiffParser.cs, GeoReference.cs, Codecs.cs, RasterBuffer.cs, CogLevel.cs, CogFile.cs); tests `tests/EarthStream.Bake.Tests/TiffTests.cs`, `TiffRealFileTests.cs`; fixtures `tests/EarthStream.Bake.Tests/Fixtures/make_fixtures.py`, `tiff/*.gtif` (17 files; `.gtif` because `.gitignore` ignores `*.tif`), `tiff/expected.json`, `real_files.json`.
+
+**What it does:** `CogFile.OpenAsync(IRangeSource)` reads the first 64 KB (then 16 KB chunks only if needed), parses classic TIFF and BigTIFF in both byte orders, follows the overview chain (mask IFDs skipped), and reads GeoTIFF keys into a GDAL-convention affine (`RasterTransform`, pixel corners, PixelIsPoint shifted half a pixel as GDAL does). Tile offset and byte-count arrays are read whole once per level, on first use, under a lock. `ReadTileAsync` decodes one padded tile; `ReadWindowAsync` assembles a window from concurrent tile reads, filling outside the image with NoData (or 0). Decode order: decompress (none, DEFLATE, LZW), then for predictor 3 the floating-point un-shuffle (no byte swap needed), otherwise a byte swap for big-endian files and then predictor 2. Output is always pixel-interleaved and little-endian. Unsupported compression throws `NotSupportedException` at tile read, so metadata stays readable.
+
+**Review targets:** `Lzw.Decode` (early-change width rule `next + 1 >= 1 << width`, the KwKwK overlap copy, truncation when output fills); `Predictors.UndoFloatingPoint` (plane order MSB first); `GeoKeys.Transform` PixelIsPoint with a ModelTransformation (follows GDAL; no fixture combines them); `ReadWindowAsync` offset maths for very large windows (int spans); `CogLevel` table loading under a lock, retried after a fault.
+
+**Known issues:**
+- Assumes a little-endian host (checked; throws otherwise).
+- A decoded tile shorter than its valid rows throws rather than padding.
+
+**Probable bug sites:**
+- HTTP sources whose `Length` is null until the first response: the header read of 64 KB on a file smaller than that, and any code that uses `Length` to clamp. Only local files (Length known) were tested.
+- Sparse tiles (byte count 0): the path exists, no fixture has one. WorldCover and Copernicus may have sparse tiles over the sea.
+- `ReadWindowAsync` for windows large enough to overflow int byte counts (a 12000 px 4-band uint16 level is 1.15 GB): callers must keep windows small; nothing enforces it.
+
+**Known shortcuts:** tile arrays fetched whole, not sliced (a 12000 px file at 256 px blocks has 2209 tiles, so about 35 KB of arrays: fine); no range coalescing across tiles; separate-plane tiles interleaved per pixel (slow, correct); a new byte[] per tile; strip images assume a short last strip; SubIFDs ignored; old-style LZW and bit depths below 8 not supported.
+
+**Checks run:** build 0 warnings; 14 Tiff tests. Every level of 16 fixtures byte-exact (SHA-256) against rasterio: uint8, uint16, int16, int32, float32, float64; predictors 1, 2, 3; none, DEFLATE, LZW; BigTIFF; big-endian classic and BigTIFF; separate planes; strips; an internal mask; a rotated ModelTransformation; PixelIsPoint. Transforms, EPSG, raster type and NoData match rasterio to 1e-9. 16-way parallel reads match sequential. Real local files byte-exact on several levels: NOAA 14632, NAIP 2024 (predictor 2), Copernicus N25W098 (predictor 3, PixelIsPoint), USGS 1 m (LZW, predictor 3); these tests skip when the files are absent. Mutation checks: flipping the float plane order or the LZW early-change rule fails several tests.
