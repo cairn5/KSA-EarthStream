@@ -40,11 +40,54 @@ Screens: `D:\KSAData\screens\20261215-14*`.
 - The low coastal scrub at LC-39A reads < 1 m canopy, so stock shrubs stay there.
 - Earth Index V7, 3DEP 1 m heights, GLO-30 heights: built, off by default, never flown by Oliver.
 
+## First: hitches (Oliver, 15 Dec, after flying the deploy)
+
+**Rule: the mod may only ever improve the experience. Slow loading is acceptable; hitches are not.** A page that arrives late shows its coarser parent; a frame that arrives late is a bug.
+
+- **Seen:** hitches remain when spinning the camera at high altitude or zoomed far out. Possibly worse with `onDemandVegetation = true`.
+- **Not yet measured.** The 15 Dec stutter work only covered 300 m flight (`stutter-low`). Do this before step 3 work:
+  1. Add a camera-spin driver scenario (heading sweep at 400 km, 50 km and 5 km; also a fast zoom-out). The driver has no continuous motion today; it may need a "sweep" pose type (several headings within one pose, a few frames apart).
+  2. Run it with `frameProbe = true`, vegetation off and on. Read the per-section times and the hitch attribution (gc / game / section).
+  3. Suspects: page selection at high altitude (the whole disc is in view; every rotation changes the wanted set); upload bursts (16 pages x 256 KB a frame); residency churn and the clip-stack update; `CoverageFillSource` composites; the vegetation window regenerating all Earth clutter on each update (the vegetation agent flagged this; the old mask textures go to the retire queue every update); GC from bake allocations (large-object heap).
+- **Then enforce a budget, not just fixes:** EarthStream's main-thread time per frame under ~1 ms steady and ~2 ms worst (p99), checked by a driver scenario that fails the gate when exceeded. Anything over budget gets time-sliced or moved to a worker: adaptive uploads per frame by measured cost, the clutter rebuild split across frames (or the mask updated in place instead of rebuilding Earth clutter), no main-thread work proportional to the number of visible pages.
+- **`onDemandVegetation` must become on by default** (Oliver: it is necessary), so its hitch cost has to be removed first.
+
 ## Step 3 goal
 
 Every place gets buildings from maps others already made (F10: no AI in the client), the way every place gets imagery: fetched on demand, baked, cached. At hand-baked sites (Starbase today) our own buildings (lidar roofs, photo materials) win, as the Starbase aerials win over Sentinel-2.
 
 **Design 08's words:** on demand, "existing footprints, generic heights"; F3 "the image wins over OSM... on demand, the image means the existing AI-traced footprints (Overture: OSM plus Microsoft and Google)"; "our own image checks run only at hand-baked sites".
+
+## Oliver's direction for step 3 (15 Dec)
+
+### Vegetation: from the images, fused with the canopy map
+
+- Today's tree mask (Meta/WRI canopy height, one threshold) is the floor. Step 3 should add scrub and trees **from the imagery** so they match the ground under them, with Meta's canopy height giving the height class.
+- **Height classes from Meta** (its low values are real information, not noise): e.g. 0.3-1 m low scrub, 1-3 m shrub, 3-8 m small trees, > 8 m trees. Each class maps to a different stock clutter type or density now, and to our own models in step 4.
+- **Placement from the image:** per-texel vegetation from the aerial or Sentinel-2 page (greenness/NDVI where there is NIR, texture, shadow) decides *where* within a canopy cell plants stand; Meta decides *how tall*. A fusion is fine; **Meta alone is the fallback** if the image pass is too slow.
+- F10 ("no AI in the client") still holds: this is signal processing in the baker (index, texture, thresholds), not a model. If a model ever proves necessary, it runs offline at hand-baked sites (F10) or needs Oliver's decision to relax F10.
+
+### Buildings: footprints from maps far away, from images close up, with mesh LODs
+
+- **Low detail (far, everywhere):** OSM/Overture footprints, generic heights (design 08), if faster.
+- **High detail (close, where aerials exist):** built from the images: the roof outline and colour from the aerial page, the height from 3DEP lidar nDSM where it exists (US) or from tags/area rules. Same F10 caveat: classical image processing in the client; detection models only offline.
+- **Mesh and texture LODs:** far = a solid block with one colour sampled from the imagery under the roof; middle = generic wall atlas by class; near = the roof textured straight from the aerial photo (the photo is already in the cache, so the roof matches the ground imagery exactly).
+
+### Night lights: in step 3, at two levels
+
+Research 03 (`docs/research/03-night-lights-design.md`) already has the shader side: KSA has no surface emissive term, so we add one in our Planet.frag splice, dimmed by atmosphere and cloud for free (they composite after), targets ~0.02-0.3 linear for towns and up to ~1-1.5 for cores and pads, under the bloom threshold.
+
+- **Low level (orbit to ~20 km): NASA Black Marble VNP46A4** (yearly, 15 arc-seconds, about 500 m). Licence: NASA open data, no restriction on redistribution; cite DOI 10.5067/VIIRS/VNP46A4.002.
+- **High level (below ~20 km): synthesised from OSM / step 3 data:** street lights along roads by class, lit windows on generated buildings (emissive in the building material, which needs the StaticObject.frag emissive patch research 03 notes), pads and car parks. Scale the synthesised light so each 500 m cell sums to Black Marble's radiance there (radiance-conserving downscale), so the two levels agree when they blend.
+- **Distribution to players (no account for them):**
+  1. Black Marble needs a free NASA Earthdata login to *download*, but not to redistribute. Oliver creates the account once (only he can); a tool in `tools/` downloads the 2025 VNP46A4 tiles that contain lit land, converts radiance to a log-encoded single-band COG (most of the planet is dark, so it compresses very well; estimate a few hundred MB for the world), with overviews.
+  2. Host that one COG publicly and let the client range-read it like Sentinel-2 (cache group `night`, delete button, prefetch tool). Hosting options, all free for open data: **source.coop** (where Earth Index V7 already lives; made for this), AWS Open Data Sponsorship, a GitHub release (2 GB per file limit) or Cloudflare R2 (free egress). Recommend source.coop.
+  3. Prototype first on NASA GIBS `VIIRS_Night_Lights` (no login, public tiles, but 2016 and tone-mapped, and Starbase reads 0), to build the shader and blending before the real data is hosted.
+- Open for Oliver: create the Earthdata account; pick the host; the year to ship (2025) and how often to refresh.
+
+### Step 4 (props) note
+
+Step 4 will need several vegetation types and roof/material types **by biome** (from WorldCover classes, latitude and a climate map such as Köppen-Geiger), not one global set: palms vs pines, desert scrub vs heath, terracotta vs metal roofs.
 
 ## The hard constraint (read research 06 §3.1 and the `Bind` notes)
 
@@ -57,7 +100,8 @@ Choosing between these is the first decision of step 3, with evidence from the g
 
 ## Suggested build order (draft design 11 first, as design 10 was)
 
-1. **Design 11** (`docs/research/11-ondemand-buildings-design.md`): source, tiling, mesh format, draw path, LOD, budgets, cache group, delete button, attribution. Agree it with Oliver before code.
+0. **Hitches first** (section above): spin scenario, measurements, a per-frame budget enforced by the gate, vegetation hitch-free and on by default.
+1. **Design 11** (`docs/research/11-ondemand-buildings-design.md`): buildings (source, tiling, mesh LODs, draw path, budgets), vegetation from images fused with Meta height classes, and night lights at both levels (data, hosting, shader). Agree it with Oliver before code.
 2. **Source:** Overture Maps buildings theme (GeoParquet on S3/Azure, ODbL for OSM-derived rows, CDLA-Permissive-2.0 for Microsoft/Google rows: check the current release's licence text and the attribution it requires). Needs a reader for GeoParquet by HTTP range (row groups by bbox; Overture partitions spatially). Alternatives: OSM vector tiles, Microsoft Global ML Building Footprints (per-quadkey CSV/GeoJSON), Google Open Buildings (CC BY 4.0 / ODbL). Pick per licence and range-request access; no account.
 3. **Heights:** Overture `height`/`num_floors` where present, else a generic rule by class and footprint area (design 08: "generic heights"). Optional later: 3DEP lidar nDSM in the US (we already read 3DEP 1 m for terrain in 10.9).
 4. **Bake:** footprints -> LoD1 extrusions (flat roofs; simple gables for small residential if cheap), per page (L15-L16 tiles?), into the cache like imagery pages, with the same scheduler lanes (camera, look-ahead, external) and the prefetch tool.
@@ -81,4 +125,6 @@ Choosing between these is the first decision of step 3, with evidence from the g
 2. Arena budget: how many triangles / MB of the shared buffer is acceptable?
 3. Overture (bigger, mixed licences) or OSM only (ODbL, sparser outside Europe/US)?
 4. Merge KSAStarship `feature/earthstream-ground` before step 3, after his flight notes?
-5. Turn `onDemandVegetation` on by default after he has flown with it?
+5. `onDemandVegetation` on by default once it is hitch-free (Oliver: it is necessary).
+6. Night lights: create the NASA Earthdata account; choose the public host (source.coop recommended).
+7. If image-based detection proves too weak with classical methods, relax F10 for a small permissive model in the client, or keep models offline at hand-baked sites?
