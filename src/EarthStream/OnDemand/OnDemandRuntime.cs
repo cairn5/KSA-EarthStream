@@ -29,7 +29,9 @@ internal static class OnDemandRuntime
     /// <summary>Local pack layers that an on-demand layer replaces (<c>onDemandReplacesLocal</c>), by the replacing layer.</summary>
     private static readonly Dictionary<string, string> Replaced = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["gulf_landsat202507"] = "ondemand_s2",
+        // gulf_landsat202507 stays: it sits under Sentinel-2 (priority 10 < 50) and only shows where Sentinel-2 fades
+        // out at sea, where its depth-darkened sea-bed fill (research 04, 14 Dec sea colour fix) is what should show.
+        // Replacing it brought back the sand-coloured sea from 300 m to 15 km (in game 15 Dec 01:56).
         ["starbase_noaa2022"] = "ondemand_aerial",
         ["starbase_naip2024"] = "ondemand_aerial",
     };

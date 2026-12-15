@@ -91,8 +91,9 @@ imageryOpacity = 1.0
 # Sources: Copernicus Sentinel data (Sentinel Hub 120 m mosaic, ESA WorldCover consortium), CC-BY 4.0; credits in the
 # "EarthStream on-demand" window.
 onDemand = true
-# true = leave out the local pack layers the on-demand layers replace: gulf_landsat202507 (by Sentinel-2) and, when
-# the on-demand aerial layer exists, starbase_noaa2022 and starbase_naip2024. Height layers always stay local.
+# true = leave out the local pack layers the on-demand layers replace: starbase_noaa2022 and starbase_naip2024 (by the
+# on-demand aerial layer, when it exists). gulf_landsat202507 always stays, under Sentinel-2, for its sea-bed fill.
+# Height layers always stay local.
 onDemandReplacesLocal = true
 # Fetch and bake aerial photos where published (NOAA, NAIP). Skipped with a log line if this build has no aerial layer.
 onDemandAerials = true
