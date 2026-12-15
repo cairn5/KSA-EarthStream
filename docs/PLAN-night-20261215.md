@@ -45,6 +45,22 @@ Causes, largest first:
 
 **Done when:** on the second pass no visible ground within 800 km shows the game's map, on the first pass L6 or better covers it, and no hitch is added.
 
+## A2. One constant level of detail (straight after A)
+
+Oliver, 15 Dec: detail should feather out over a radius from the vessel, and a new tile should fade in, so that it all looks like one constant level.
+
+Today: a new page fades in over 8 frames (about 0.1 s at 60 fps, so it reads as a pop), a removed page goes at once, and levels meet in a hard line along page edges.
+
+1. **Feather with distance.** Detail falls off smoothly with distance from the vessel (from the camera when there is none, or when it is far from the vessel). Each level blends into the next coarser one across a wide ring, and is fully blended out before its pages end, so no page edge is ever the border. Where the finer pages are missing, the blend follows what is loaded.
+2. **Fade in by time, not frames.** About 1 s per page, the same at any frame rate, shorter when the craft crosses a page faster than that. If several levels arrive together, they run as one fade, never as steps. With nothing under it, a page fades in over the game's map.
+3. **Fade out too.** A page that is leaving first blends back to its parent, then gives up its place. This needs a few places in the pool held back.
+4. **Colour.** The feather only hides a seam if both sides have the same colour, so the L8 to L9 match of A5 comes first.
+5. The same for night lights, road pages and aerials, where they use the same pages. Buildings already rise; trees get their fade in the list below.
+
+**Cost to check:** the blend samples two levels where it used to sample one, over much of the screen. Compare frame time with and without at 300 m, 10 km and 100 km.
+
+**Done when:** in a picture series from 100 km down to 1 km no straight page edge or ring can be seen, no page changes visibly between two pictures 0.1 s apart, and frame time grows by at most 0.3 ms.
+
 ## B. Night lights along the track
 
 - The same corridor for the region lights (L8), ahead, behind and to the sides; town lights (L10) only as far as the rate allows.
