@@ -10,6 +10,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\EarthStream.Bake\EarthStream.Bake.csproj" />
     <ProjectReference Include="..\..\src\EarthStream.Core\EarthStream.Core.csproj" />
+    <ProjectReference Include="..\..\tools\EarthStream.Prefetch\EarthStream.Prefetch.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Include="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />

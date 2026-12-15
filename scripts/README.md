@@ -184,3 +184,28 @@ powershell -ExecutionPolicy Bypass -File scripts\selftest.ps1
 This checks the profile guard (including a junction and an 8.3 name into a protected scratch
 folder), the junction refusal in deploys, the manifest sync, the process-tree kill and the live
 console capture. It runs in a scratch folder under `%TEMP%` and never starts the game.
+
+# Prefetch client (out of game)
+
+`tools/EarthStream.Prefetch` fills the on-demand cache before you fly: it lists the pages of an area or a route and bakes them
+through the scheduler's external lane into the same cache the game reads. No game is launched. Only one process may use a cache
+folder: with the game (or another prefetch run) holding it, the tool exits with code 2 and a message, and the game started
+second turns on-demand imagery off for that session (it logs "cache folder in use"; local and stock imagery stay).
+`status` and `--dry-run` only read and work either way.
+
+```powershell
+& dotnet run --project tools\EarthStream.Prefetch -- area --lat 25.99 --lon -97.15 --radius-km 50 --max-level 12 --dry-run
+& dotnet run --project tools\EarthStream.Prefetch -- area --lat 25.99 --lon -97.15 --radius-km 50 --max-level 12 --layers s2,aerial
+& dotnet run --project tools\EarthStream.Prefetch -- route --points "46.2,6.1;47.4,8.5;48.1,11.6" --corridor-km 5 --max-level 11
+& dotnet run --project tools\EarthStream.Prefetch -- status
+& dotnet run --project tools\EarthStream.Prefetch -- delete --group aerials      # worldcover | aerials | all
+```
+
+- Cache folder: `--cache-root <dir>`, else `cacheRoot` from `--mod-toml <file>` (empty = `<dataRoot>\cache`), else `D:\KSAData\cache`.
+  `--mod-toml` also supplies `cacheMaxGB`, `blockCacheMaxGB`, `fetchConcurrency` and `bakeThreads`; `--cache-max-gb` and `--threads` override them.
+- Layers: `s2` (Sentinel-2, L5..L12, the default) and `aerial` (NOAA/NAIP, L11..L18, up to L16 unless `--max-level` is given). `--min-level` defaults to 5.
+- Order: coarse level first, nearest the centre (or earliest along the route) first within a level. Pages already cached are skipped.
+- `--dry-run` prints pages per level, pages already cached, and estimated MB fetched and MB on disk (measured per-level figures; aerial figures are guesses), and warns if the request would not fit the page cap.
+- A progress line every 5 s: pages done/total, MB fetched, pages per second, ETA. Ctrl+C stops cleanly (running bakes are cancelled, no half-written pages); the same command resumes.
+- The run stops at the cache cap (exit 3) rather than evicting what it just baked, and stops if 24 pages in a row fail after retries (exit 4: network down).
+- Exit codes: 0 done, 1 bad command line, 2 cache in use, 3 cache cap reached, 4 some pages failed, 130 stopped.

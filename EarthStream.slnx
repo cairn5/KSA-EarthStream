@@ -16,6 +16,7 @@
     <Project Path="tests/EarthStream.Predict.Tests/EarthStream.Predict.Tests.csproj" />
   </Folder>
   <Folder Name="/tools/">
+    <Project Path="tools/EarthStream.Prefetch/EarthStream.Prefetch.csproj" />
     <Project Path="tools/ShaderCheck/ShaderCheck.csproj" />
   </Folder>
 </Solution>
