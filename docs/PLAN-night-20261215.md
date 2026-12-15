@@ -106,6 +106,40 @@ It stays off by default, and off in the main profile, until Oliver has said yes:
 3. **Do this after A3, and fly the set twice, with heights on demand off and on** (Oliver: control over the mesh may help the ocean masking). With the real ground, water is carved to 0.3 m below sea level out to the real coast, so the game's own ocean, waves and glint can reach it, and real land that the game has under water stands above it. Both parts are built (`WaterCoverageRule`, `heightsOceanMask`) but only checked at Starbase. If it holds elsewhere, the photo tricks at the coast (the water fill on game land) are only needed where heights are missing. It does not help lakes above sea level: the game draws no water there.
 4. Colour, for lakes and for coasts without heights: take the fill colour from the Sentinel-2 water nearby, blurred widely, instead of one constant.
 
+## C2. Buildings drawn further out
+
+Oliver, 15 Dec: the default draw distance could be higher, since baked buildings are cheap. Today: landmarks (the 40 biggest per km2) to 8 km, other large buildings to 4 km, small ones to 2 km.
+
+Baking makes them quick to load; what limits the distance is mesh memory (London fills 62 of 96 MB, Houston 36 MB) and drawing. Doubling every distance is about four times the memory.
+
+1. **Let the distance follow the memory:** one factor on all three ranges, as large as fits the budget, moving slowly. Quiet places then see much further with no new memory. Start from 20 / 8 / 3 km.
+2. **A light far version** for landmarks and large buildings: plain outline, no storeys, shared corners where possible. Measure the bytes per building.
+3. Far buildings rise out of the ground too, so nothing pops at the new edge. Roof lights should be visible as far as the towers are.
+4. Measure memory, frame time and hitches over London and Houston, by day and night. Do not raise the 96 MB before that: Oliver's card was at 7.4 of 8 GB.
+
+## C3. Aerial photos for Europe and beyond
+
+Today: the US, New Zealand's Mahia and a few more. Europe is Sentinel-2 at 10 m.
+
+1. **A JPEG decoder for TIFF** comes first: without it none of these can be read. Permissive licence or our own code.
+2. Then, in this order, each only after its licence page has been read:
+
+| Country | Photo | Found on 15 Dec | Still needed |
+|---|---|---|---|
+| Netherlands | 25 cm, 2024 | COG on source.coop, CC BY 4.0 | JPEG, Dutch grid |
+| Austria | 20 cm | COG, CC BY 4.0 | JPEG, EPSG:3035 |
+| Switzerland | 10 cm | COG | JPEG, Swiss grid, licence |
+| Germany | 20 cm | by state; at least one as COG, CC BY 4.0 | list per state |
+| France, French Guiana (Kourou) | 20 cm | open licence; archives to download, or a JPEG tile service | check the tile service's terms |
+| England (London) | unknown | open licence; ECW files in zips | convert and host ourselves |
+| Spain, Italy, Nordics, Poland, Luxembourg, Estonia | | not checked enough | search |
+
+3. Look at Mapterhorn Imagery: an open project gathering Europe's official aerial photos into one tile set. If it already has tiles, it replaces most of the table. Not ready as of the last news found.
+4. Outside Europe (Japan, Canada, Australia, Brazil): list sources only.
+5. The colour match and the fade at the photo's edge are the ones the US photos already use.
+
+London comes last by this list, although it is a test city: its photos need our own hosting, which waits for Oliver's go-ahead to publish on source.coop.
+
 ## D. A start on props and launch sites (only once A has passed)
 
 - **Props (step 4):** cars and containers, two detail levels, made by script, drawn through the building mesh arena. First on the car parks of the Overture map. Tonight at most: meshes, placement and tests, off by default.
