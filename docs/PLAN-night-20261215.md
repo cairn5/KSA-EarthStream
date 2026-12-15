@@ -77,7 +77,14 @@ Oliver, 15 Dec: "are we just grabbing images, or terrain / mesh? I want a test t
 
 Today: images come from anywhere on Earth. Real ground shape comes only from the hand-baked Starbase heights; everywhere else the game's own 2.4 km height map is the ground. Heights on demand exist but are off: Copernicus GLO-30 (30 m, worldwide, `onDemandHeights`) flew once on the test profile at Starbase; USGS lidar (1 m, where published in the lower 48 states, `onDemandHeights3dep`) has never run in the game.
 
-**Goal** (Oliver, same evening): stock gets the feel but is too soft. Somewhat better elevation everywhere, by one general rule; no tuning per landmark, and it need not be accurate everywhere. So: GLO-30 worldwide is the work, the canyon is only the test, and lidar is left for later. Second check with the same settings, nothing adjusted: the Alps and one flat place (Houston). Find out how much of the game's own small-scale relief is lost where our heights take over; if the ground looks smoother close up than stock, keep that relief on top, below 30 m.
+**Goal** (Oliver, same evening): stock gets the feel but is too soft. Somewhat better elevation everywhere, by one general rule; no tuning per landmark, and it need not be accurate everywhere. So: one worldwide 30 m source is the work, the canyon is only the test, and lidar is left for later. Second check with the same settings, nothing adjusted: the Alps and one flat place (Houston). Find out how much of the game's own small-scale relief is lost where our heights take over; if the ground looks smoother close up than stock, keep that relief on top, below 30 m.
+
+**Source: GEDTM30 v1.2 instead of GLO-30** (Oliver: treetops in the ground are not ideal). Modelled ground without trees and buildings, 30 m, CC BY 4.0, one cloud-optimised GeoTIFF on `s3.opengeohub.org`. Read on 15 Dec at seven places against GLO-30 (median difference): redwoods -14 m, Amazon -11 m, Grand Canyon -2 m, Eiger 0 m, with the mean slope in the mountains unchanged.
+
+- **It does not clear tall city centres:** downtown Houston still reaches 64 m (GLO-30: 65 m), the City of London 57 m (63 m). One rule for that: where the WorldCover land map we already read says built-up, take a low, smoothed value of the surroundings, on gentle ground only.
+- Covers 65 S to 85 N. GLO-30 stays for the rest and for gaps.
+- Its blocks are 2048 x 2048 floats, so larger to fetch and decode than GLO-30's: measure. The file's scale tag (0.1) is wrong, the values are metres.
+- Not used: FABDEM and FathomDEM (licence). Kept in mind for coasts: DeltaDTM (CC BY 4.0, low coastal land).
 
 1. Scenario `grand-canyon`, test profile, `onDemandHeights` on, lidar off: Mather Point on the South Rim (36.06 N, 112.11 W) from 100 km, 20 km and 3 km, at the rim, and down at the river by Phantom Ranch. First with the stock heights, for a before and after.
 2. Check: rim about 2,170 m and river about 750 m, so a drop of some 1,400 m; walls without steps, spikes or holes; the photo lying on the right slopes; trees and buildings standing on the new ground; the physics ground matching the drawn one.
