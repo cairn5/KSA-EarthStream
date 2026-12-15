@@ -1,5 +1,8 @@
 namespace EarthStream.Core.Clutter;
 
+/// <summary>Which plants an ecotype of EarthStream's own fills in from the canopy map; None = thin the game's.</summary>
+public enum ClutterFill { None, Forest, Scrub }
+
 /// <summary>
 /// Per-ecotype thinning policy, packed into one uint for the EcotypeData UBO's spare <c>Padding2</c>
 /// (mod/Shaders/EarthStreamClutter.glsl): bits 0-7 lo, 8-15 hi, 16-23 cap (each /255), bit 24 enabled, bit 25 "ignore
@@ -11,9 +14,14 @@ namespace EarthStream.Core.Clutter;
 /// map, <see cref="ClutterRegion.Vegetation"/>): the canopy map says where real trees stand, so a forest keeps its full
 /// stock density there (1), while the hand-baked masks keep their own caps. Negative: this ecotype ignores vegetation
 /// regions altogether (grass: a canopy map cannot see grass), so the regions below them, or stock, decide.</para>
+/// <para><paramref name="Fill"/> other than None turns the rule round: nothing is kept but what the canopy map's density asks
+/// for (<see cref="ClutterReplay.FillRamp"/>), and nothing where no canopy map is. Packed as lo 255, hi 0, which no
+/// thinning policy has, with the kind in the cap's byte.</para>
 /// </summary>
-public readonly record struct ClutterPolicy(float Lo, float Hi, float Cap, bool Enabled, float VegetationCap = 1f)
+public readonly record struct ClutterPolicy(float Lo, float Hi, float Cap, bool Enabled, float VegetationCap = 1f, ClutterFill Fill = ClutterFill.None)
 {
+    public static ClutterPolicy Filling(ClutterFill fill) => new(1, 0, 0, true, 1, fill);
+
     public const uint EnabledBit = 1u << 24;
     public const uint VegetationSkipBit = 1u << 25;
     public const int VegetationCapShift = 26;
@@ -26,6 +34,7 @@ public readonly record struct ClutterPolicy(float Lo, float Hi, float Cap, bool 
 
     public uint Pack()
     {
+        if (Fill != ClutterFill.None) return 255u | ((uint)Fill << 16) | EnabledBit;
         uint lo = Quantise(Lo), hi = Quantise(Hi), cap = Quantise(Cap);
         if (hi <= lo)
             hi = Math.Min(lo + 1, 255u);
@@ -37,7 +46,7 @@ public readonly record struct ClutterPolicy(float Lo, float Hi, float Cap, bool 
         return word | (inv << VegetationCapShift);
     }
 
-    public static ClutterPolicy Unpack(uint word) => new(
+    public static ClutterPolicy Unpack(uint word) => (word & 0xFFFF) == 0xFF ? Filling((ClutterFill)((word >> 16) & 0xFF)) : new(
         (word & 0xFF) / 255f, ((word >> 8) & 0xFF) / 255f, ((word >> 16) & 0xFF) / 255f, (word & EnabledBit) != 0,
         (word & VegetationSkipBit) != 0 ? -1f : 1f - (word >> VegetationCapShift) / VegetationCapSteps);
 
@@ -189,11 +198,19 @@ public static class ClutterReplay
             float st = g.ClampedStrength;
             float cap = g.Vegetation ? Math.Clamp(p.VegetationCap, 0f, 1f) : p.Cap;
             float ramp = g.Vegetation ? Smoothstep(ClutterRegion.VegetationLo, ClutterRegion.VegetationHi, density) : Smoothstep(p.Lo, hi, density);
-            keep += left * cov * (1f - st * (1f - cap * ramp));
+            keep += left * cov * (p.Fill != ClutterFill.None ? (g.Vegetation ? st * FillRamp(p.Fill, density) : 0f) : 1f - st * (1f - cap * ramp));
             left *= 1f - cov;
         }
-        return keep + left;
+        return p.Fill != ClutterFill.None ? keep : keep + left;
     }
+
+    /// <summary>
+    /// Share of a filling ecotype's grid that grows at a canopy density: 0.6 is closed shrub, above it trees
+    /// (VegetationLayer's two tiers). Shrubs thin out under closed forest.
+    /// </summary>
+    public static float FillRamp(ClutterFill fill, float density) => fill == ClutterFill.Forest
+        ? Smoothstep(0.5f, 0.8f, density)
+        : Smoothstep(0.05f, 0.45f, density) * (1f - 0.7f * Smoothstep(0.65f, 0.9f, density));
 
     private static (float, float) Lerp((float, float) a, (float, float) b, float f) =>
         (a.Item1 + (b.Item1 - a.Item1) * f, a.Item2 + (b.Item2 - a.Item2) * f);

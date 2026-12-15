@@ -128,6 +128,7 @@ internal static class ClutterRuntime
         harmony.Patch(buildEcotypeData, postfix: new HarmonyMethod(typeof(ClutterRuntime), nameof(BuildEcotypeDataPostfix)));
         harmony.Patch(dispose, postfix: new HarmonyMethod(typeof(ClutterRuntime), nameof(DisposePostfix)));
         harmony.Patch(buildFrame, postfix: new HarmonyMethod(typeof(ClutterRuntime), nameof(BuildFrameResourcesPostfix)));
+        ForestEcotypes.Install(harmony, config);
         _installed = true;
         Status = Enabled ? "waiting for the clutter renderer" : "installed, off (clutterMask = false)";
         Log.Info($"Clutter mask hooks installed ({(Enabled ? "on" : "off")}); masks from {pyramid}.");
@@ -331,7 +332,8 @@ internal static class ClutterRuntime
                     Status = $"stock ({why})";
                 return;
             }
-            ClutterPolicy policy = PolicyFor(ecotype);
+            ClutterFill fill = ForestEcotypes.FillOf(ecotype);
+            ClutterPolicy policy = fill != ClutterFill.None ? ClutterPolicy.Filling(fill) : PolicyFor(ecotype);
             if (!policy.Enabled)
             {
                 Applied.Remove(__instance);
@@ -340,6 +342,7 @@ internal static class ClutterRuntime
             }
             __result.TextureHandles.Padding1 = (uint)_gpu!.DirectoryHandle + 1u;
             __result.TextureHandles.Padding2 = policy.Pack();
+            if (fill != ClutterFill.None) ForestEcotypes.Apply(ref __result);
             Applied.AddOrUpdate(__instance, ecotype);
             AppliedEcotypes = CountApplied();
             Status = $"active on {AppliedEcotypes} ecotype(s), {_gpu.Regions.Count} mask(s)";

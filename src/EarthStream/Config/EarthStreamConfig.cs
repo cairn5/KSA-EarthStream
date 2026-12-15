@@ -320,6 +320,16 @@ public sealed record EarthStreamConfig
     /// </summary>
     public bool OnDemandVegetation { get; init; } = true;
 
+    /// <summary>
+    /// Fill forest and scrub with plants of our own where the canopy map has them, between the game's sparse ones
+    /// (design 11 §4). Needs <see cref="OnDemandVegetation"/>. Read when the game loads.
+    /// </summary>
+    public bool ForestFill { get; init; } = true;
+
+    /// <summary>Grid spacing of the filling trees, m, and how far from the camera they stand, m. Memory grows with (range / spacing) squared.</summary>
+    public double ForestSpacingM { get; init; } = 10;
+    public double ForestRangeM { get; init; } = 3500;
+
     /// <summary>Edge of the vegetation window in L13 pages (about 1.1 km each): 14 = about 15 km, ~23 MB of VRAM.</summary>
     public int VegetationWindowPages { get; init; } = 14;
 
@@ -601,6 +611,15 @@ public sealed record EarthStreamConfig
                     break;
                 case "onDemandVegetation":
                     config = config with { OnDemandVegetation = ReadBool(key, value, config.OnDemandVegetation, warnings) };
+                    break;
+                case "forestFill":
+                    config = config with { ForestFill = ReadBool(key, value, config.ForestFill, warnings) };
+                    break;
+                case "forestSpacingM":
+                    config = config with { ForestSpacingM = Math.Clamp(ReadFloat(key, value, (float)config.ForestSpacingM, warnings), 6f, 30f) };
+                    break;
+                case "forestRangeM":
+                    config = config with { ForestRangeM = Math.Clamp(ReadFloat(key, value, (float)config.ForestRangeM, warnings), 500f, 5500f) };
                     break;
                 case "vegetationWindowPages":
                     config = config with { VegetationWindowPages = ReadInt(key, value, config.VegetationWindowPages, 4, 24, warnings) };

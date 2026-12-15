@@ -269,6 +269,42 @@ public static class ClutterTests
     }
 
     [Test]
+    public static void AFillingPolicyPacksAndIsNeverAThinningOne()
+    {
+        foreach (var fill in new[] { ClutterFill.Forest, ClutterFill.Scrub })
+            Assert.Equal(ClutterPolicy.Filling(fill), ClutterPolicy.Unpack(ClutterPolicy.Filling(fill).Pack()));
+        for (float lo = 0; lo <= 1; lo += 0.125f)
+            for (float hi = 0; hi <= 1; hi += 0.125f)
+                Assert.Equal(ClutterFill.None, ClutterPolicy.Unpack(new ClutterPolicy(lo, hi, 0.5f, true).Pack()).Fill);
+    }
+
+    [Test]
+    public static void TreesFillForestAndShrubsFillScrub()
+    {
+        static float Trees(float d) => ClutterReplay.FillRamp(ClutterFill.Forest, d);
+        static float Shrubs(float d) => ClutterReplay.FillRamp(ClutterFill.Scrub, d);
+        Assert.Equal(0f, Trees(0.3f));
+        Assert.Equal(1f, Trees(0.9f));
+        Assert.Equal(0f, Shrubs(0f));
+        Assert.Equal(1f, Shrubs(0.55f));
+        Assert.True(Shrubs(1f) is > 0.2f and < 0.4f, "some undergrowth in closed forest");
+    }
+
+    [Test]
+    public static void FillingPlantsStandOnlyUnderTheCanopyMap()
+    {
+        ClutterMask canopy = Uniform(3, 12, 400000, 240000, 8, 8, 230, 255), half = Uniform(3, 12, 400000, 240000, 8, 8, 230, 128);
+        ClutterRegion photo = RegionOf(canopy, 100, "photo"), veg = RegionOf(canopy, 50, "veg") with { Vegetation = true };
+        Vec3d d = TexelDir(canopy, 4, 4);
+        ClutterPolicy forest = ClutterPolicy.Filling(ClutterFill.Forest);
+        Assert.Near(1, Keep([veg], [canopy], d, forest), 1e-5);
+        Assert.Near(0, Keep([photo], [canopy], d, forest), 1e-6, "a photo mask plants nothing");
+        Assert.Near(0, Keep([photo, veg], [canopy, canopy], d, forest), 1e-6, "and wins where it lies over the canopy map");
+        Assert.Near(0, Keep([], [], d, forest), 1e-6, "no mask, no plants");
+        Assert.Near(128 / 255.0, Keep([veg], [half], d, forest), 1e-4, "half covered");
+    }
+
+    [Test]
     public static void HashIsUniformAndDecorrelated()
     {
         var bins = new int[16];

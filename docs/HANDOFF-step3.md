@@ -61,7 +61,7 @@ Design: `docs/research/11-ondemand-buildings-design.md`. Notes: `docs/reviews/st
 |---|---|
 | Mesh arena, map reader, roads | Built and flown on the test profile. |
 | Buildings | Built and tested offline, **not flown yet**. |
-| Dense plants | Next. |
+| Dense plants | Built and tested offline, **not flown yet**. |
 | Night lights, photo roofs, AI model | After that. |
 
 **Where to test** (Oliver, 15 Dec): the game's own launch sites (LC-39A, Vandenberg, Starbase, Kourou, Mahia, Baikonur), London for a dense city, Houston for a spread-out one.

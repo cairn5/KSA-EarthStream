@@ -8,7 +8,9 @@
 // Parameters arrive in the per-ecotype EcotypeData UBO fields the game leaves unused:
 //   textureHandles.padding1 = bindless handle of the 16x1 RGBA32F region directory + 1 (0 = EarthStream off: stock)
 //   textureHandles.padding2 = policy: bits 0-7 lo, 8-15 hi, 16-23 cap (each /255), bit 24 enabled, bit 25 skip
-//                             vegetation regions, bits 26-31 (1 - vegetation cap) * 63
+//                             vegetation regions, bits 26-31 (1 - vegetation cap) * 63. lo 255 with hi 0 marks one of
+//                             EarthStream's own plant kinds (cap byte 1 trees, 2 shrubs): it grows only where a
+//                             vegetation region asks for it (EsClutterFillRamp) and nowhere else.
 // Directory texel 2r = (face, level, x0, y0), 2r+1 = (width, height, mask handle, strength); regions in layer priority
 // order, face -1 ends the list. Strength 0..1 scales how far a layer thins: 1 applies the policy in full, 0 is stock;
 // a vegetation region (the on-demand canopy-map window) carries strength + 2, uses the vegetation cap instead of the
@@ -33,8 +35,16 @@ vec2 EsCmPremul(uint handle, ivec2 p)
     return vec2(s.r * s.g, s.g);
 }
 
+// Share of an own plant kind's grid that grows at a canopy density (0.6 = closed shrub, above it trees).
+float EsClutterFillRamp(uint fill, float density)
+{
+    if (fill == 1u)
+        return smoothstep(0.5, 0.8, density);
+    return smoothstep(0.05, 0.45, density) * (1.0 - 0.7 * smoothstep(0.65, 0.9, density));
+}
+
 // Fraction of the stock candidates kept at a CCF direction: 1 = stock density, 0 = none.
-float EsClutterKeepFraction(uint directory, vec3 dir, float lo, float hi, float cap, float vegCap, bool vegSkip)
+float EsClutterKeepFraction(uint directory, vec3 dir, float lo, float hi, float cap, float vegCap, bool vegSkip, uint fill)
 {
     int face;
     vec2 uv = DirectionToCubemap(dir, face);
@@ -73,10 +83,13 @@ float EsClutterKeepFraction(uint directory, vec3 dir, float lo, float hi, float 
         float c = veg ? vegCap : cap;
         // The canopy map's density is canopy cover, not a photo's greenness: its own fixed ramp, not the ecotype's.
         float ramp = veg ? smoothstep(0.15, 0.5, density) : smoothstep(lo, hi, density);
-        keep += left * s.y * (1.0 - st * (1.0 - c * ramp));
+        if (fill != 0u)
+            keep += veg ? left * s.y * st * EsClutterFillRamp(fill, density) : 0.0;
+        else
+            keep += left * s.y * (1.0 - st * (1.0 - c * ramp));
         left *= 1.0 - s.y;
     }
-    return keep + left;                               // ground no imagery covers keeps the stock density
+    return fill != 0u ? keep : keep + left;                         // ground no imagery covers keeps the stock density
 }
 
 // Own per-instance uniform number in [0, 1), independent of the stock hash24 draws: two rounds of an integer
@@ -107,6 +120,7 @@ bool EsClutterKeep(uint directoryPlusOne, uint policy, vec3 dir, uvec2 hashCoord
     float cap = float((policy >> 16) & 0xFFu) / 255.0;
     bool vegSkip = (policy & (1u << 25)) != 0u;
     float vegCap = 1.0 - float(policy >> 26) / 63.0;
-    float k = EsClutterKeepFraction(directoryPlusOne - 1u, dir, lo, hi, cap, vegCap, vegSkip);
+    uint fill = (policy & 0xFFFFu) == 0xFFu ? (policy >> 16) & 0xFFu : 0u;
+    float k = EsClutterKeepFraction(directoryPlusOne - 1u, dir, lo, hi, cap, vegCap, vegSkip, fill);
     return EsClutterHash01(hashCoord) < k;
 }

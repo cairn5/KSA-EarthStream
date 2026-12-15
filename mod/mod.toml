@@ -160,6 +160,12 @@ clutterOther = [0.30, 0.70, 1.0]
 # clutter whose range the change reaches. On since 15 Dec (measured: no hitches while the window moves).
 # Cost: about 1 MB fetched and 10 KB of disk per 1 km page.
 onDemandVegetation = true
+# true = fill forest and scrub with extra trees and shrubs (the game's own models) as densely as the canopy map says. The
+# game alone plants a tree every 18 m at best and none below 7 m above sea level. Read when the game loads.
+forestFill = true
+# Their grid, m (6..30), and how far they reach, m (500..5500). Video memory grows with (reach / grid) squared: ~100 MB here.
+forestSpacingM = 10.0
+forestRangeM = 3500.0
 # The window's edge in L13 pages, 4..24 (14 = about 15 km square, ~46 MB of video memory).
 vegetationWindowPages = 14
 # No tree-mask bakes or window moves above this height over the ground, km (clutter is not drawn far above it).

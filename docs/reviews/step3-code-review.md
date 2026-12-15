@@ -116,3 +116,32 @@ The slowest block took 24 ms to build, on a bake thread. Before the three kinds 
 
 - **Nothing here has been flown.** Planned for the night of 15 Dec: the look of the texture in the game's light, shadows, frame time over London, and the swap of blocks.
 - `building_part` (towers on a podium) is not read: such a building is one block at its full height.
+
+## 6. Dense plants (15 Dec)
+
+### Why forest looked thin
+
+The game plants a tree every 18.3 m at best, then thins that by a random pattern, by altitude (none below 7 m above sea level, so none in most of Florida) and by biome. Our mask could only take more away.
+
+### What was built
+
+- `ForestEcotypes`: two plant kinds of our own, made of the game's models. Trees on a 10 m grid to 3.5 km (three small kinds and one tall), shrubs on a 4 m grid to 600 m. No pattern, altitude or biome rule: only the canopy map decides.
+- A "fill" mode in `EarthStreamClutter.glsl` and its C# replay: the share of the grid that grows follows the canopy density. Below 0.6 the map shows shrub, above it trees, so no page had to be baked again.
+- Config `forestFill` (on), `forestSpacingM`, `forestRangeM`. Read when the game loads.
+
+### Decisions
+
+- **The game's own plants are not packed closer.** That would cost memory over their whole 5.5 km and renumber them.
+- **Only the canopy map fills.** The hand-baked Starbase masks come from photo greenness and were tuned for few trees; where they apply, nothing is added.
+- **Fail-safe:** the new kinds carry a black distribution texture, which plants nothing. It is swapped for a white one only when our shader is in place.
+- Saves: the game writes a list of felled plants per kind and, in this build, does not read it back, so a save without the mod is unharmed.
+
+### Expected, from the model sizes
+
+Trees have crowns of 8 to 18 m, so a full grid covers about 70 to 75 % of the ground, plus the game's own trees. About 100 MB of video memory. Trees beyond a few hundred metres are 16 triangles each.
+
+### Not checked yet
+
+- **Not flown.** Planned for the night of 15 Dec: look, frame time, and the cost of regrowing the plants when the mask window moves.
+- Scrub under 1 m (LC-39A) cannot come from this map: its heights are whole metres. The photo's greenness would have to give it.
+- Beyond 3.5 km only the game's sparse trees stand on the forest photo.

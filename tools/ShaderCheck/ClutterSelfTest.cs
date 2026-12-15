@@ -195,6 +195,7 @@ internal static class ClutterSelfTest
         check(placement.GetProperty("CelestialId") != null && placement.GetProperty("EcotypeId") != null,
             "GroundClutterPlacementData exposes CelestialId and EcotypeId");
         check(Sig(renderer, "BuildFrameResources") == "Void BuildFrameResources()", $"GroundClutterRenderer: {Sig(renderer, "BuildFrameResources")}");
+        check(Sig(renderer, "PopulatePlanetData") == "Void PopulatePlanetData()", $"GroundClutterRenderer: {Sig(renderer, "PopulatePlanetData")} (forest fill)");
         foreach (string field in new[] { "PlanetPlacementData", "PlanetEcotypeRenderData", "PlanetPhysicalData" })
             check(renderer.GetField(field) != null, $"GroundClutterRenderer.{field} is a public field");
         check(Sig(renderData, "PopulateEcotypeDataBuffer") == "Void PopulateEcotypeDataBuffer(StagingPool, CommandBuffer)"
