@@ -1,0 +1,176 @@
+{
+ "lossy_photo_q5": {
+  "width": 300,
+  "height": 250,
+  "sha256": "0e8b7f58705b2e2829265d340a28736a63b75fdd137fdf0a961cd99a65961483",
+  "bytes": 3024
+ },
+ "lossy_photo_q40": {
+  "width": 300,
+  "height": 250,
+  "sha256": "67cb57e497d1161fd7ce8f1c9593bfd1cce11a1efe35cf95b0946fa51de7e729",
+  "bytes": 7808
+ },
+ "lossy_photo_q75": {
+  "width": 300,
+  "height": 250,
+  "sha256": "5c9e4bdd34f58e838d231ae32df4dc7f4047559e30149d8ce39014caf5d422af",
+  "bytes": 12920
+ },
+ "lossy_photo_q95": {
+  "width": 300,
+  "height": 250,
+  "sha256": "3ce0b5cdffd38bec9e7aeaeb363a9360b6cae3c39560c858071e3bf4d69805f8",
+  "bytes": 35442
+ },
+ "lossy_photo_q100": {
+  "width": 300,
+  "height": 250,
+  "sha256": "41497b1071eb39efb2f2c62b7da706e54f27d6131f0a6fb36330b20b1f42d5e8",
+  "bytes": 46442
+ },
+ "lossy_photo_m0": {
+  "width": 300,
+  "height": 250,
+  "sha256": "55654cdb0fb5f959da347f95db0668356a84b70194bda931c5da5bf69c16c209",
+  "bytes": 18156
+ },
+ "lossy_photo_m6": {
+  "width": 300,
+  "height": 250,
+  "sha256": "374b2c9ebf3e04b40eba7e4d88529536a0f7792859d53e72bec1626427013501",
+  "bytes": 9460
+ },
+ "lossy_odd_37x23": {
+  "width": 37,
+  "height": 23,
+  "sha256": "9e6570aa27666db11128b832d184969019c96b3e421e298a5b8042e66b6d6fd0",
+  "bytes": 188
+ },
+ "lossy_odd_1x1": {
+  "width": 1,
+  "height": 1,
+  "sha256": "adb810133c2cb2d92f3bfc2b76d5a58695a7824e51ba440a20ec6ba921e5c003",
+  "bytes": 48
+ },
+ "lossy_odd_2x17": {
+  "width": 2,
+  "height": 17,
+  "sha256": "58ee497bf8c524df7a39b063830d3897642ac9de0d237e550fb9892ca0e56e3b",
+  "bytes": 80
+ },
+ "lossy_noise_q50": {
+  "width": 80,
+  "height": 64,
+  "sha256": "00235459c0c1658a871bdbf0387f2d54ed7fb8bf92b621f614c9d2f0a7e207b3",
+  "bytes": 2974
+ },
+ "lossy_gradient": {
+  "width": 131,
+  "height": 97,
+  "sha256": "7bd65984358788b9fd0a498a2ff3955d522976e528291abd855a851b21722e86",
+  "bytes": 666
+ },
+ "lossy_alpha_q80": {
+  "width": 300,
+  "height": 250,
+  "sha256": "9a1e53fb69e7324e645cd2cc2caf88c7a29eaa94fe550e5063fbdaac1d2cfdc8",
+  "bytes": 20830
+ },
+ "lossy_alpha_aq50": {
+  "width": 300,
+  "height": 250,
+  "sha256": "fd03595e320089e3811dfc0686482e27eb8a1621d96dace25eeece2c02edc764",
+  "bytes": 17252
+ },
+ "lossy_alpha_m6": {
+  "width": 300,
+  "height": 250,
+  "sha256": "9c0c6bb3192fbfbe5b4652de57ce8332dbd51945d31e71ee5895ced42b447c52",
+  "bytes": 10866
+ },
+ "gradient_rgba": {
+  "width": 131,
+  "height": 97,
+  "sha256": "4ac3e70e63a5d1b0abbe1cfe31255c905d189d32588efec925c5b20ae5c59e63",
+  "bytes": 70
+ },
+ "noise_rgba": {
+  "width": 80,
+  "height": 64,
+  "sha256": "2bd446088d75f84fca835556fbab57aff093e0a7c700d9f076d04f20c3986d0d",
+  "bytes": 20596
+ },
+ "alpha_holes_exact": {
+  "width": 131,
+  "height": 97,
+  "sha256": "08071da1a3e2d087516e6bb04b4c93c6d84861560f1dd7041f22648cd698be45",
+  "bytes": 84
+ },
+ "palette2": {
+  "width": 131,
+  "height": 97,
+  "sha256": "3f56dd43b0596fca6089f916d11f505a130e608fd5eb66ad19d78abf99288502",
+  "bytes": 212
+ },
+ "palette4": {
+  "width": 131,
+  "height": 97,
+  "sha256": "3f93d06f375231e6df217f7c1529ebfd0925ca4c192aa9ff46de69254372efe3",
+  "bytes": 662
+ },
+ "palette13": {
+  "width": 131,
+  "height": 97,
+  "sha256": "7a7a51f600b78cbf291c80adc6646e5430fba20cb67ed611ffe48ac548296376",
+  "bytes": 1300
+ },
+ "palette200": {
+  "width": 131,
+  "height": 97,
+  "sha256": "dd4ebff227d0e599b121ad5c77c24efd2f9c35a901cdb705985b00bf79f747c6",
+  "bytes": 7236
+ },
+ "photo_m0": {
+  "width": 300,
+  "height": 250,
+  "sha256": "a1f3c80fe92c6655544d5c1a14d388e0e8faabaff7a3f54bbdb3620988cba32a",
+  "bytes": 130646
+ },
+ "photo_m3": {
+  "width": 300,
+  "height": 250,
+  "sha256": "a1f3c80fe92c6655544d5c1a14d388e0e8faabaff7a3f54bbdb3620988cba32a",
+  "bytes": 118276
+ },
+ "photo_m6": {
+  "width": 300,
+  "height": 250,
+  "sha256": "a1f3c80fe92c6655544d5c1a14d388e0e8faabaff7a3f54bbdb3620988cba32a",
+  "bytes": 114898
+ },
+ "one_pixel": {
+  "width": 1,
+  "height": 1,
+  "sha256": "1f14bd8e308ebe9dc78751dce7a329816030429b5a647e0299bf7f1060422d31",
+  "bytes": 38
+ },
+ "thin_row": {
+  "width": 131,
+  "height": 1,
+  "sha256": "a6781a70b7f71495817182ba8ffb55393eec22f811e91bddcb6fae46b537ab29",
+  "bytes": 46
+ },
+ "thin_column": {
+  "width": 1,
+  "height": 97,
+  "sha256": "2e68f80860cc8b1e5c694e3d755cf0193a33af0e8047fbf8a065f03b1b13f851",
+  "bytes": 48
+ },
+ "big_513x517": {
+  "width": 517,
+  "height": 513,
+  "sha256": "053aed958835bfb5d97ef5602ef361442252816030f3e35b7598c9e328499238",
+  "bytes": 262
+ }
+}

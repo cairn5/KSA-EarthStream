@@ -177,10 +177,12 @@ public static class GeoProjectionTests
             }
             count++;
         }
-        Assert.Equal(1 + 21 + 23 + 60 + 60, count);
+        Assert.Equal(1 + 1 + 21 + 23 + 60 + 60, count);
+        var nztm = Crs.FromEpsg(2193);
+        Assert.True(nztm is TransverseMercatorCrs && nztm.Datum == GeodeticDatum.Nzgd2000 && ReferenceEquals(nztm.Ellipsoid, Ellipsoid.Grs80), "EPSG:2193 is NZTM2000 on GRS80");
         Assert.Equal(14, ((UtmCrs)Crs.FromEpsg(6343)).Zone);
         Assert.Equal(-99.0, ((UtmCrs)Crs.FromEpsg(6343)).CentralMeridianDeg);
-        foreach (int bad in new[] { 0, 3857, 4269, 6318, 6349, 6350, 26924, 26929, 32600, 32661, 32700, 32761, 2193 })
+        foreach (int bad in new[] { 0, 3857, 4269, 6318, 6349, 6350, 26924, 26929, 32600, 32661, 32700, 32761, 2192, 2154, 28992 })
         {
             Assert.False(Crs.IsSupported(bad), $"EPSG:{bad} should be unsupported");
             Assert.Throws<NotSupportedException>(() => Crs.FromEpsg(bad));

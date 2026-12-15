@@ -8,6 +8,9 @@ public enum GeodeticDatum
 
     /// <summary>NAD83 or NAD83(2011) on GRS80 (EPSG:269xx and 6328-6348).</summary>
     Nad83,
+
+    /// <summary>NZGD2000 on GRS80 (EPSG:2193), a semi-dynamic datum: see <see cref="NzgdDeformation"/>.</summary>
+    Nzgd2000,
 }
 
 /// <summary>
@@ -94,6 +97,32 @@ public sealed class UtmCrs : ICrs
     public override string ToString() => $"EPSG:{Epsg} {Name}";
 }
 
+/// <summary>A national Transverse Mercator grid (no latitude of origin): NZTM2000 (EPSG:2193).</summary>
+public sealed class TransverseMercatorCrs : ICrs
+{
+    private readonly TransverseMercator _tm;
+
+    public TransverseMercatorCrs(int epsg, string name, GeodeticDatum datum, Ellipsoid ellipsoid, double centralMeridianDeg, double k0, double falseEasting, double falseNorthing)
+    {
+        Epsg = epsg;
+        Name = name;
+        Datum = datum;
+        Ellipsoid = ellipsoid;
+        _tm = new TransverseMercator(ellipsoid, centralMeridianDeg, k0, falseEasting, falseNorthing);
+    }
+
+    public int Epsg { get; }
+    public string Name { get; }
+    public GeodeticDatum Datum { get; }
+    public Ellipsoid Ellipsoid { get; }
+    public bool IsGeographic => false;
+
+    public (double X, double Y) Forward(double latDeg, double lonDeg) => _tm.Forward(latDeg, lonDeg);
+    public (double LatDeg, double LonDeg) Inverse(double x, double y) => _tm.Inverse(x, y);
+
+    public override string ToString() => $"EPSG:{Epsg} {Name}";
+}
+
 /// <summary>Factory for the CRSs the baker supports.</summary>
 public static class Crs
 {
@@ -102,7 +131,8 @@ public static class Crs
     /// 4326 (WGS 84 geographic, x = lon, y = lat);
     /// 32601-32660 and 32701-32760 (WGS 84 / UTM zone 1-60 N and S);
     /// 26901-26923 (NAD83 / UTM zone 1N-23N);
-    /// 6330-6348 (NAD83(2011) / UTM zone 1N-19N) and 6328, 6329 (NAD83(2011) / UTM zone 59N, 60N).
+    /// 6330-6348 (NAD83(2011) / UTM zone 1N-19N) and 6328, 6329 (NAD83(2011) / UTM zone 59N, 60N);
+    /// 2193 (NZGD2000 / New Zealand Transverse Mercator 2000: central meridian 173, k0 0.9996, 1 600 000 E, 10 000 000 N).
     /// NAD83 codes are projected on GRS80; the datum shift, if any, is <see cref="Georef"/>'s job.
     /// </summary>
     /// <exception cref="NotSupportedException">Any other code.</exception>
@@ -114,6 +144,7 @@ public static class Crs
     /// <summary>Every supported code, ascending.</summary>
     public static IEnumerable<int> SupportedCodes()
     {
+        yield return 2193;
         yield return 4326;
         for (int c = 6328; c <= 6348; c++) yield return c;
         for (int c = 26901; c <= 26923; c++) yield return c;
@@ -121,9 +152,13 @@ public static class Crs
         for (int c = 32701; c <= 32760; c++) yield return c;
     }
 
+    private static readonly TransverseMercatorCrs Nztm =
+        new(2193, "NZGD2000 / New Zealand Transverse Mercator 2000", GeodeticDatum.Nzgd2000, Ellipsoid.Grs80, 173.0, 0.9996, 1600000.0, 10000000.0);
+
     private static ICrs? TryFromEpsg(int epsg)
     {
         if (epsg == 4326) return GeographicCrs.Wgs84;
+        if (epsg == 2193) return Nztm;
         if (epsg is >= 32601 and <= 32660)
             return new UtmCrs(epsg, $"WGS 84 / UTM zone {epsg - 32600}N", GeodeticDatum.Wgs84, epsg - 32600, true);
         if (epsg is >= 32701 and <= 32760)

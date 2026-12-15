@@ -212,8 +212,8 @@ internal static class StarbaseFixture
 {
     public const string CropTile = "2022_684000e_2877000n_orthomosaic.tif";
 
-    public static NoaaProject Noaa() => new("Noaa14632", "BrownsvilleTX_RGBN_2022_14632", 2022, 6343, 2023.0, new DateTime(2022, 12, 5), 0.25, 3000,
-        "NOAA (test)", "684,2877");
+    public static AerialProject Noaa() => new("Noaa14632", "noaa", AerialCatalogueData.Noaa14632.Root, AerialCatalogueData.Noaa14632.Template,
+        6343, Geo.DatumShift.Itrf2014ToNad83_2011, 2023.0, new DateTime(2022, 12, 5), 0.25, 3000, 3000, AerialBands.Rgbn, "NOAA (test)", "684000,2877000");
 
     public static AerialLayer Layer(bool overrides) => new(new AerialCatalogue([Noaa()], overrides ? AerialCatalogueData.Overrides : []));
 

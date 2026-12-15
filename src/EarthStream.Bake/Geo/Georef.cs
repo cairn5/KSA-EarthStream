@@ -8,6 +8,9 @@ public enum DatumShift
 
     /// <summary>"itrf2014_to_nad83_2011": the time-dependent Helmert EPSG:9000 -> EPSG:6318 at the imagery epoch, then the projection.</summary>
     Itrf2014ToNad83_2011,
+
+    /// <summary>ITRF2014 to NZGD2000 at the imagery epoch through LINZ's deformation model (<see cref="NzgdDeformation"/>), then the projection.</summary>
+    Itrf2014ToNzgd2000,
 }
 
 /// <summary>
@@ -64,6 +67,7 @@ public sealed class Georef
     public (double LatDeg, double LonDeg) ShiftForward(double latDeg, double lonDeg)
     {
         if (Shift == DatumShift.None) return (latDeg, lonDeg);
+        if (Shift == DatumShift.Itrf2014ToNzgd2000) return NzgdDeformation.Forward(latDeg, lonDeg, Epoch!.Value);
         var g = Ellipsoid.Grs80;
         var (x, y, z) = g.ToGeocentric(latDeg, lonDeg, 0.0);
         var (x2, y2, z2) = TimeDependentHelmert.Itrf2014ToNad83_2011.Forward(x, y, z, Epoch!.Value);
@@ -75,6 +79,7 @@ public sealed class Georef
     public (double LatDeg, double LonDeg) ShiftReverse(double latDeg, double lonDeg)
     {
         if (Shift == DatumShift.None) return (latDeg, lonDeg);
+        if (Shift == DatumShift.Itrf2014ToNzgd2000) return NzgdDeformation.Reverse(latDeg, lonDeg, Epoch!.Value);
         var g = Ellipsoid.Grs80;
         var (x, y, z) = g.ToGeocentric(latDeg, lonDeg, 0.0);
         var (x2, y2, z2) = TimeDependentHelmert.Itrf2014ToNad83_2011.Reverse(x, y, z, Epoch!.Value);

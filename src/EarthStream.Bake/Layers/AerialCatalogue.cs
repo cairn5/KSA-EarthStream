@@ -6,20 +6,36 @@ using EarthStream.Bake.Geo;
 
 namespace EarthStream.Bake.Layers;
 
-/// <summary>One aerial image file a page may read: an RGBN uint8 COG in a NAD83 UTM CRS.</summary>
+/// <summary>Which bands of an aerial COG hold what (0-based; -1 when absent).</summary>
+public sealed record AerialBands(int Red, int Green, int Blue, int Nir = -1, int Alpha = -1)
+{
+    /// <summary>NOAA Digital Coast and NAIP: red, green, blue, near-infrared; fill is black in every band.</summary>
+    public static readonly AerialBands Rgbn = new(0, 1, 2, 3);
+
+    /// <summary>NOAA ERI and LINZ: red, green, blue and an alpha mask band.</summary>
+    public static readonly AerialBands RgbAlpha = new(0, 1, 2, -1, 3);
+}
+
+/// <summary>One aerial image file a page may read: an 8-bit COG.</summary>
 /// <param name="Url">The COG's URL (or a local path in tests).</param>
-/// <param name="Epsg">Its CRS (NAD83(2011) or NAD83 UTM).</param>
-/// <param name="Epoch">Decimal year of the flight, for the ITRF2014 to NAD83(2011) shift.</param>
+/// <param name="Epsg">Its CRS.</param>
+/// <param name="Epoch">Decimal year of the flight, for a time-dependent <see cref="Shift"/>.</param>
 /// <param name="Box">Lat/lon bounds (WGS84) of the file, for selection.</param>
 /// <param name="Date">Flight date (newest wins between files of one source).</param>
-public sealed record AerialFile(string Url, int Epsg, double Epoch, LatLonBox Box, DateTime Date);
+public sealed record AerialFile(string Url, int Epsg, double Epoch, LatLonBox Box, DateTime Date)
+{
+    /// <summary>Page lat/lon to the file's datum: NAD83(2011) for NOAA Digital Coast and NAIP.</summary>
+    public DatumShift Shift { get; init; } = DatumShift.Itrf2014ToNad83_2011;
+
+    public AerialBands Bands { get; init; } = AerialBands.Rgbn;
+}
 
 /// <summary>
 /// An aerial imagery source of the catalogue (design 10 §1b "Finding sources"). Implementations are thread-safe.
 /// </summary>
 public interface IAerialSource
 {
-    /// <summary>Short id: "noaa" or "naip" (override polygons name these).</summary>
+    /// <summary>Short id: "noaa", "noaa-eri", "linz" or "naip" (override polygons name these).</summary>
     string Kind { get; }
 
     /// <summary>Unique name of this entry, e.g. "Noaa14632".</summary>
@@ -68,81 +84,113 @@ public sealed record OverridePolygon(string Name, string WinnerKind, string Lose
 }
 
 /// <summary>
-/// A NOAA Digital Coast imagery project: 3 x 3 km tiles named by their north-west corner in the project's UTM CRS,
-/// <c>&lt;folder&gt;/&lt;year&gt;_&lt;E&gt;e_&lt;N&gt;n_orthomosaic.tif</c>, the tile list generated from the project's VRT by
-/// <c>tools/baker/aerial_catalogue.py</c>. RGBN uint8, NAD83(2011).
+/// A tiled aerial imagery project: a folder of COG tiles of one flight or programme, in one CRS, whose tile list (the
+/// north-west corner of each tile in the project CRS, and its file-name stem when the name is not made from the corner)
+/// is generated offline into <see cref="AerialCatalogueData"/> by <c>tools/baker/aerial_catalogue.py</c>. Adding a
+/// project is data: one entry in the script and a rerun. Used for NOAA Digital Coast (3 km tiles in NAD83(2011) UTM,
+/// RGBN), NOAA NGS Emergency Response Imagery (45" tiles in WGS 84 geographic, RGBA) and LINZ (Topo50 1:5000 tiles in
+/// NZTM2000, RGBA, WebP lossless).
 /// </summary>
-public sealed class NoaaProject : IAerialSource
+public sealed class AerialProject : IAerialSource
 {
-    public const string UrlRoot = "https://coastalimagery.blob.core.windows.net/digitalcoast/";
-
-    private readonly HashSet<(int E, int N)> _tiles;
+    private readonly (double X, double Y, string? Stem)[] _tiles;
     private readonly Georef _georef;
     private readonly LatLonBox _box;
 
-    /// <param name="name">Catalogue name.</param>
-    /// <param name="folder">Project folder in the container.</param>
-    /// <param name="year">Year in the tile names.</param>
+    /// <param name="name">Unique catalogue name, e.g. "Noaa14632".</param>
+    /// <param name="kind">Source kind for override polygons: "noaa", "noaa-eri", "linz".</param>
+    /// <param name="root">URL prefix of the tiles (ends with '/').</param>
+    /// <param name="template">File name from the tile: {x} and {y} are the north-west corner as integers, {s} the stem.</param>
     /// <param name="epsg">Project CRS.</param>
-    /// <param name="epoch">Datum epoch (decimal year).</param>
+    /// <param name="shift">Datum shift from page lat/lon to the CRS's datum.</param>
+    /// <param name="epoch">Decimal year of the flights, for a time-dependent shift.</param>
     /// <param name="date">First flight date.</param>
-    /// <param name="pixelMetres">Ground sample distance.</param>
-    /// <param name="tileMetres">Tile side.</param>
+    /// <param name="pixelMetres">Ground sample distance; finer projects composite on top.</param>
+    /// <param name="tileWidth">Tile width in CRS units (metres, or degrees for EPSG:4326), overlap included.</param>
+    /// <param name="tileHeight">Tile height in CRS units.</param>
+    /// <param name="bands">Which bands are red, green, blue, near-infrared and alpha.</param>
     /// <param name="attribution">Credit.</param>
-    /// <param name="tilesKm">"E,N;E,N;..." north-west corners in km.</param>
-    public NoaaProject(string name, string folder, int year, int epsg, double epoch, DateTime date, double pixelMetres, double tileMetres, string attribution, string tilesKm)
+    /// <param name="tiles">"x,y;x,y,stem;...": north-west corners (CRS units, invariant decimals) and optional stems.</param>
+    public AerialProject(string name, string kind, string root, string template, int epsg, DatumShift shift, double epoch, DateTime date,
+        double pixelMetres, double tileWidth, double tileHeight, AerialBands bands, string attribution, string tiles)
     {
         Name = name;
-        Folder = folder;
-        Year = year;
+        Kind = kind;
+        Root = root;
+        Template = template;
         Epsg = epsg;
+        Shift = shift;
         Epoch = epoch;
         Date = date;
         PixelMetres = pixelMetres;
-        TileMetres = tileMetres;
+        TileWidth = tileWidth;
+        TileHeight = tileHeight;
+        Bands = bands;
         Attribution = attribution;
-        _tiles = tilesKm.Split(';', StringSplitOptions.RemoveEmptyEntries)
+        _tiles = tiles.Split(';', StringSplitOptions.RemoveEmptyEntries)
             .Select(t => t.Split(','))
-            .Select(p => (int.Parse(p[0], CultureInfo.InvariantCulture) * 1000, int.Parse(p[1], CultureInfo.InvariantCulture) * 1000))
-            .ToHashSet();
-        _georef = new Georef(epsg, DatumShift.Itrf2014ToNad83_2011, epoch);
+            .Select(p => (double.Parse(p[0], CultureInfo.InvariantCulture), double.Parse(p[1], CultureInfo.InvariantCulture), p.Length > 2 ? p[2] : null))
+            .ToArray();
+        if (_tiles.Length == 0) throw new ArgumentException($"{name}: no tiles", nameof(tiles));
+        _georef = new Georef(epsg, shift, shift == DatumShift.None ? null : epoch);
         double la0 = 90, la1 = -90, lo0 = 180, lo1 = -180;
-        foreach (var (e, n) in _tiles)
-            foreach (var (x, y) in new[] { (e, n), (e + tileMetres, n), (e, n - tileMetres), (e + tileMetres, n - tileMetres) })
-            {
-                var (la, lo) = _georef.FromSource(x, y);
-                la0 = Math.Min(la0, la); la1 = Math.Max(la1, la); lo0 = Math.Min(lo0, lo); lo1 = Math.Max(lo1, lo);
-            }
+        foreach (var (x, y, _) in _tiles)
+        {
+            var b = TileBox(x, y);
+            la0 = Math.Min(la0, b.LatMin); la1 = Math.Max(la1, b.LatMax); lo0 = Math.Min(lo0, b.LonMin); lo1 = Math.Max(lo1, b.LonMax);
+        }
         _box = new LatLonBox(la0, la1, lo0, lo1);
     }
 
-    public string Kind => "noaa";
+    public string Kind { get; }
     public string Name { get; }
-    public string Folder { get; }
-    public int Year { get; }
+    public string Root { get; init; }
+    public string Template { get; }
     public int Epsg { get; }
+    public DatumShift Shift { get; }
     public double Epoch { get; }
     public DateTime Date { get; }
     public double PixelMetres { get; }
-    public double TileMetres { get; }
+    public double TileWidth { get; }
+    public double TileHeight { get; }
+    public AerialBands Bands { get; }
     public string Attribution { get; }
-    public int TileCount => _tiles.Count;
+    public int TileCount => _tiles.Length;
 
     /// <summary>Lat/lon bounds of all tiles.</summary>
     public LatLonBox Bounds => _box;
 
-    /// <summary>Overrides the URL root (tests map it to local fixtures).</summary>
-    public string Root { get; init; } = UrlRoot;
+    /// <summary>The URL of a tile from its north-west corner and stem.</summary>
+    public string TileUrl(double x, double y, string? stem = null) => Root + Template
+        .Replace("{x}", Math.Round(x).ToString("0", CultureInfo.InvariantCulture), StringComparison.Ordinal)
+        .Replace("{y}", Math.Round(y).ToString("0", CultureInfo.InvariantCulture), StringComparison.Ordinal)
+        .Replace("{s}", stem ?? "", StringComparison.Ordinal);
 
-    public string TileUrl(int e, int n) => $"{Root}{Folder}/{Year}_{e}e_{n}n_orthomosaic.tif";
+    /// <summary>Lat/lon box of a tile from its four corners and edge midpoints (enough for tiles of a few km).</summary>
+    private LatLonBox TileBox(double x, double y)
+    {
+        double la0 = 90, la1 = -90, lo0 = 180, lo1 = -180;
+        for (int i = 0; i <= 2; i++)
+            for (int j = 0; j <= 2; j++)
+            {
+                var (la, lo) = _georef.FromSource(x + TileWidth * i / 2, y - TileHeight * j / 2);
+                la0 = Math.Min(la0, la); la1 = Math.Max(la1, la); lo0 = Math.Min(lo0, lo); lo1 = Math.Max(lo1, lo);
+            }
+        return new LatLonBox(la0, la1, lo0, lo1);
+    }
 
     public bool MayCover(LatLonBox b) => b.LatMax >= _box.LatMin && b.LatMin <= _box.LatMax && b.LonMax >= _box.LonMin && b.LonMin <= _box.LonMax;
+
+    /// <summary>The same project with another datum shift (tests: what a missing shift would do).</summary>
+    internal AerialProject WithShift(DatumShift shift) => new(Name, Kind, Root, Template, Epsg, shift, Epoch, Date, PixelMetres, TileWidth, TileHeight, Bands, Attribution,
+        string.Join(";", _tiles.Select(t => string.Create(CultureInfo.InvariantCulture, $"{t.X:R},{t.Y:R}") + (t.Stem != null ? "," + t.Stem : ""))));
 
     public Task<IReadOnlyList<AerialFile>> FilesAsync(LatLonBox b, CancellationToken ct) => Task.FromResult(Files(b));
 
     public IReadOnlyList<AerialFile> Files(LatLonBox b)
     {
         if (!MayCover(b)) return [];
+        // The page box in the project CRS, from 9 points per edge (projections bend straight lat/lon edges).
         double x0 = double.MaxValue, x1 = double.MinValue, y0 = double.MaxValue, y1 = double.MinValue;
         for (int i = 0; i <= 8; i++)
             foreach (var (la, lo) in new[] { (b.LatMin + (b.LatMax - b.LatMin) * i / 8, b.LonMin), (b.LatMin + (b.LatMax - b.LatMin) * i / 8, b.LonMax),
@@ -151,16 +199,12 @@ public sealed class NoaaProject : IAerialSource
                 var (x, y) = _georef.ToSource(la, lo);
                 x0 = Math.Min(x0, x); x1 = Math.Max(x1, x); y0 = Math.Min(y0, y); y1 = Math.Max(y1, y);
             }
-        int t = (int)TileMetres;
         var list = new List<AerialFile>();
-        for (int e = (int)Math.Floor(x0 / t) * t; e <= x1; e += t)
-            for (int n = (int)Math.Floor(y0 / t) * t + t; n - t <= y1; n += t)
-            {
-                if (!_tiles.Contains((e, n))) continue;
-                var (la0, lo0) = _georef.FromSource(e, n - t);
-                var (la1, lo1) = _georef.FromSource(e + t, n);
-                list.Add(new AerialFile(TileUrl(e, n), Epsg, Epoch, new LatLonBox(la0, la1, lo0, lo1), Date));
-            }
+        foreach (var (x, y, stem) in _tiles)
+        {
+            if (x > x1 || x + TileWidth < x0 || y < y0 || y - TileHeight > y1) continue;
+            list.Add(new AerialFile(TileUrl(x, y, stem), Epsg, Epoch, TileBox(x, y), Date) { Shift = Shift, Bands = Bands });
+        }
         return list;
     }
 }
@@ -282,11 +326,11 @@ internal static class HttpGet
 /// <summary>The aerial catalogue: sources finest first, and the override polygons (a site extra).</summary>
 public sealed class AerialCatalogue(IReadOnlyList<IAerialSource> sources, IReadOnlyList<OverridePolygon> overrides)
 {
-    /// <summary>Finest first (NOAA 0.25 m over NAIP 0.6 m).</summary>
+    /// <summary>Finest first (NOAA 0.25 m over NAIP 0.6 m); equal pixel sizes keep the catalogue's order (newer first there).</summary>
     public IReadOnlyList<IAerialSource> Sources { get; } = sources.OrderBy(s => s.PixelMetres).ToList();
 
     public IReadOnlyList<OverridePolygon> Overrides { get; } = overrides;
 
-    /// <summary>NOAA project 14632 (Brownsville to Corpus Christi), NAIP everywhere in the contiguous US, and the Starbase overrides.</summary>
-    public static AerialCatalogue CreateDefault() => new([AerialCatalogueData.Noaa14632, new NaipStac()], AerialCatalogueData.Overrides);
+    /// <summary>The generated projects (<see cref="AerialCatalogueData.Projects"/>), NAIP everywhere in the contiguous US, and the Starbase overrides.</summary>
+    public static AerialCatalogue CreateDefault() => new([.. AerialCatalogueData.Projects, new NaipStac()], AerialCatalogueData.Overrides);
 }

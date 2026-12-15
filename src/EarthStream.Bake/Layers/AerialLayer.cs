@@ -9,8 +9,9 @@ namespace EarthStream.Bake.Layers;
 
 /// <summary>
 /// Aerial photos on demand (design 10 §1b, section 10.7b): every source of an <see cref="AerialCatalogue"/> (NOAA Digital
-/// Coast projects at 0.25 m, NAIP at 0.6 m), at L11..L18, over <c>ondemand_s2</c>. The same rules everywhere; Starbase is
-/// only the first place where both exist. Per texel p of a page, for each source x (finest first):
+/// Coast projects at 0.25 m, NOAA Emergency Response Imagery at 0.25-0.3 m round Cape Canaveral and Vandenberg, LINZ
+/// at 0.2 m in Hawke's Bay, NAIP at 0.6 m), at L11..L18, over <c>ondemand_s2</c>. The same rules everywhere; Starbase is
+/// only the first place where two exist. Per texel p of a page, for each source x (finest first):
 /// <code>
 ///   colour_x(p) = aerial_x(p) * G_x(p)                         ladder gain to Sentinel-2 (<see cref="LadderField"/>)
 ///   alpha_x(p)  = coverage_x(p) * feather_x(p) * water(p) * override_x(p)
@@ -19,8 +20,11 @@ namespace EarthStream.Bake.Layers;
 /// grid (Sentinel-2 L11 pages through <see cref="IBakeContext.GetPageAsync"/>, the aerial's own L11 resample from its
 /// overviews); water is <see cref="WaterRule"/> (the same as Sentinel-2's); override_x is 0 inside an
 /// <see cref="OverridePolygon"/> that names x the loser (NOAA under the Pad B and Gigabay polygons, where NAIP 2024 is
-/// newer), with a 12 m filtered ramp. Datum: every source is NAD83 and goes through the ITRF2014 to NAD83(2011)
-/// Helmert at the flight's epoch (NOAA 2023.0, NAIP from the item date).
+/// newer), with a 12 m filtered ramp. Datum: per file (<see cref="AerialFile.Shift"/>): NOAA Digital Coast and NAIP
+/// through the ITRF2014 to NAD83(2011) Helmert at the flight's epoch (NOAA 2023.0, NAIP from the item date); NOAA ERI
+/// is WGS 84 (no shift); LINZ is NZGD2000 through LINZ's deformation model at the flight epoch. Sources without a
+/// near-infrared band (ERI, LINZ) cannot tell water in the ladder mask, so every opaque texel counts as land there
+/// (open sea is still kept out by the layer below's water fade); an alpha band, where present, is the data mask.
 /// </summary>
 public sealed class AerialLayer : IOnDemandLayer
 {
@@ -49,11 +53,12 @@ public sealed class AerialLayer : IOnDemandLayer
     public int MaxLevel => 18;
     public int Priority => 100;
     /// <summary>
-    /// 1: first version. 2: the coarse overview rule. Over a layer other than <see cref="Sentinel2Layer.LayerName"/>
-    /// (Earth Index, section 10.9) the ladder gain differs, so the version is offset by 1000 and the cached pages of
-    /// the other choice are rebaked rather than mixed.
+    /// 1: first version. 2: the coarse overview rule. 3: more sources (NOAA ERI at Cape Canaveral and Vandenberg, LINZ
+    /// in Hawke's Bay): pages there change; Starbase's bytes do not. Over a layer other than
+    /// <see cref="Sentinel2Layer.LayerName"/> (Earth Index, section 10.9) the ladder gain differs, so the version is
+    /// offset by 1000 and the cached pages of the other choice are rebaked rather than mixed.
     /// </summary>
-    public int BakeVersion => BelowLayer == Sentinel2Layer.LayerName ? 2 : 1002;
+    public int BakeVersion => BelowLayer == Sentinel2Layer.LayerName ? 3 : 1003;
 
     public string Attribution => string.Join("; ", Catalogue.Sources.Select(s => s.Attribution).Distinct());
 
@@ -209,12 +214,22 @@ public sealed class AerialLayer : IOnDemandLayer
     private static IRangeSource OpenAerial(IBakeContext c, string url) =>
         url.StartsWith(PlanetaryComputerSigning.NaipBlobRoot, StringComparison.Ordinal) ? new PlanetaryComputerSigning.Source(c, url) : c.Open(url);
 
+    /// <summary>
+    /// The files as rasters: colour (red, green, blue) or, for <paramref name="ndwi"/>, (green, NIR, NIR) of the files
+    /// that have a NIR band. Black in every channel is fill (NOAA, NAIP); an alpha band, where there is one, is the mask.
+    /// </summary>
     private static IImagerySource ImageryFor(IAerialSource src, IReadOnlyList<AerialFile> files, bool ndwi)
     {
         var info = new SourceInfo(src.Name, 0, 30, 0, src.Attribution, "");
-        var rasters = files.Select(f => new RasterRequest(f.Url, [f.Url], ndwi ? [1, 3, 3] : [0, 1, 2], SampleEncoding.Srgb8)
+        var rasters = files.Where(f => !ndwi || f.Bands.Nir >= 0).Select(f =>
         {
-            Epsg = f.Epsg, Shift = DatumShift.Itrf2014ToNad83_2011, Epoch = f.Epoch, NoData = 0, IgnoreFileNoData = true, NoDataAllChannels = true,
+            var b = f.Bands;
+            bool alpha = b.Alpha >= 0;
+            return new RasterRequest(f.Url, [f.Url], ndwi ? [b.Green, b.Nir, b.Nir] : [b.Red, b.Green, b.Blue], SampleEncoding.Srgb8)
+            {
+                Epsg = f.Epsg, Shift = f.Shift, Epoch = f.Shift == DatumShift.None ? null : f.Epoch,
+                NoData = alpha ? null : 0, IgnoreFileNoData = true, NoDataAllChannels = !alpha, AlphaBand = alpha ? b.Alpha : null,
+            };
         }).ToList();
         return new ListSource(info, rasters);
     }
@@ -243,7 +258,9 @@ public sealed class AerialLayer : IOnDemandLayer
         var baker = Baker(context);
         var (acc, _) = await baker.ResampleAsync(key, ImageryFor(src, files, false), ct).ConfigureAwait(false);
         if (acc == null) return null;
-        var (accN, _) = await baker.ResampleAsync(key, ImageryFor(src, files, true), ct).ConfigureAwait(false);
+        // No NIR in any file (ERI, LINZ): no NDWI; every texel counts as land in the ladder mask (ndwi -1 below).
+        bool hasNir = files.Any(f => f.Bands.Nir >= 0);
+        var (accN, _) = hasNir ? await baker.ResampleAsync(key, ImageryFor(src, files, true), ct).ConfigureAwait(false) : (null, []);
         const int n = PageLayout.PageSize * PageLayout.PageSize;
         var rgb = new float[n * 3];
         var cov = new float[n];
@@ -261,6 +278,7 @@ public sealed class AerialLayer : IOnDemandLayer
                 float g = accN[t * 4], nir = accN[t * 4 + 1];
                 ndwi[t] = g + nir > 1e-6f ? (g - nir) / (g + nir) : 0f;
             }
+            else if (!hasNir) ndwi[t] = -1f;
         }
         return any ? new RawPage(rgb, cov, ndwi) : null;
     }
