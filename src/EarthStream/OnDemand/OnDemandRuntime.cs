@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
 using EarthStream.Bake.Cache;
@@ -91,18 +92,44 @@ internal static class OnDemandRuntime
 
     /// <summary>
     /// Opens the cache root and starts the scheduler, once (later calls do nothing). Off-main-thread: the page cache
-    /// is scanned here. Never throws; a locked root or any failure leaves the tier off with one log line.
+    /// is scanned here. Never throws; a failure leaves the tier off with one log line. A locked root is waited for
+    /// (<see cref="LockWait"/>): a game started right after another was closed finds that one still closing.
     /// </summary>
     public static void Start(EarthStreamConfig config)
     {
+        var waited = Stopwatch.StartNew();
+        bool told = false;
+        while (TryStart(config) is { } locked)
+        {
+            if (_shut) return;
+            if (waited.Elapsed >= LockWait)
+            {
+                Status = "off (cache folder in use by another EarthStream process)";
+                Log.Warning($"On-demand imagery is off this session: {locked.Message}");
+                return;
+            }
+            Status = "waiting for another game to let go of the cache folder";
+            if (!told) Log.Info($"On-demand: {Status}, {LockWait.TotalSeconds:0} s at most.");
+            told = true;
+            Thread.Sleep(500);
+        }
+        if (told && _active) Log.Info($"On-demand: the cache folder came free after {waited.Elapsed.TotalSeconds:0.0} s.");
+    }
+
+    private static readonly TimeSpan LockWait = TimeSpan.FromSeconds(60);
+    private static volatile bool _shut;
+
+    /// <summary>One try; the exception if the cache root is locked, else null (started, off or failed: see <see cref="Status"/>).</summary>
+    private static CacheLockedException? TryStart(EarthStreamConfig config)
+    {
         lock (Gate)
         {
-            if (_scheduler != null || _failed) return;
+            if (_scheduler != null || _failed || _shut) return null;
             _config = config;
             if (!config.OnDemand)
             {
                 Status = "off (onDemand = false)";
-                return;
+                return null;
             }
             OnDemandCache? cache = null;
             try
@@ -143,8 +170,7 @@ internal static class OnDemandRuntime
             catch (CacheLockedException ex)
             {
                 cache?.Dispose();
-                Status = "off (cache folder in use by another EarthStream process)";
-                Log.Warning($"On-demand imagery is off this session: {ex.Message}");
+                return ex;
             }
             catch (Exception ex)
             {
@@ -153,6 +179,7 @@ internal static class OnDemandRuntime
                 Status = $"off (failed to start: {ex.GetType().Name})";
                 Log.Error($"On-demand imagery could not start and is off this session; local and stock imagery stay: {ex}");
             }
+            return null;
         }
     }
 
@@ -504,6 +531,7 @@ internal static class OnDemandRuntime
     {
         OnDemandCache? cache;
         BakeScheduler? scheduler;
+        _shut = true;
         lock (Gate)
         {
             _active = false;
@@ -514,7 +542,11 @@ internal static class OnDemandRuntime
             _sources = [];
             Status = "off (stopped)";
         }
-        Clutter.VegetationRuntime.Shutdown("the on-demand tier stopped"); // before the cache closes
+        // All at once, so that they share one wait; they all go before the cache closes.
+        scheduler?.BeginStop();
+        Clutter.VegetationRuntime.Scheduler?.BeginStop();
+        foreach (BakeScheduler s in Night.NightRuntime.Schedulers) s.BeginStop();
+        Clutter.VegetationRuntime.Shutdown("the on-demand tier stopped");
         Night.NightRuntime.Shutdown("the on-demand tier stopped");
         try { scheduler?.Dispose(); }
         catch (Exception ex) { Log.Warning($"On-demand: stopping the bake threads failed: {ex.Message}"); }

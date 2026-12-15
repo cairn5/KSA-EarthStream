@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using EarthStream.Bake.Baking;
 using EarthStream.Bake.Cache;
 using EarthStream.Bake.Layers;
 using EarthStream.Bake.Schedule;
@@ -122,6 +123,68 @@ public static class ScheduleTests
             Assert.True(Drain(s).Contains(new PageReady("s2", page, true)));
         }
         finally { Cleanup(root); }
+    }
+
+    /// <summary>A bake that does not notice the stop: several schedulers share one wait, and its page is thrown away.</summary>
+    [Test]
+    public static void SchedulersStopTogetherAndDropLatePages()
+    {
+        string root = TempRoot();
+        try
+        {
+            var cache = new PageCache(root, 1L << 30);
+            using var go = new ManualResetEventSlim();
+            var slow = new DeafLayer(go);
+            var all = Enumerable.Range(0, 4).Select(_ => new BakeScheduler([slow], cache, null, Fast())).ToList();
+            var page = new PageKey(1, 9, 2, 3);
+            all[0].Request(slow.Name, page, BakeLane.Camera);
+            WaitFor(() => slow.Started, "the bake runs");
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            foreach (var s in all) s.BeginStop();
+            foreach (var s in all) s.Dispose();
+            Assert.True(sw.Elapsed < BakeScheduler.StopWait + TimeSpan.FromSeconds(1), $"stopped in {sw.Elapsed.TotalSeconds:0.0} s");
+            go.Set();
+            Thread.Sleep(300);
+            Assert.False(cache.Contains(slow.Name, page), "a page finished after the stop is not stored");
+        }
+        finally { Cleanup(root); }
+    }
+
+    private sealed class DeafLayer(ManualResetEventSlim go) : IOnDemandLayer
+    {
+        public volatile bool Started;
+        public string Name => "deaf";
+        public string CacheGroup => "deaf";
+        public int MinLevel => 9;
+        public int MaxLevel => 9;
+        public int Priority => 0;
+        public int BakeVersion => 1;
+        public int CodeVersion => 1;
+        public string Attribution => "";
+        public bool MayCover(PageKey key) => key.Level == 9;
+
+        public Task<BakedPage?> BakeAsync(PageKey key, IBakeContext context, CancellationToken ct)
+        {
+            Started = true;
+            go.Wait(CancellationToken.None);
+            var rgba = new byte[PageLayout.PageBytes];
+            var (blob, constant) = PageBaker.Blob(rgba);
+            return Task.FromResult<BakedPage?>(new BakedPage(key, rgba, blob, constant));
+        }
+    }
+
+    [Test]
+    public static void SentinelStaysWithinItsLatitudes()
+    {
+        var layer = new Sentinel2Layer();
+        foreach (int level in new[] { 5, 8, 12 })
+            foreach (var (lat, lon, covered) in new[] { (-89.9, 10.0, false), (-75, 40, false), (-66, 100, false), (-54.4, -36.7, true), (28.5, -80.6, true), (71, 25, true), (82, -60, true), (89.9, 0, false) })
+            {
+                int face = CubeMap.DirectionToFaceUv(CubeMap.LatLonToDirection(lat, lon), out double u, out double v);
+                var key = PageKey.FromFaceUv(face, u, v, level);
+                Assert.Equal(covered, layer.MayCover(key), $"L{level} at {lat}, {lon}");
+                if (!covered) Assert.False(WaterRule.Reaches(PageFootprint.LatLonBounds(key)), $"nothing is lost at L{level} {lat}, {lon}");
+            }
     }
 
     [Test]

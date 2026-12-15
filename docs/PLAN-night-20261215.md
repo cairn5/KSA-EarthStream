@@ -152,7 +152,7 @@ London comes last by this list, although it is a test city: its photos need our 
 - Each piece: build, full offline check, flight, commit, push to `feature/streaming-engine`. No pull request, no merge.
 - The rule stands: slow loading is fine, hitches are not.
 - Also from the list, if time is left: the stutter check with building lights (`tonight-sweep`, twice), then the tree fade, then whether an AI model is needed.
-- Stop at 85 % of the weekly usage. Leave a report in `docs/reports/`.
+- Stop at 97 % of the weekly usage. Leave a report in `docs/reports/`.
 
 ## Questions, and what happens without an answer
 

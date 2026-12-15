@@ -886,18 +886,41 @@ public sealed class BakeScheduler : IDisposable
         }
     }
 
-    public void Dispose()
+    /// <summary>How long after <see cref="BeginStop"/> <see cref="Dispose"/> still waits for bakes to notice.</summary>
+    public static readonly TimeSpan StopWait = TimeSpan.FromSeconds(3);
+
+    private long _stopBy;
+
+    /// <summary>
+    /// Tells the bakes to stop and returns at once. With several schedulers, call this on all of them before disposing
+    /// any: they share the threads, and then they share one wait instead of adding theirs up (45 s, 15 Dec).
+    /// </summary>
+    public void BeginStop()
     {
         lock (_gate)
         {
             if (_stopping) return;
             _stopping = true;
+            _stopBy = Stopwatch.GetTimestamp() + (long)(StopWait.TotalSeconds * Stopwatch.Frequency);
             _queue.Clear();
             _delayed.Clear();
             Monitor.PulseAll(_gate);
         }
         _shutdown.Cancel();
         lock (_planGate) Monitor.PulseAll(_planGate);
-        foreach (var w in _workers) w.Join(TimeSpan.FromSeconds(5));
+    }
+
+    /// <summary>
+    /// Stops, waiting until <see cref="StopWait"/> after the stop was asked for at most. A bake that is still running then
+    /// throws its page away when it ends (it checks for the stop before storing), so the cache may be closed.
+    /// </summary>
+    public void Dispose()
+    {
+        BeginStop();
+        foreach (var w in _workers)
+        {
+            double left = (_stopBy - Stopwatch.GetTimestamp()) / (double)Stopwatch.Frequency;
+            w.Join(TimeSpan.FromSeconds(Math.Max(0, left)));
+        }
     }
 }

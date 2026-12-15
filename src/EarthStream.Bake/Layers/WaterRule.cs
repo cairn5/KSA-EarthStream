@@ -157,7 +157,9 @@ public sealed class WaterRule
     /// </summary>
     public async Task<PageFields> PageFieldsAsync(PageKey key, Func<string, IRangeSource> open, CancellationToken ct)
     {
-        var grid = await GridAsync(PageFootprint.LatLonBounds(key), open, ct);
+        var box = PageFootprint.LatLonBounds(key);
+        if (!Reaches(box)) return new PageFields(null, null);
+        var grid = await GridAsync(box, open, ct);
         if (grid.AllZero) return new PageFields(null, null);
         double ppe = key.PagesPerEdge;
         double texel = CubeMap.TexelSize(key.Level, (key.X + 0.5) / ppe, (key.Y + 0.5) / ppe);
@@ -244,8 +246,20 @@ public sealed class WaterRule
         return new Grid(col0, row0, w, h, factor, fill);
     }
 
+    /// <summary>
+    /// The latitudes with photos and a land map (WorldCover: 60 S to 82.75 N, in whole tiles). Beyond them everything is stock:
+    /// "no land map" there used to read as "all sea", and the window of a chunk near a pole is hundreds of degrees wide.
+    /// </summary>
+    public const int SouthLimit = -60, NorthLimit = 84;
+
+    /// <summary>False when the box lies wholly beyond <see cref="SouthLimit"/> or <see cref="NorthLimit"/>.</summary>
+    public static bool Reaches(LatLonBox box) => box.LatMax > SouthLimit && box.LatMin < NorthLimit;
+
+    private static readonly Task<Chunk> NothingThere = Task.FromResult(new Chunk(null, 0f, null, 0f));
+
     private Task<Chunk> ChunkAsync(int cr, int cc, Func<string, IRangeSource> open, CancellationToken ct)
     {
+        if (90 - cr <= SouthLimit || 90 - (cr + 1) >= NorthLimit) return NothingThere;
         var lazy = _chunks.GetOrAdd((cr, cc), k => new Lazy<Task<Chunk>>(() => ComputeChunkAsync(k.Row, k.Col, open)));
         var t = lazy.Value;
         if (t.IsFaulted || t.IsCanceled) _chunks.TryRemove(new KeyValuePair<(int, int), Lazy<Task<Chunk>>>((cr, cc), lazy));

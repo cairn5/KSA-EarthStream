@@ -80,7 +80,20 @@ public sealed class Sentinel2Layer : IOnDemandLayer
         ? "Contains modified Copernicus Sentinel data (2020, 2025-2026): Sentinel-2 L2A 120 m mosaic (Sentinel Hub, CC-BY 4.0); Earth Index Imagery V7 by Earth Genome (CC-BY 4.0); ESA WorldCover 2021 10 m land cover map (ESA WorldCover consortium, CC-BY 4.0)"
         : "Contains modified Copernicus Sentinel data (2020, 2021): Sentinel-2 L2A 120 m mosaic (Sentinel Hub, CC-BY 4.0); ESA WorldCover 2021 S2 RGBNIR composite and 10 m land cover map (ESA WorldCover consortium, CC-BY 4.0)";
 
-    public bool MayCover(PageKey key) => key.Level >= MinLevel && key.Level <= MaxLevel && _catalogue.ForLevel(key.Level) != null;
+    public bool MayCover(PageKey key) => key.Level >= MinLevel && key.Level <= MaxLevel && _catalogue.ForLevel(key.Level) != null && InReach(key);
+
+    /// <summary>
+    /// Not wholly beyond the photos' latitudes (<see cref="WaterRule.Reaches"/>). Asked thousands of times a frame, so from
+    /// the page's centre and half its diagonal, without trigonometry per corner.
+    /// </summary>
+    private static bool InReach(PageKey key)
+    {
+        if (key.Face < 4) return true; // the side faces end at 45 degrees
+        double n = key.PagesPerEdge;
+        double z = CubeMap.FaceUvToDirection(key.Face, (key.X + 0.5) / n, (key.Y + 0.5) / n).Z;
+        double lat = Math.Asin(Math.Clamp(z, -1, 1)) * 180 / Math.PI, half = 90 / n; // a page is at most 2/n radians wide: 81/n degrees to its corner
+        return lat + half > WaterRule.SouthLimit && lat - half < WaterRule.NorthLimit;
+    }
 
     public async Task<BakedPage?> BakeAsync(PageKey key, IBakeContext context, CancellationToken ct)
     {
