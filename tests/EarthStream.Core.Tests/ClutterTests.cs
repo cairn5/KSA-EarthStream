@@ -225,6 +225,50 @@ public static class ClutterTests
     }
 
     [Test]
+    public static void PolicyCarriesTheVegetationCap()
+    {
+        var p = new ClutterPolicy(0.62f, 0.95f, 0.3f, true);
+        Assert.Equal(p.Pack(), (p with { VegetationCap = 1f }).Pack(), "the default vegetation cap packs as before");
+        Assert.Equal(0u, p.Pack() >> 25, "bits 25..31 are zero for the default");
+        uint w = (p with { VegetationCap = 0.5f }).Pack();
+        Assert.Equal(p.Pack() & 0x1FFFFFFu, w & 0x1FFFFFFu, "the stock bits are unchanged");
+        Assert.Near(0.5, ClutterPolicy.Unpack(w).VegetationCap, 0.51 / 63);
+        ClutterPolicy skip = ClutterPolicy.Unpack((p with { VegetationCap = -1f }).Pack());
+        Assert.True(skip.SkipsVegetation);
+        Assert.True(ClutterPolicy.Unpack((p with { VegetationCap = float.NaN }).Pack()).SkipsVegetation, "NaN skips");
+        Assert.Near(0, ClutterPolicy.Unpack((p with { VegetationCap = 0f }).Pack()).VegetationCap, 1e-6);
+        Assert.True((ClutterPolicy.Unpack((p with { VegetationCap = 0f }).Pack()).Pack() >> 26) == 63u, "cap 0 = 63 steps");
+    }
+
+    [Test]
+    public static void VegetationRegionUsesItsOwnCapRampAndSkip()
+    {
+        // A vegetation region (the canopy window) over a regional mask: trees keep the vegetation cap under canopy,
+        // grass (skip) passes it by and reads the regional mask below.
+        var tree = new ClutterPolicy(0.62f, 0.95f, 0.3f, true, 1f);
+        var grass = new ClutterPolicy(0.15f, 0.45f, 1f, true, -1f);
+        ClutterMask forest = Uniform(3, 12, 400000, 240000, 8, 8, 255, 255);
+        ClutterMask scrub = Uniform(3, 12, 400000, 240000, 8, 8, 77, 255); // density 0.3: low canopy only
+        ClutterMask bare = Uniform(3, 12, 400000, 240000, 8, 8, 0, 255);
+        ClutterMask regional = Uniform(3, 10, 100000, 60000, 4, 4, 0, 255);
+        ClutterRegion Veg(ClutterMask m) => RegionOf(m, 50, "veg") with { Vegetation = true };
+        Vec3d d = TexelDir(forest, 4, 4);
+        Assert.Near(1, Keep([Veg(forest)], [forest], d, tree), 1e-5, "full canopy keeps every tree (vegetation cap 1, not 0.3)");
+        Assert.Near(0, Keep([Veg(bare)], [bare], d, tree), 1e-5, "no canopy: no trees");
+        double t = (77 / 255.0 - 0.15) / 0.35, ramp = t * t * (3 - 2 * t);
+        Assert.Near(ramp, Keep([Veg(scrub)], [scrub], d, tree), 1e-4, "low canopy: the fixed ramp, not the ecotype's lo/hi");
+        Assert.Near(0.5 * ramp, Keep([Veg(scrub)], [scrub], d, tree with { VegetationCap = 0.5f }), 1e-4, "vegetation cap");
+        Assert.Near(1, Keep([Veg(bare)], [bare], d, grass), 1e-6, "grass skips the canopy map: stock");
+        Assert.Near(0, Keep([Veg(bare), RegionOf(regional, 10, "regional")], [bare, regional], d, grass), 1e-5,
+            "grass passes the canopy map by and reads the regional mask under it");
+        Assert.Near(1, Keep([RegionOf(forest, 90, "site"), Veg(bare)], [forest, bare], d, tree with { Cap = 1f }), 1e-5,
+            "a site mask above the canopy map wins");
+        // The directory flags it: strength + 2.
+        float[] dir = ClutterDirectory.Build([Veg(bare) with { Strength = 0.75f }]);
+        Assert.Near(2.75, dir[7], 1e-6, "directory .w = strength + 2");
+    }
+
+    [Test]
     public static void HashIsUniformAndDecorrelated()
     {
         var bins = new int[16];

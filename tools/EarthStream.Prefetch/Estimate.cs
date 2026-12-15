@@ -30,10 +30,28 @@ public static class Estimate
     public const double S2DiskKb = 150;
     public const double AerialDiskKbUnmeasured = 200;
 
-    public static double NetworkMb(string layerName, int level) =>
-        layerName == "ondemand_aerial" ? AerialNetworkMbUnmeasured : S2NetworkMb(level);
+    /// <summary>
+    /// Canopy (vegetation) MB per L13 page: the canopy files are stored a row per strip, so a page reads its ~1000
+    /// full-width rows (about 2 KB each, compressed); pages side by side in one tile share them (the range cache).
+    /// Measured 15 Dec: 14 pages round LC-39A fetched 14.0 MB, 21 round SLC-4E 14.7 MB; 35 pages took 0.34 MB on disk.
+    /// </summary>
+    public const double VegetationNetworkMb = 1.0;
 
-    public static double DiskBytes(string layerName) => (layerName == "ondemand_aerial" ? AerialDiskKbUnmeasured : S2DiskKb) * 1024;
+    public const double VegetationDiskKb = 12;
+
+    public static double NetworkMb(string layerName, int level) => layerName switch
+    {
+        "ondemand_aerial" => AerialNetworkMbUnmeasured,
+        "ondemand_vegetation" => VegetationNetworkMb,
+        _ => S2NetworkMb(level),
+    };
+
+    public static double DiskBytes(string layerName) => layerName switch
+    {
+        "ondemand_aerial" => AerialDiskKbUnmeasured,
+        "ondemand_vegetation" => VegetationDiskKb,
+        _ => S2DiskKb,
+    } * 1024;
 
     /// <summary>Per-level counts and estimates, plus a total; also the warning text when the pages would not fit the cap.</summary>
     public static string Report(IReadOnlyList<PlanLayer> layers, IReadOnlyList<PlanEntry> plan, Func<PlanEntry, bool>? alreadyCached,

@@ -61,6 +61,9 @@ internal static class OnDemandRuntime
     public static bool Active => _active;
 
     public static OnDemandCache? Cache => _cache;
+
+    /// <summary>The settings the tier started with (null before <see cref="Start"/>).</summary>
+    public static EarthStreamConfig? Config => _config;
     public static BakeScheduler? Scheduler => _scheduler;
     public static IReadOnlyList<OnDemandPageSource> Sources => _sources;
 
@@ -106,6 +109,11 @@ internal static class OnDemandRuntime
             {
                 WaterRule.DefaultStock = OpenStockSea(config);
                 var layers = CreateLayers(config);
+                // The vegetation layer bakes on its own scheduler (Clutter.VegetationRuntime) but its pages live in this
+                // cache, registered so its group can be deleted with the others.
+                var cacheLayers = layers.Select(l => new CacheLayer(l.Name, l.CacheGroup, l.BakeVersion)).ToList();
+                if (Clutter.VegetationRuntime.Wanted(config))
+                    cacheLayers.Add(Clutter.VegetationRuntime.CacheLayer);
                 cache = OnDemandCache.Open(new OnDemandCacheOptions
                 {
                     Root = config.CacheRootPath,
@@ -113,7 +121,7 @@ internal static class OnDemandRuntime
                     BlockCapBytesPerGroup = (long)(config.BlockCacheMaxGB * 1024 * 1024 * 1024),
                     FetchConcurrency = config.FetchConcurrency,
                     Offline = config.FetchOffline,
-                }, layers.Select(l => new CacheLayer(l.Name, l.CacheGroup, l.BakeVersion)));
+                }, cacheLayers);
                 var scheduler = new BakeScheduler(layers, cache.Pages, cache.OpenSource, new BakeSchedulerOptions
                 {
                     Workers = config.BakeThreads,
@@ -292,6 +300,7 @@ internal static class OnDemandRuntime
             _flushRequested = true;
             Status = $"off after an error ({where}: {ex.GetType().Name})";
         }
+        Clutter.VegetationRuntime.Shutdown("the on-demand tier failed");
         try
         {
             Log.Error($"On-demand imagery failed ({where}) and is off for this session; local and stock imagery stay: {ex}");
@@ -323,7 +332,7 @@ internal static class OnDemandRuntime
     }
 
     /// <summary>
-    /// Deletes a cache group ("worldcover", "aerials") or everything (null): cancels and holds that group's bakes, deletes
+    /// Deletes a cache group ("worldcover", "aerials", "vegetation") or everything (null): cancels and holds that group's bakes, deletes
     /// its pages and fetched blocks on a pool task, lets it bake again, then flushes the imagery residency on the next
     /// frame so the affected pages reload (and bake again). False if a delete is already running or the tier is off.
     /// </summary>
@@ -344,12 +353,16 @@ internal static class OnDemandRuntime
         {
             long freed = 0;
             var sw = System.Diagnostics.Stopwatch.StartNew();
+            // The vegetation layer's own scheduler holds bakes of its group too.
+            BakeScheduler[] schedulers = Clutter.VegetationRuntime.Scheduler is { } veg ? [scheduler, veg] : [scheduler];
             try
             {
-                foreach (string g in groups) scheduler.PauseGroup(g);
-                foreach (string g in groups)
-                    if (!scheduler.WaitGroupIdle(g, TimeSpan.FromSeconds(30)))
-                        Log.Warning($"On-demand: bakes of {g} did not stop within 30 s; deleting anyway.");
+                foreach (BakeScheduler s in schedulers)
+                    foreach (string g in groups) s.PauseGroup(g);
+                foreach (BakeScheduler s in schedulers)
+                    foreach (string g in groups)
+                        if (!s.WaitGroupIdle(g, TimeSpan.FromSeconds(30)))
+                            Log.Warning($"On-demand: bakes of {g} did not stop within 30 s; deleting anyway.");
                 freed = group == null ? cache.DeleteAll() : cache.DeleteGroup(group);
                 LastDelete = string.Create(CultureInfo.InvariantCulture, $"deleted {label}: {freed / 1048576.0:F1} MB in {sw.Elapsed.TotalSeconds:F1} s");
                 Log.Info("On-demand: " + LastDelete + ".");
@@ -361,11 +374,13 @@ internal static class OnDemandRuntime
             }
             finally
             {
-                foreach (string g in groups)
-                {
-                    try { scheduler.ResumeGroup(g); }
-                    catch { /* disposed after a failure */ }
-                }
+                foreach (BakeScheduler s in schedulers)
+                    foreach (string g in groups)
+                    {
+                        try { s.ResumeGroup(g); }
+                        catch { /* disposed after a failure */ }
+                    }
+                Clutter.VegetationRuntime.OnCacheDeleted();
                 _flushRequested = true;
                 _deleting = null;
             }
@@ -376,8 +391,8 @@ internal static class OnDemandRuntime
     // ---- driver hook (main thread, called by reflection from EarthStream.Driver) ----
 
     /// <summary>
-    /// Scenario driver commands: "status" (one line of counters), "idle" ("true" when nothing is waiting or baking and
-    /// no delete is running), "delete:worldcover", "delete:aerials", "delete:all" (the window buttons' path; returns
+    /// Scenario driver commands: "status" (one line of counters), "idle" ("true" when nothing is waiting or baking, vegetation included, and
+    /// no delete is running), "delete:worldcover", "delete:aerials", "delete:vegetation", "delete:all" (the window buttons' path; returns
     /// "started" or why not), "offline:true|false". Never throws.
     /// </summary>
     public static string DriverCommand(string command)
@@ -387,7 +402,7 @@ internal static class OnDemandRuntime
             string c = command.Trim();
             if (c.Equals("status", StringComparison.OrdinalIgnoreCase)) return StatusLine();
             if (c.Equals("idle", StringComparison.OrdinalIgnoreCase))
-                return (_scheduler == null || !_active || (_scheduler.IsIdle && _deleting == null && !_flushRequested)) ? "true" : "false";
+                return (_scheduler == null || !_active || (_scheduler.IsIdle && (Clutter.VegetationRuntime.Scheduler?.IsIdle ?? true) && _deleting == null && !_flushRequested)) ? "true" : "false";
             if (c.StartsWith("delete:", StringComparison.OrdinalIgnoreCase))
             {
                 string g = c["delete:".Length..].Trim();
@@ -422,6 +437,7 @@ internal static class OnDemandRuntime
                 + $"baked {c.Baked} failed {c.Failed} nodata+ {c.NoData} retried {c.Retried}, fetched {cache.BytesFetched(l.CacheGroup) / 1048576.0:F1} MB, "
                 + $"hits {s.Hits} deferred {s.Misses}{(LevelsAtNadir(l) is { } lv ? $", {lv}" : "")}"));
         }
+        if (Clutter.VegetationRuntime.StatusLine() is { } veg) parts.Add(veg);
         parts.Add($"ready events {ReadyEvents}");
         if (LastDelete != null) parts.Add(LastDelete);
         return string.Join("; ", parts);
@@ -471,6 +487,7 @@ internal static class OnDemandRuntime
             _sources = [];
             Status = "off (stopped)";
         }
+        Clutter.VegetationRuntime.Shutdown("the on-demand tier stopped"); // before the cache closes
         try { scheduler?.Dispose(); }
         catch (Exception ex) { Log.Warning($"On-demand: stopping the bake threads failed: {ex.Message}"); }
         try { cache?.Dispose(); }

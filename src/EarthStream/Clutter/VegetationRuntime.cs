@@ -1,0 +1,249 @@
+using System.Diagnostics;
+using System.Globalization;
+using EarthStream.Bake.Cache;
+using EarthStream.Bake.Layers;
+using EarthStream.Bake.Schedule;
+using EarthStream.Config;
+using EarthStream.Core;
+using EarthStream.Core.Clutter;
+using EarthStream.Core.Streaming;
+using EarthStream.Gpu;
+using EarthStream.OnDemand;
+
+namespace EarthStream.Clutter;
+
+/// <summary>
+/// The on-demand vegetation tier (design 08 §1, "canopy height map, about 1 m"): keeps the L13 canopy pages of a square
+/// window round the camera's nadir baked (<see cref="VegetationLayer"/>, cache group "vegetation"), composes them into
+/// one clutter mask and hands it to <see cref="ClutterRuntime"/> as a region under the hand-baked site masks. Stock trees
+/// then stand only where the canopy map has trees, everywhere the window reaches.
+/// </summary>
+/// <remarks>
+/// Bakes run on this class's own <see cref="BakeScheduler"/> (two workers) over the on-demand cache, as the elevation
+/// tier does, so the imagery scheduler's camera and lookahead wants never drop them. Every window change regenerates all
+/// Earth clutter (the game's own sequence), so updates are rationed: the window recentres only when the nadir has moved
+/// two pages or changed face, and a new mask is composed when the window's bakes have settled, or after
+/// <see cref="MaxWait"/> while they have not, and never more often than <see cref="MinInterval"/>. Main thread only,
+/// except the compose, which runs on the thread pool.
+/// </remarks>
+internal static class VegetationRuntime
+{
+    /// <summary>Directory priority: under the site masks (NOAA 100, NAIP 90, site windows lifted to 51), above the
+    /// regional Landsat mask (10).</summary>
+    public const int Priority = 50;
+
+    public const int Workers = 2;
+    private const int RecentreDistance = 2;
+    private static readonly TimeSpan MinInterval = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan MaxWait = TimeSpan.FromSeconds(8);
+
+    private static EarthStreamConfig? _config;
+    private static VegetationLayer? _layer;
+    private static BakeScheduler? _scheduler;
+    private static bool _stopped;
+    private static volatile bool _replan;                 // set by a cache delete (pool thread)
+    private static VegetationWindowPlan? _plan;           // the window being baked
+    private static VegetationWindowPlan? _shown;          // the window last handed to the clutter mask
+    private static Task<(ClutterMask Mask, int Present, VegetationWindowPlan Plan)>? _compose;
+    private static bool _dirty;                           // pages of _plan arrived since the last compose
+    private static long _dirtySince;                      // Stopwatch ticks of the first unapplied arrival
+    private static long _lastApply;
+    private static readonly List<PageReady> Ready = new();
+
+    public static CacheLayer CacheLayer => new(VegetationLayer.LayerName, VegetationLayer.Group, 1);
+
+    /// <summary>Its scheduler, for the on-demand delete (paused with the imagery's).</summary>
+    public static BakeScheduler? Scheduler => _scheduler;
+
+    public static string Status { get; private set; } = "off";
+
+    /// <summary>The source's attribution line (CC BY 4.0), once the tier has started.</summary>
+    public static string? Attribution => _layer?.Attribution;
+    public static int PagesPresent { get; private set; }
+    public static int Updates { get; private set; }
+
+    /// <summary>On in config, and everything it needs is on too.</summary>
+    public static bool Wanted(EarthStreamConfig config) => config.OnDemandVegetation && config.ClutterMask && config.OnDemand;
+
+    /// <summary>Once per frame after the on-demand pump: moves the window, requests its pages, applies new masks.</summary>
+    public static void Pump()
+    {
+        if (_stopped)
+            return;
+        try
+        {
+            PumpCore();
+        }
+        catch (Exception ex)
+        {
+            Shutdown($"failed ({ex.GetType().Name})");
+            Log.Warning($"Vegetation on demand stopped after an error; stock trees stay where its mask is not: {ex}");
+        }
+    }
+
+    private static void PumpCore()
+    {
+        if (_scheduler == null && !TryAttach())
+            return;
+        EarthStreamConfig config = _config!;
+        if (_replan)
+        {
+            _replan = false;
+            _plan = null;
+        }
+
+        // Arrivals of the window's pages.
+        Ready.Clear();
+        _scheduler!.DrainReady(Ready);
+        foreach (PageReady r in Ready)
+        {
+            if (_plan is { } p && p.Contains(r.Key) && r.HasData && !_dirty)
+            {
+                _dirty = true;
+                _dirtySince = Stopwatch.GetTimestamp();
+            }
+        }
+
+        // A finished compose: hand it over.
+        if (_compose is { IsCompleted: true } done)
+        {
+            _compose = null;
+            if (done.IsCompletedSuccessfully)
+            {
+                var (mask, present, plan) = done.Result;
+                PagesPresent = present;
+                if (present > 0 || _shown != null)
+                {
+                    ClutterRuntime.SetVegetationMask(present > 0 ? mask : null);
+                    _shown = present > 0 ? plan : null;
+                    _lastApply = Stopwatch.GetTimestamp();
+                    Updates++;
+                }
+            }
+            else
+            {
+                Log.WarnOnce("vegetation-compose", $"Vegetation on demand: composing the window failed: {done.Exception?.InnerException?.Message}");
+            }
+        }
+
+        // Where the window should be.
+        VtRuntime.NadirPoint nadir = VtRuntime.Nadir;
+        double heightKm = VtRuntime.CameraHeightKm;
+        bool high = !(heightKm <= config.VegetationMaxAltitudeKm); // NaN = not over the body
+        if (nadir.Face < 0 || high)
+        {
+            if (_plan != null)
+                _scheduler.SetCameraWants([]);
+            _plan = null;
+            Status = nadir.Face < 0 ? "waiting (camera not over Earth)" : string.Create(CultureInfo.InvariantCulture, $"paused above {config.VegetationMaxAltitudeKm:0.#} km");
+            return;
+        }
+        var want = VegetationWindow.Plan(nadir.Face, nadir.U, nadir.V, config.VegetationWindowPages);
+        if (_plan is not { } current || current.Distance(want) >= RecentreDistance)
+        {
+            _plan = want;
+            RequestWindow(want, nadir);
+            _dirty = true; // compose the new window from what the cache already has
+            _dirtySince = Stopwatch.GetTimestamp();
+        }
+
+        // Compose when the window's bakes have settled, or it has waited long enough, rationed.
+        if (_dirty && _compose == null && _plan is { } plan2)
+        {
+            long now = Stopwatch.GetTimestamp();
+            bool settled = _scheduler.IsIdle;
+            bool waited = Stopwatch.GetElapsedTime(_dirtySince, now) >= MaxWait;
+            bool rested = _lastApply == 0 || Stopwatch.GetElapsedTime(_lastApply, now) >= MinInterval;
+            if ((settled || waited) && rested && ClutterRuntime.Enabled)
+            {
+                _dirty = false;
+                PageCache pages = OnDemandRuntime.Cache!.Pages;
+                _compose = Task.Run(() =>
+                {
+                    var (mask, present) = VegetationWindow.Compose(pages, plan2);
+                    return (mask, present, plan2);
+                });
+            }
+        }
+        var c = _scheduler.CountersFor(VegetationLayer.LayerName);
+        Status = string.Create(CultureInfo.InvariantCulture,
+            $"window {_plan?.Pages}x{_plan?.Pages} L{VegetationLayer.Level} on face {_plan?.Face}, {PagesPresent} page(s) shown, {c.Queued + c.InFlight} baking, "
+            + $"{c.Baked} baked, {c.NoData} no data, {c.Failed} failed, {Updates} update(s)");
+    }
+
+    /// <summary>The window's pages not yet cached, nearest the nadir first.</summary>
+    private static void RequestWindow(VegetationWindowPlan plan, VtRuntime.NadirPoint nadir)
+    {
+        PageCache pages = OnDemandRuntime.Cache!.Pages;
+        int edge = 1 << plan.Level;
+        double cx = nadir.U * edge, cy = nadir.V * edge;
+        var list = new List<(PageKey Key, PagePriority Priority)>();
+        foreach (PageKey key in plan.Keys())
+        {
+            if (pages.Contains(VegetationLayer.LayerName, key) || !_layer!.MayCover(key))
+                continue;
+            double d = Math.Max(Math.Abs(key.X + 0.5 - cx), Math.Abs(key.Y + 0.5 - cy));
+            list.Add((key, PagePriority.Now(key.Level, (float)(1000.0 / (1.0 + d)))));
+        }
+        _scheduler!.SetCameraWants(list, (nadir.Face, nadir.U, nadir.V));
+    }
+
+    private static bool TryAttach()
+    {
+        OnDemandCache? cache = OnDemandRuntime.Cache;
+        EarthStreamConfig? config = OnDemandRuntime.Config;
+        if (cache == null || config == null || !OnDemandRuntime.Active)
+            return false;
+        if (!Wanted(config) || !ClutterRuntime.Installed)
+        {
+            _stopped = true;
+            Status = !config.OnDemandVegetation ? "off (onDemandVegetation = false)"
+                : !config.ClutterMask ? "off (needs clutterMask = true)"
+                : "off (the clutter mask hooks are not installed)";
+            return false;
+        }
+        _config = config;
+        _layer = new VegetationLayer();
+        _scheduler = new BakeScheduler([_layer], cache.Pages, cache.OpenSource,
+            new BakeSchedulerOptions { Workers = Workers, Log = m => Log.Warning("Vegetation on demand: " + m) });
+        Status = "on";
+        Log.Info(string.Create(CultureInfo.InvariantCulture,
+            $"Vegetation on demand: {VegetationLayer.LayerName} L{VegetationLayer.Level}, window {config.VegetationWindowPages}x{config.VegetationWindowPages} pages "
+            + $"(about {config.VegetationWindowPages * 1.1:0} km), below {config.VegetationMaxAltitudeKm:0.#} km, {Workers} bake threads. {_layer.Attribution}"));
+        return true;
+    }
+
+    /// <summary>After a cache delete: forget what is shown, so the window recomposes (and re-requests) from the cache.</summary>
+    public static void OnCacheDeleted()
+    {
+        _replan = true; // the next pump re-plans, requests and recomposes
+    }
+
+    /// <summary>Stops the bakes (before the cache closes) and removes the window from the clutter mask.</summary>
+    public static void Shutdown(string why)
+    {
+        if (_stopped && _scheduler == null)
+            return;
+        _stopped = true;
+        try
+        {
+            _scheduler?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            Log.Warning($"Vegetation on demand: stopping the bakes failed: {ex.Message}");
+        }
+        _scheduler = null;
+        _plan = null;
+        if (_shown != null)
+            ClutterRuntime.SetVegetationMask(null);
+        _shown = null;
+        Status = $"off ({why})";
+    }
+
+    /// <summary>One line for the on-demand status, or null when the tier is off by config.</summary>
+    public static string? StatusLine() =>
+        _scheduler == null && Status.StartsWith("off (onDemandVegetation", StringComparison.Ordinal) ? null
+        : _scheduler == null && Status == "off" ? null
+        : $"vegetation: {Status}";
+}

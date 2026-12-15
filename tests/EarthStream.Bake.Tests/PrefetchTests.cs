@@ -84,6 +84,11 @@ public static class PrefetchTests
         Assert.Equal("aerials", d.Group);
         Assert.Equal("worldcover", Parser.Parse(["delete", "--group", "worldcover"]).Group);
         Assert.Equal("all", Parser.Parse(["delete", "--group", "all"]).Group);
+        Assert.Equal("vegetation", Parser.Parse(["delete", "--group", "Vegetation"]).Group);
+        var v = Parser.Parse(["area", "--lat", "28.6", "--lon", "-80.6", "--radius-km", "2", "--layers", "trees,s2"]);
+        Assert.Equal(LayerChoice.Vegetation, v.Layers[0]);
+        Assert.Equal(LayerChoice.S2, v.Layers[1]);
+        Assert.Near(1.0, Estimate.NetworkMb("ondemand_vegetation", 13), 1e-9);
     }
 
     [Test]
