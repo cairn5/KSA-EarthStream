@@ -184,3 +184,71 @@ Verified live on 14 Dec: WorldCover folders are one per degree of latitude (`rgb
 **Known shortcuts:** no water cut, footprint feather or ladder colour matching (10.7b); no page cache or persistent headers (10.5); NAIP internal masks not used; no per-source gain; NIR zeroed in the fixtures and pixels outside the read windows are 0; scalar resampler, 100-300 ms per page.
 
 **Checks run:** solution build 0 warnings; Bake tests 71/71; Core 150/150; ShaderCheck selftest; pytest (baker, buildings, roofs) 218 passed. C# against the Python twin byte-identical (max and mean difference 0) on 6 pages: WorldCover Starbase L12 (two tiles) and L10 (overview), WorldCover Jorat L11 (46.5 N), mosaic Starbase L8 and Geneva L8 (two zones), NOAA OLM-A L16 with the datum shift. Mutation checks: a half-pixel offset gives max difference 55; dropping the datum shift moves the NOAA window by 4 px. Live bake once (`ES_LIVE=1`): f3/L10/448,261 in 1.27 s, 2 reads, 1.53 MB, identical to the fixture bake. Previews in `D:\KSAData\previews\bake10_4\`, looked at by the agent and the lead. Network for fixtures: about 15-25 MB.
+
+### 10.5 Page cache, Deferred loads and mod wiring
+
+**Commits:** 6cbffd1.
+
+**Files:** Core: `Streaming/IPageSource.cs` (Deferred), `Streaming/PageLoader.cs` (`CurrentLoadPriority`), `Residency/ResidencyManager.cs` (deferred set, `NotifyReady`, `Flush`, `DeferredRetryFrames` = 600), `Packs/LayerStack.cs`; mod: `Streaming/CoverageFillSource.cs` (`ClearCache`, generation counter), `Streaming/LayerCatalog.cs`, `Streaming/StreamingEngine.cs` (`WantedLevelAt`), `Gpu/VtRuntime.cs`, `OnDemand/OnDemandRuntime.cs`, `OnDemand/OnDemandPageSource.cs`, `Config/EarthStreamConfig.cs`, `EarthStream.csproj`, `EarthStreamMod.cs`; Bake: `Cache/PageCache.cs`, `Cache/OnDemandCache.cs`; tests `Core.Tests/DeferredTests.cs`, `Bake.Tests/CacheTests.cs`.
+
+**What it does:** a cache miss queues a bake and returns Deferred; the parent stays on screen; ready events go through `Pump` to `NotifyReady` before `Tick`. Page cache `<cacheRoot>\pages\<layer>\f<face>\L<level>\<y>\<x>.espg` with version header, atomic writes, persisted no-data markers, LRU cap; one RangeFetcher per cache group at `<cacheRoot>\net\<group>`; one lock for the whole root. `onDemandReplacesLocal` drops gulf_landsat202507, starbase_noaa2022 and starbase_naip2024 from the stack. The aerial layer is found by reflection. Base-class rule is now "detail if any MaxLevel > B" (B = 10 with local packs only, 12 with the on-demand layers). Safe mode forces `onDemand` off. Config keys: onDemand, onDemandReplacesLocal, onDemandAerials, cacheRoot, cacheMaxGB 20, blockCacheMaxGB 2 per group, fetchConcurrency 6, bakeThreads 2, fetchOffline.
+
+**Review targets:** `ResidencyManager.DrainLoads` Deferred branch with `_issuedFrame` and `_recentReady` (a ready event that arrives while the load is in flight); `OnDemandRuntime.Fail` (disposes the scheduler on a pool task but keeps `_scheduler` set for the window's counters); `RequestDelete` (pause group, wait up to 30 s for idle, delete, resume, flush next frame; queued keys still bake after resume).
+
+**Known issues:**
+- With `onDemandReplacesLocal = true` and no network on a first run, the Gulf falls back to the stock map once retries run out (local Landsat is out of the stack).
+- `Flush` reloads all albedo, not only the deleted group.
+- Keys that failed in a session stay failed after a delete.
+- Residency pins nothing at L5 with a global layer (6144 pages exceeds the pin budget).
+
+**Probable bug sites:** the base-class rule change has build coverage only, no unit test; delete while bakes are in flight (pause/idle wait/resume ordering); eviction of a cached page that is resident on the GPU.
+
+**Checks run:** build 0 warnings; Core 158 (8 new Deferred tests), Bake 86 at the time, Driver 111, Predict 74, ShaderCheck, pytest 218. In game 15 Dec 01:16, `ondemand-europe` on the test profile: 525 pages baked, 0 failed, 134 no-data; see the in-game section below.
+
+### 10.6 Bake scheduler and driver scenarios
+
+**Files:** `src/EarthStream.Bake/Schedule/BakeScheduler.cs`, `tests/EarthStream.Bake.Tests/ScheduleTests.cs`; driver `Core/Scenario.cs`, `ScenarioLoader.cs`, `ScenarioRunner.cs`, `IGameHost.cs`, `Game/KsaGameHost.cs` (`EarthStreamCommand` by reflection into `OnDemandRuntime.DriverCommand`), `Tests/*`; `scripts/scenarios.json` (ondemand-starbase, ondemand-europe, ondemand-delete-cache), `scripts/README.md`.
+
+**What it does:** bounded priority queue with lanes (camera, look-ahead from the predictor, external); coarse levels first; de-duplication; worker pool below normal priority; `IBakeContext.GetPageAsync` bakes dependencies first with cycle protection; transient failures retried with backoff; no-data recorded. Driver can wait for on-demand idle and send `delete:` commands through the same path as the window's buttons.
+
+**Known issues:** see "In game" below: coarse-first over the whole wanted set starves the pages under the camera.
+
+**Probable bug sites:** idle detection (3 idle answers 30 frames apart); dependency cycles between layers (aerial asks S2); cancellation of queued bakes on delete. Two driver tests were changed to match earlier commits (sun range above 40° N; minimum drop 4 m since e1ee3bf allows 5).
+
+### On-demand window
+
+**Files:** `src/EarthStream/Gui/OnDemandWindow.cs`, `Gui/DebugWindow.cs`. Opens with the main window (`showWindow = true`, Ctrl+Shift+E); own close button; "On-demand window" checkbox in the main window. Per layer: on/off, level range, cached and wanted level under the camera, pages and MB on disk, counters, MB fetched, block cache MB; offline checkbox; delete Sentinel-2 / aerial / all with a second click within 5 s; attribution.
+
+**Review targets:** ImGui IDs (`##group`); "cached level" comes from the cache's disk index, not GPU residency ("resident L" is on the camera line).
+
+### 10.7b Aerials, ladder colour and water
+
+**Commits:** f1f1e89.
+
+**Files:** `Bake/{Colour,PageBaker,Sources}.cs` (changed), `Bake/GroundFields.cs`, `Layers/{Sentinel2Layer,WaterRule,AerialCatalogue,AerialCatalogueData.g,Ladder,AerialLayer}.cs`; tests `AerialLayerTests`, `LadderTests`, `WaterRuleTests`, `LayerHarness`, `LayerLiveTests` (opt-in `ES_RECORD`, `ES_PREVIEW`), fixtures `Fixtures/layers` (2.2 MB); tools `tools/baker/{s2tone,aerial_catalogue,layer_fixtures,layer_previews}.py`.
+
+**What it does:**
+- Sentinel-2 tone (`ReflectanceTone.Sentinel2`): gain 2.425, black (0.0200, 0.0152, 0.0089), gamma 1.08, knee 0.55, a quantile match of WorldCover to NOAA over 713 land cells at Starbase (luminance ratio 1.02 against NOAA; the Landsat tone gave 0.62). About 1.6x brighter than the stock map at Starbase and Frankfurt, 0.85x in the Alps. Mosaic-to-WorldCover gain (0.937, 0.943, 0.932), median of six places; per place it ranges 0.73 (Paris) to 1.29 (Manaus), so the L8/L9 step remains in places. BakeVersion 2.
+- Water (`WaterRule`, both layers): WorldCover 2021 map (`esa-worldcover` bucket, `v200/2021/map/`, anonymous, 3° tiles, DEFLATE, 1024 px blocks; missing tile = water). On a fixed 1/750° grid (about 150 m), alpha fades from 250 m to 3 km off land on open water only ("open" = 25-40 % of 16 rays run 15 km without land), so lagoons and bays keep the photo. 1500 m feather at the edge of missing Sentinel-2 tiles.
+- Aerials (`ondemand_aerial`, L11-L18, priority 100): NOAA over NAIP (finer on top); NOAA cut inside the Pad B and Gigabay override polygons. NOAA tiles from each project's VRT, generated into `AerialCatalogueData.g.cs` by `aerial_catalogue.py` (NOAA has no machine-readable project list with extents; root STAC lists 7 projects, not 14632). NAIP from the Planetary Computer STAC per 1/8° cell (plain GET; STAC returns 502 with a Range header, so it bypasses the range fetcher); SAS token on 403. Ladder G on a fixed L11 grid, about 100 m low-pass, changed-ground rejection, chroma ±8 %. Alpha = coverage x 250 m feather x water x override. Datum shift at the flight epoch.
+
+**Review targets:** `AerialLayer.BakeDetailedAsync` compositing; `LadderField.Build` mask and confidence; `WaterRule.Openness`; `PageBaker.Encode` refactor (meant byte-identical; twin tests pass).
+
+**Known issues:**
+- A cube-face edge inside the ladder window is not handled.
+- If the NAIP STAC lookup fails, the whole aerial page throws even where NOAA alone would do.
+- The water grid (a window of 15 km or more plus ray casting) is recomputed for every page: likely slow at L16-L18.
+- The Python twin does not model the mosaic band gain.
+- An olive/brown band in the sea fade just offshore (real Sentinel-2 sea colour), blocky at L8.
+
+**Probable bug sites:** `RangeReplay` short end-of-file reads; `PlanetaryComputerSigning` detects 403 by message text; the L11 raw memo is cleared wholesale at 512 entries and ignores cancellation; `OverridePolygon.SignedDistance` uses a local equirectangular approximation.
+
+**Known shortcuts:** fixture crop is 1 m with a small footprint, so the feather never reaches 1 (tests compare texels with alpha >= 32); no deliberately-wrong-datum check of the alignment test; no preview of a real NOAA footprint edge; no Europe land preview (the chosen pages were on Lake Geneva).
+
+**Checks run:** build 0 warnings; Bake 100/100, Core 158/158, pytest 218. NOAA against Sentinel-2 alignment correlation 0.988 at zero shift; gutters identical; child against parent mean |d| 1.7/255; G identical across L14-L16; median G at Starbase 1.000 at L14 (p10 0.85, p90 1.26), 1.005 at L12. Network about 145 MB.
+
+### In game, 15 Dec 01:16 (`ondemand-europe`, test profile, 10.5/10.6 build with a mid-10.7b Bake DLL)
+
+- Works end to end: 525 pages baked, 0 failed, 134 no-data, in about 700 s.
+- Too slow and in the wrong order: 792 MB fetched for 525 pages (about 1.5 MB per page) at about 1.1 MB/s; at 2 km altitude the cache under the camera had only reached L7 (wanted L12), with 800+ bakes queued. Causes: the overview choice reads 2-4x finer than the texel; coarse-first ordering over the whole wanted set, not only the camera's ancestor chain.
+- Shots were mostly cloud: the test profile now has `clouds = false` in settings.toml.
