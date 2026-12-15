@@ -186,7 +186,9 @@ internal static class VtRuntime
         }
         StreamingEngine engine = _engine!;
         FrameProbe.Extra ??= () => _engine is { } e
-            ? $"wanted camera {e.LastCameraWanted} total {e.LastWantedCount} budget {e.LastCameraBudget}, deferred {e.Residency.DeferredCount}"
+            ? $"wanted camera {e.LastCameraWanted} total {e.LastWantedCount} budget {e.LastCameraBudget}, deferred {e.Residency.DeferredCount}; " +
+              $"select pops {PageSelector.LastPops} data {PageSelector.LastDataNodes} cap {PageSelector.LastCapHit}, catalog calls {PageSelector.LastCatalogCalls} " +
+              $"{PageSelector.LastCatalogTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} ms"
             : "no engine";
 
         FrameUpdate update;

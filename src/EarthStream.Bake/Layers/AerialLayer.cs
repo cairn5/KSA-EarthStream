@@ -60,9 +60,20 @@ public sealed class AerialLayer : IOnDemandLayer
     public bool MayCover(PageKey key)
     {
         if (key.Level < MinLevel || key.Level > MaxLevel) return false;
+        // Memoised: the answer never changes, and the camera walk asks it thousands of times a frame; the footprint
+        // costs ~5 us of trigonometry (stutter 15 Dec: ~19 ms a frame at 300 m). Bounded: cleared when large.
+        if (_mayCover.TryGetValue(key.Value, out bool cached)) return cached;
         var box = PageFootprint.LatLonBounds(key);
-        return Catalogue.Sources.Any(s => s.MayCover(box));
+        bool covers = false;
+        foreach (var s in Catalogue.Sources)
+            if (s.MayCover(box)) { covers = true; break; }
+        if (_mayCover.Count >= MayCoverMemoLimit) _mayCover.Clear();
+        _mayCover[key.Value] = covers;
+        return covers;
     }
+
+    private const int MayCoverMemoLimit = 1 << 18;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<ulong, bool> _mayCover = new();
 
     /// <summary>Straight linear colour, coverage and NDWI of one source on one page, before any factor.</summary>
     internal sealed record RawPage(float[] Rgb, float[] Coverage, float[] Ndwi);

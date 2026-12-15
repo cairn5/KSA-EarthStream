@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using EarthStream.Core.Streaming;
 
 namespace EarthStream.Core.Residency;
@@ -82,6 +83,11 @@ public static class PageSelector
 
     [ThreadStatic] private static List<Visit>? _visits;
     [ThreadStatic] private static PriorityQueue<(PageKey Key, double PathMin), double>? _heap;
+
+    /// <summary>Diagnostics of the last <see cref="SelectFromCamera"/> on this thread (frame probe).</summary>
+    [ThreadStatic] public static int LastPops, LastDataNodes, LastCatalogCalls;
+    [ThreadStatic] public static long LastCatalogTicks;
+    [ThreadStatic] public static bool LastCapHit;
     [ThreadStatic] private static Queue<PageKey>? _footprintQueue;
     [ThreadStatic] private static HashSet<ulong>? _footprintSeen;
 
@@ -111,17 +117,24 @@ public static class PageSelector
         // MayHaveData stays true where HasPage is false could still make the walk large. Stopping here is still a
         // PathMin cut (everything kept has PathMin above it), just tighter than the budget.
         int maxPops = 32 * Math.Max(keep, 64);
-        int pops = 0;
+        int pops = 0, catalogCalls = 0;
+        long catalogTicks = 0;
+        LastCapHit = false;
         while (heap.TryDequeue(out var item, out _))
         {
             var (node, pathMin) = item;
             if (++pops > maxPops)
             {
                 threshold = Math.Max(threshold, pathMin);
+                LastCapHit = true;
                 break;
             }
             if (!w.Visible(node, out double error)) continue;
-            if (catalog == null || catalog.HasPage(node))
+            long c0 = Stopwatch.GetTimestamp();
+            bool has = catalog == null || catalog.HasPage(node);
+            catalogTicks += Stopwatch.GetTimestamp() - c0;
+            catalogCalls++;
+            if (has)
             {
                 if (visits.Count == keep)
                 {
@@ -133,13 +146,20 @@ public static class PageSelector
             }
             if (error <= settings.MaxPixelsPerTexel || node.Level >= settings.MaxLevel) continue;
             double childPathMin = Math.Min(pathMin, error);
+            long m0 = Stopwatch.GetTimestamp();
             for (int i = 0; i < 4; i++)
             {
                 var child = node.Child(i);
                 if (catalog == null || catalog.MayHaveData(child)) heap.Enqueue((child, childPathMin), -childPathMin);
             }
+            catalogTicks += Stopwatch.GetTimestamp() - m0;
+            catalogCalls += 4;
         }
         heap.Clear();
+        LastPops = pops;
+        LastDataNodes = visits.Count;
+        LastCatalogCalls = catalogCalls;
+        LastCatalogTicks = catalogTicks;
 
         foreach (var v in visits)
             if (v.PathMin > threshold) output.Add(v.Key, PagePriority.Now(v.Key.Level, v.Error));
