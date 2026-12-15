@@ -42,9 +42,15 @@ Known weakness: WorldCover is a 2021 median. New structures (Starbase since 2021
 
 The two sources differ in year (2020 against 2021) and processing. Both are surface reflectance, so one tone curve should be close for both [I]. A global per-band gain between them is fitted once offline and shipped as constants (section 4). The switch is at L8/L9 only, which is a level change, not an edge on screen.
 
+**As built (10.7b):** `tools/baker/s2tone.py` fitted the gain mosaic to WorldCover per place on the /16 overviews (median log ratio, 3-MAD rejection): Starbase (0.85, 0.87, 0.89), Frankfurt (0.89, 0.90, 0.87), Alps (1.15, 1.00, 1.09), Nile (0.98, 0.99, 0.98), Paris (0.73, 0.81, 0.79), Manaus (1.25, 1.20, 1.29). The shipped gain is the median, (0.937, 0.943, 0.932) (`ReflectanceTone.Sentinel2Mosaic`). The place-to-place spread is about ±20% (the mosaic is a July 2020 scene choice, WorldCover a 2021 median), so a global gain cannot remove the L8/L9 step everywhere; a coarser ladder rung would (open).
+
 ### Water
 
-WorldCover also publishes its 10 m land-cover map in the same bucket, where class 80 is permanent water [I: check the `v200/2021/map/` prefix and its compression]. That gives a sea and lake mask on demand with no polygons, which the water cut needs (section 4). The 120 m mosaic has no water class; at L5..L8 the stock ocean mask is good enough.
+WorldCover also publishes its 10 m land-cover map, where class 80 is permanent water. That gives a sea and lake mask on demand with no polygons, which the water cut needs (section 4). The 120 m mosaic has no water class; at L5..L8 the stock ocean mask is good enough.
+
+**Verified (10.7b):** the map is in the `esa-worldcover` bucket (not `esa-worldcover-s2`): `https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N24W099_Map.tif`, anonymous [V]. 3 x 3 degree tiles named by the south-west corner (multiples of 3), 36000 px square, uint8, EPSG:4326, DEFLATE without predictor, 1024 px blocks, overviews /2 to /64, nodata 0. Ocean inside a land tile is class 80; a tile with no land does not exist (404), which the rule reads as water. Near Starbase the map's water and the RGBNIR NDWI agree on 83% of /16 cells; the map is cleaner and is the one used.
+
+**The rule (`WaterRule`, both layers):** on a fixed global grid of 1/750 degree (about 150 m, the map's /16 overview), `factor = (1 - smoothstep(250 m, 3000 m, dLand) * sea) * smoothstep(0, 1500 m, dNoData)`. dLand is the exact ground distance to the nearest land cell (Felzenszwalb transform, metres per row), dNoData the distance to the nearest 1 degree cell with no Sentinel-2 RGBNIR tile. `sea` is openness: the fraction of 16 rays from the cell that run 15 km over water without meeting land, ramped 0.25..0.4, evaluated every 4th global cell and interpolated. Open sea off a coast sees about half its rays free; Laguna Madre and bays see 2-3 of 16, so enclosed water keeps the photo however far it is from the shore (without openness the middle of Laguna Madre faded, seen in the first L10 preview). The fade replaces the straight edges the review saw: the RGBNIR data ends in a curved swath about 15 km offshore and at straight 1 degree tile edges, both of which now sit where the fade is already 0.
 
 ### Elevation (section 10.8)
 
@@ -98,13 +104,15 @@ For a texel of source X at ground position p, with B the composite of the layers
 
 **Consequence:** the satellite layer is the colour reference everywhere, Starbase included. In December, pulling the aerials towards Landsat made the site 1.2x brighter and warmer than NOAA. That came mostly from Landsat's tone, so the test is whether the Sentinel-2 tone setting gets Starbase close to NOAA's look before G is applied.
 
+**As built (10.7b, `Layers/Ladder.cs`):** G lives on the fixed L11 texel grid of the face (about 26 m). For a page, the L11 window round it (plus 2 x 12 + 4 texels) is filled from the layer below's L11 pages (`IBakeContext.GetPageAsync("ondemand_s2", ...)`) and from the aerial's own L11 resample (memoised). Low-pass: Gaussian sigma 4 texels (about 100 m), radius 12, masked to texels where both are opaque, the aerial's NDWI says land, and (second pass) the texel's ratio is within 1.5x of the first-pass gain (changed ground). G = clamp(luminance ratio, 0.5, 2) times a chroma term (ratio^0.35, clamped to ±8%), pulled to 1 where the mask's support is under 0.3. The footprint feather (250 m) is the ground distance inside the aerial's L11 coverage on the same grid. Every page samples both bilinearly, so G and the feather do not depend on the level that asked (`LadderGainIsLevelIndependent`: identical to 1e-4 on shared texels). At OLM-A the median luminance G of NOAA over Sentinel-2 is 1.00 on the L14 3 x 3 pages (p10 0.85, p90 1.26), 1.005 at L12, 0.96 on the offline fixture: the tone setting carries the match, as intended.
+
 ### Alpha (fading in)
 
 Also with no per-site file:
 
 - **Footprint feather:** alpha rises from 0 at the edge of the source's data to 1 at about 250 m inside it. The edge is where the source has no data (nodata, outside every tile), measured in ground metres from the source's own coverage at a coarse level, so it is a function of ground position too.
-- **Open sea:** the sea cut uses the WorldCover water class (§1, Water) and the source's own near-infrared waterline at the page, not `sea_polygons.json`.
-- **Between aerials:** where two aerials overlap, the newer wins (design 08, F3: the newer source wins). That replaces the hand-drawn NAIP-over-NOAA cutouts for the general case.
+- **Open sea:** the same `WaterRule` as Sentinel-2 (§1, Water), not `sea_polygons.json`. The aerial's own near-infrared is used only to keep water out of the colour match (below), not for the cut.
+- **Between aerials (as built):** finer on top (NOAA 0.25 m over NAIP 0.6 m), composited in linear light, and NOAA is cut inside the override polygons of `tools/baker/config/naip_override_polygons.json` (Pad B, Gigabay: NAIP 2024 wins there, 12 m ramp). This replaces "newer wins" for now because newer-wins would put NAIP 2024 (0.6 m) over NOAA 2022-23 (0.25 m) everywhere they overlap, which is the whole of Starbase: the sharper photo would only show where NAIP has no data. Newer is only better where the ground changed, which is what the polygons mark. A general rule (newer wins where the two differ, finer wins where they agree) is open.
 
 ### What stays site-specific
 
@@ -121,6 +129,10 @@ A source catalogue lists each source with its coverage, levels, priority and how
 
 - Sentinel-2 120 m and WorldCover: global, tile names computed from latitude and longitude.
 - NOAA Digital Coast imagery: US coasts, one project per area, found from NOAA's project list; each project folder has a VRT listing its tiles with extents [V for project 14632].
+
+**NOAA discovery (10.7b):** there is no complete machine-readable list with extents. The container listing (`?restype=container&comp=list&delimiter=/`) is anonymous and lists every project folder (paginated, names only). Each project folder holds the VRT (1.2 MB for 14632, 691 tiles), a tile-index zip, a URL list, metadata XML and a `stac/` folder with `collection.json` (bbox and dates) and per-tile items. The root `stac/catalog.json` lists only 7 projects (not 14632). So the catalogue is generated offline: `tools/baker/aerial_catalogue.py` reads a project's VRT, checks tile names against their NW corners, and writes `Layers/AerialCatalogueData.g.cs` (tile grid in km, EPSG, epoch, date) plus the override polygons. Adding a project is one more entry in the script.
+
+**NAIP (as built):** the Planetary Computer STAC search is queried per 1/8 degree cell (GET, memoised); the newest item per quarter-quad wins; the epoch is the flight date. The STAC API answers 502 to a request with a Range header, so it goes through a plain `HttpClient`, not the range fetcher. Blob reads are anonymous; on 403 the layer gets a SAS token from `/api/sas/v1/token/naipeuwest/naip` and retries.
 - NAIP: contiguous US, found through the Planetary Computer STAC [V].
 
 The catalogue is shipped with the mod and is the same for everyone. Starbase is simply the first place where NOAA and NAIP both cover the ground.
@@ -138,7 +150,7 @@ The catalogue is shipped with the mod and is the same for everyone. Starbase is 
 
 Two things are new for the client:
 
-- **A real datum shift.** NAD83(2011) is about 1.1 m from WGS84 at Starbase (4 NOAA pixels), and the heights, buildings and pad flatten are baked with the shift. So the client ports `esbaker/datum.py` (99 lines, a time-dependent Helmert transform) and applies it to every NAD83 source, not only at Starbase.
+- **A real datum shift.** NAD83(2011) is about 1.1 m from WGS84 at Starbase (4 NOAA pixels), and the heights, buildings and pad flatten are baked with the shift. So the client ports `esbaker/datum.py` (99 lines, a time-dependent Helmert transform) and applies it to every NAD83 source, not only at Starbase. As built: epoch 2023.0 for NOAA 14632, the item date for NAIP. The C# L16 page south-east of OLM-A matches the Python page structurally at zero shift (correlation 0.988, peak within 0.01 texel; `AerialNoaaAlignsWithPythonPage`).
 - **Volume.** At L18 a 10 x 10 km area is of the order of 3-4 GB of fetched source. That is what the out-of-game client (§7) is for; in flight the camera needs only a small part of it.
 
 ### Checks
@@ -183,7 +195,7 @@ For page key (face, L, x, y):
 1. **Footprint.** Compute the lat/lon bounds of the 256 x 256 texels including the gutter (`docs/format.md` §2). Pick the source by level (table in §1) and the source overview whose pixel is closest to, and no coarser than, the page texel.
 2. **Blocks.** List the source tiles and blocks under the footprint. Fetch the missing ones (section 5), decode, apply the predictor.
 3. **Resample.** For each texel centre: direction, then lat/lon, then source pixel (EPSG:4326 directly; UTM through the forward projection). Box filter when the source is finer than the texel, Catmull-Rom when it is about the same, as the Python baker does (`esbaker/resample.py`). Work in linear reflectance.
-4. **Tone.** Reflectance to display colour: per-band gain, a fixed tone curve, then sRGB. One global curve, fitted once offline against the stock colour map and the existing Gulf Landsat layer, stored in the layer config. No per-area fitting, because per-area fits make seams between areas baked on different days.
+4. **Tone.** Reflectance to display colour: per-band gain, a fixed tone curve, then sRGB. One global curve, fitted once offline against the stock colour map and the existing Gulf Landsat layer, stored in the layer config. As built (10.7b, `tools/baker/s2tone.py`): quantile matching of WorldCover luminance to NOAA at Starbase (713 land cells at about 150 m), gain 2.425, black (0.0200, 0.0152, 0.0089), gamma 1.08, knee 0.55 (`ReflectanceTone.Sentinel2`). The Landsat tone left Sentinel-2 1.6x too bright against NOAA (NOAA/S2 luminance 0.62); the fitted one gives 1.02 (per channel 0.98, 1.05, 0.99). Sentinel-2 keeps slightly less contrast than NOAA (darkest quartile 0.75-0.84, brightest 1.13-1.21). Against the stock map (which is darker and more saturated) the fitted tone is 1.6x brighter at Starbase and Frankfurt, 0.85x in the Alps; the Nile has 2.9% of cells above the knee. A regression fit was tried first and flattened contrast (noise in the predictor); a free black level crushed Manaus. No per-area fitting, because per-area fits make seams between areas baked on different days.
 5. **Alpha and water.** Nodata gives alpha 0, so lower layers or the stock map show. At L9..L12, water from the WorldCover map follows the existing sea cut (`esbaker/water.py`: open sea is cut so KSA's ocean shows; lakes and lagoons keep the photo). At L5..L8, no cut.
 6. **Encode** as a pack blob (`PackFormat.EncodeRgba`, rgba8-deflate) and write it to the cache.
 

@@ -31,6 +31,12 @@ public sealed record RasterRequest(string Name, IReadOnlyList<string> Files, IRe
     /// <summary>When true, the file's GDAL_NODATA is ignored and every pixel inside the raster is data.</summary>
     public bool IgnoreFileNoData { get; init; }
 
+    /// <summary>
+    /// When true, a pixel is nodata only if every channel equals the nodata value (aerial fill is black in all bands;
+    /// a single 0 channel is a dark shadow, not a hole). Default: any channel.
+    /// </summary>
+    public bool NoDataAllChannels { get; init; }
+
     /// <summary>CRS of the raster. Null: the file's own EPSG code.</summary>
     public int? Epsg { get; init; }
 

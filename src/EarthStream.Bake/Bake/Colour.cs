@@ -34,6 +34,7 @@ public static class ColourMath
 /// Surface reflectance to display-linear colour for a true-colour image: <c>colour.reflectance_tone</c> applied per
 /// channel as <c>layers.Layer.display_linear</c> does for <c>encoding = "reflectance"</c>.
 /// <list type="number">
+/// <item>multiply by the channel's <see cref="BandGain"/> (1 unless set);</item>
 /// <item>subtract the channel's <see cref="Black"/> offset (blue haze), clamp at 0;</item>
 /// <item>multiply by <see cref="Gain"/>;</item>
 /// <item>raise to <see cref="ExposureGamma"/> (below 1 lifts the darks);</item>
@@ -55,11 +56,34 @@ public sealed record ReflectanceTone(double Gain, double BlackR, double BlackG, 
     /// </summary>
     public static ReflectanceTone GulfLandsat202507 { get; } = new(3.2, 0.010, 0.012, 0.020, 0.92, 0.80);
 
+    /// <summary>
+    /// The Sentinel-2 tone (section 10.7b), fitted by <c>tools/baker/s2tone.py</c>: quantiles of WorldCover 2021 land
+    /// reflectance at Starbase matched to NOAA 2022-23's own display colour there (713 land cells of 100 m, q = 5..95 %),
+    /// with the black offsets capped at 0.02 so dark vegetation elsewhere is not crushed and the shoulder from 0.55 so
+    /// bright desert keeps texture. Median NOAA / toned-S2 luminance at Starbase 1.02 (Landsat's tone: 0.62).
+    /// </summary>
+    public static ReflectanceTone Sentinel2 { get; } = new(2.425, 0.0200, 0.0152, 0.0089, 1.080, 0.55);
+
+    /// <summary>
+    /// <see cref="Sentinel2"/> for the Sentinel-2 L2A 120 m mosaic (July 2020): its reflectance is first scaled per band
+    /// by the median WorldCover / mosaic ratio over six places (0.94, 0.94, 0.93; s2tone.py), so L8 and L9 meet.
+    /// </summary>
+    public static ReflectanceTone Sentinel2Mosaic { get; } = Sentinel2 with { BandGainR = 0.937, BandGainG = 0.943, BandGainB = 0.932 };
+
+    /// <summary>Per-band reflectance factor applied before everything else (a source's calibration to another); 1 = none.</summary>
+    public double BandGainR { get; init; } = 1.0;
+    public double BandGainG { get; init; } = 1.0;
+    public double BandGainB { get; init; } = 1.0;
+
+    public double BandGain(int channel) => channel switch { 0 => BandGainR, 1 => BandGainG, 2 => BandGainB, _ => throw new ArgumentOutOfRangeException(nameof(channel)) };
+
     public double Black(int channel) => channel switch { 0 => BlackR, 1 => BlackG, 2 => BlackB, _ => throw new ArgumentOutOfRangeException(nameof(channel)) };
 
     /// <summary>One channel of reflectance (linear) to display-linear.</summary>
     public float Apply(float reflectance, int channel)
     {
+        double bg = BandGain(channel);
+        if (bg != 1.0) reflectance *= (float)bg;
         float x = MathF.Max(reflectance - (float)Black(channel), 0f) * (float)Gain;
         if (ExposureGamma != 1.0) x = MathF.Pow(x, (float)ExposureGamma);
         float knee = (float)Knee;

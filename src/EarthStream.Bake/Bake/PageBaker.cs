@@ -95,13 +95,30 @@ public sealed class PageBaker : IDisposable
     /// tone (reflectance sources) or none (sRGB sources); sRGB-encode; quantise; bleed colour into transparent texels.
     /// Null when no texel reaches an 8-bit alpha of 1.
     /// </summary>
-    public static byte[]? Encode(float[] acc, ReflectanceTone? tone)
+    public static byte[]? Encode(float[] acc, ReflectanceTone? tone) => Encode(acc, tone, null);
+
+    /// <summary>
+    /// <see cref="Encode(float[], ReflectanceTone?)"/> with a per-texel alpha factor (water fade, feathers; 256 x 256, in
+    /// [0, 1]) multiplied into the coverage before quantising. Null factor: the plain 10.4 encode, byte for byte.
+    /// </summary>
+    public static byte[]? Encode(float[] acc, ReflectanceTone? tone, float[]? alphaFactor)
+    {
+        var (rgb, alpha) = ToDisplay(acc, tone);
+        if (alphaFactor != null)
+        {
+            if (alphaFactor.Length != alpha.Length) throw new ArgumentException("alpha factor is not 256 x 256", nameof(alphaFactor));
+            for (int t = 0; t < alpha.Length; t++) alpha[t] *= alphaFactor[t];
+        }
+        return EncodeDisplay(rgb, alpha);
+    }
+
+    /// <summary>Premultiplied sum to straight display-linear colour (tone applied) and alpha = min(sum, 1).</summary>
+    public static (float[] Rgb, float[] Alpha) ToDisplay(float[] acc, ReflectanceTone? tone)
     {
         const int n = PageLayout.PageSize * PageLayout.PageSize;
         if (acc.Length != n * 4) throw new ArgumentException("not a 256 x 256 x 4 page", nameof(acc));
-        var enc = new float[n * 3];
+        var rgb = new float[n * 3];
         var alpha = new float[n];
-        float amax = 0;
         for (int t = 0; t < n; t++)
         {
             float a = acc[t * 4 + 3];
@@ -110,9 +127,26 @@ public sealed class PageBaker : IDisposable
             {
                 float v = acc[t * 4 + c] / d;
                 if (tone != null) v = tone.Apply(v, c);
-                enc[t * 3 + c] = ColourMath.LinearToSrgb(v);
+                rgb[t * 3 + c] = v;
             }
             alpha[t] = MathF.Min(a, 1f);
+        }
+        return (rgb, alpha);
+    }
+
+    /// <summary>
+    /// Straight display-linear colour and alpha to the page: sRGB-encode, quantise, bleed colour into transparent
+    /// texels. Null when no texel reaches an 8-bit alpha of 1.
+    /// </summary>
+    public static byte[]? EncodeDisplay(float[] rgb, float[] alpha)
+    {
+        const int n = PageLayout.PageSize * PageLayout.PageSize;
+        if (rgb.Length != n * 3 || alpha.Length != n) throw new ArgumentException("not a 256 x 256 page");
+        var enc = new float[n * 3];
+        float amax = 0;
+        for (int t = 0; t < n; t++)
+        {
+            for (int c = 0; c < 3; c++) enc[t * 3 + c] = ColourMath.LinearToSrgb(rgb[t * 3 + c]);
             amax = MathF.Max(amax, alpha[t]);
         }
         if (amax < AlphaEpsilon) return null;
@@ -131,6 +165,13 @@ public sealed class PageBaker : IDisposable
         for (int t = 0; t < n; t++)
             for (int c = 0; c < 3; c++) outp[t * 4 + c] = ColourMath.Quantise8(enc[t * 3 + c]);
         return outp;
+    }
+
+    /// <summary>The pack blob of a page: constant when uniform, else rgba8-deflate.</summary>
+    public static (byte[] Blob, bool Constant) Blob(byte[] rgba)
+    {
+        bool constant = IsUniform(rgba);
+        return (constant ? PackFormat.ConstantBlob(rgba[0], rgba[1], rgba[2], rgba[3]) : PackFormat.EncodeRgba(rgba, System.IO.Compression.CompressionLevel.Optimal), constant);
     }
 
     /// <summary>
@@ -344,13 +385,15 @@ public sealed class PageBaker : IDisposable
             for (int x = x0; x < x1; x++)
             {
                 bool valid = true;
+                int ndCount = 0;
                 for (int ch = 0; ch < 3; ch++)
                 {
                     var (buf, band, nd) = src[ch];
                     double v = Sample(buf, (y - y0) * w + (x - x0), band);
                     vals[ch] = v;
-                    if (nd is { } ndv && v == ndv) valid = false;
+                    if (nd is { } ndv && v == ndv) { valid = false; ndCount++; }
                 }
+                if (req.NoDataAllChannels) valid = ndCount < 3;
                 int o = ((y - p.RowLo) * ww + (x - p.ColLo)) * 4;
                 if (!valid) continue; // zeros: transparent
                 any = true;
