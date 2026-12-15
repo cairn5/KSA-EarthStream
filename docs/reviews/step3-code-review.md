@@ -200,3 +200,40 @@ The first version put one round pool every 40 m along each road centre line, and
 - A block is first drawn with palette roofs and made again once its tile has a photo. Tiles with no photo at all (London today) keep palette roofs and use no video memory.
 - Rejected: reading the ground's own page pool in the part shader. That shader draws every rocket part and cannot see our parameter block.
 - A photo is taken at a slight angle, so on tall buildings it can be a few metres off the roof.
+
+## 9. After the first flights (15 Dec, evening)
+
+### Night lights by height
+
+| Window | Texel | Size | Road map zoom | Takes over |
+|---|---|---|---|---|
+| NASA's map | about 1 km | the globe | - | above it all |
+| region (`TownLightLayer`, L8) | 150 m | 550 km | 9 | from orbit |
+| towns (`TownLightLayer`, L10) | 37 m | 110 km | 11 | about 150 km |
+| streets (`StreetLightLayer`, L13) | 4.6 m | 11 km | 14 | about 20 km |
+
+- All three road windows only share out NASA's light. They are centred under the camera. The two wide ones show only when complete: half a window looked like patches.
+- NASA's finest zoom stores each value as a block of 2 px, so smoothing it left blocks. It is no longer used; the next one is read with a cubic filter.
+- Brightness and contrast follow height: blacks get blacker on the way down.
+- Parameter block layout 6: slots 64..76.
+
+### What is kept, and when it is thrown away
+
+- Worked-out buildings are saved per z14 tile in `<cache>\cities` (London's centre: 174 blocks, 25 MB).
+- `Recipe`: the build takes a fingerprint of every source file of Bake and Core (comments and spacing left out). A bake's version is made from the files that decide its result, so changed code rebuilds its own pages and no others. A file that is renamed without its list fails loudly.
+- At start, pages made by other code are moved aside and deleted on a low priority thread.
+
+### Coming into view
+
+- Buildings: nearest and in view first; rebuilds for photo roofs last; their work goes ahead of queued photo pages (`BakeThreads.Front`). A new block rises out of the ground in 1.2 s. It is not a fade: the game's part shader has nothing to fade with, and patching it would touch every rocket part.
+- Plants: nothing grows where the canopy map is still on its way, so the game's trees no longer stand there first and then move. They still appear at once. The game's own fade could be used, but needs a patch of `CullInstances.comp` that lets only newly arrived pages fade.
+
+### Stutter over cities (`tonight-sweep`, 400 m over London and Houston, four passes)
+
+| Build | Hitches per pass |
+|---|---|
+| before | 58 / 73 / 41 / 29 |
+| buildings saved | 0 / 0 / 0 / 0 |
+| buildings not saved yet (first visit) | 17 / 0 / 1 / 0 |
+
+The cause was garbage collection: decoding map tiles made 500 to 750 MB/s. **Still open:** the first visit to a dense city.

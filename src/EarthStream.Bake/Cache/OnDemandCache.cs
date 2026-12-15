@@ -5,13 +5,17 @@ using EarthStream.Bake.Net;
 namespace EarthStream.Bake.Cache;
 
 /// <summary>A layer as the cache sees it: its folder name, its deletion group and its bake version.</summary>
-public sealed record CacheLayer(string Name, string Group, int BakeVersion);
+/// <param name="CodeVersion"><see cref="Layers.IOnDemandLayer.CodeVersion"/>: another one than the pages on disk were made with deletes them.</param>
+public sealed record CacheLayer(string Name, string Group, int CodeVersion);
 
 /// <summary>Settings for an <see cref="OnDemandCache"/>.</summary>
 public sealed class OnDemandCacheOptions
 {
     /// <summary>The cache root folder (one per player; the game and the prefetch tool must not share it at once).</summary>
     public required string Root { get; init; }
+
+    /// <summary>Layers kept here but not registered (the heights, which are not deleted by group): only their <see cref="CacheLayer.CodeVersion"/> counts.</summary>
+    public IReadOnlyList<CacheLayer> OtherLayers { get; init; } = [];
 
     /// <summary>Byte cap of the page cache (every layer together).</summary>
     public long PageCapBytes { get; init; } = 20L * 1024 * 1024 * 1024;
@@ -76,6 +80,9 @@ public sealed class OnDemandCache : IDisposable
         var rootLock = CacheRootLock.Acquire(options.Root);
         try
         {
+            // Pages made by other code than this: out of the way before the scan, or they would count as there.
+            foreach (var l in list.Concat(options.OtherLayers)) PageCache.Retire(rootLock.Root, l.Name, l.CodeVersion);
+            PageCache.DeleteRetired(rootLock.Root);
             var pages = new PageCache(rootLock.Root, options.PageCapBytes);
             return new OnDemandCache(options, rootLock, pages, list);
         }
@@ -187,6 +194,7 @@ public sealed class OnDemandCache : IDisposable
             freed += fetcher?.DiskCacheBytesUsed ?? 0;
             fetcher?.Dispose(); // releases its lock file, so the folder can go
             PageCache.DeleteTree(GroupNetRoot(group));
+            if (string.Equals(group, Maps.MapTiles.CacheGroup, StringComparison.OrdinalIgnoreCase)) freed += DeleteCities();
         }
         return freed;
     }
@@ -206,8 +214,21 @@ public sealed class OnDemandCache : IDisposable
             foreach (var f in _fetchers.Values) f.Dispose();
             _fetchers.Clear();
             PageCache.DeleteTree(Path.Combine(Root, "net"));
+            freed += DeleteCities();
         }
         return freed;
+    }
+
+    /// <summary>Where the worked-out buildings of map tiles are kept (<see cref="Maps.CityTiles"/>).</summary>
+    public static string CitiesFolder(string root) => Path.Combine(root, "cities");
+
+    private long DeleteCities()
+    {
+        var folder = new DirectoryInfo(CitiesFolder(Root));
+        if (!folder.Exists) return 0;
+        long bytes = folder.EnumerateFiles().Sum(f => f.Length);
+        PageCache.DeleteTree(folder.FullName);
+        return bytes;
     }
 
     public void Dispose()

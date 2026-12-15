@@ -43,7 +43,9 @@ public sealed class StreetLightLayer(string? mapRoot = null) : IOnDemandLayer
     public int MinLevel => Level;
     public int MaxLevel => Level;
     public int Priority => 0;
-    public int BakeVersion => 4;
+    public int BakeVersion => Recipe.Version(Recipe.StreetLights, 1);
+    public int CodeVersion => Code;
+    public static int Code => Recipe.StreetLights;
     public string Attribution => "Street lights: " + MapTiles.Attribution;
 
     public bool MayCover(PageKey key)
@@ -67,6 +69,9 @@ public sealed class StreetLightLayer(string? mapRoot = null) : IOnDemandLayer
         return new BakedPage(key, rgba, blob, constant);
     }
 
+    // Each bake thread keeps its own: at 600 KB a piece, new ones for every page would bring on garbage collections.
+    [ThreadStatic] private static float[]? _light, _beside, _half;
+
     private enum Side { One, InTurn, Both }
 
     /// <summary>Metres between lamps along the road, brightness, and pool width across, by road rank (<see cref="RoadLayer.StyleOf"/>); null = not lit.</summary>
@@ -87,7 +92,8 @@ public sealed class StreetLightLayer(string? mapRoot = null) : IOnDemandLayer
         const int size = PageLayout.PageSize, cells = (size + 2 * Reach) / Cell;
         double n = key.PagesPerEdge, texel = CubeMap.TexelSize(key.Level, (key.X + 0.5) / n, (key.Y + 0.5) / n);
         const int wide = size + 2 * Pad;
-        var light = new float[wide * wide];
+        float[] light = _light ??= new float[wide * wide], beside = _beside ??= new float[wide * wide];
+        Array.Clear(light);
         var sum = new float[cells * cells];
         var taken = new Dictionary<(int, int), List<(double X, double Y, double Keep)>>(); // lamps by 8-texel square
         bool any = false;
@@ -132,7 +138,7 @@ public sealed class StreetLightLayer(string? mapRoot = null) : IOnDemandLayer
         if (!any) return null;
 
         Blur(sum, cells, MeanCells);
-        var beside = (float[])light.Clone();
+        light.CopyTo(beside, 0);
         Blur(beside, wide, BesideM / texel);
         var rgba = new byte[PageLayout.PageBytes];
         for (int y = 0; y < size; y++)
@@ -215,7 +221,7 @@ public sealed class StreetLightLayer(string? mapRoot = null) : IOnDemandLayer
     /// Fades a window's lamps out towards the edge of every page it does not have, over <paramref name="texels"/>: the shader
     /// goes over to NASA's map where the mean goes to nothing, so a missing page is no hard edge.
     /// </summary>
-    public static void Feather(byte[] rg, VegetationWindowPlan plan, IReadOnlySet<PageKey> present, int texels = 96)
+    public static void Feather(byte[] rg, VegetationWindowPlan plan, IReadOnlySet<PageKey> present, int texels = PageLayout.PayloadSize)
     {
         const int payload = PageLayout.PayloadSize;
         int w = plan.Pages * payload;
@@ -246,13 +252,14 @@ public sealed class StreetLightLayer(string? mapRoot = null) : IOnDemandLayer
     }
 
     /// <summary>Gaussian blur, both ways; nothing comes in from outside.</summary>
-    private static void Blur(float[] field, int n, double sigma)
+    internal static void Blur(float[] field, int n, double sigma)
     {
         int r = (int)Math.Ceiling(2.5 * sigma);
         var w = new float[2 * r + 1];
         for (int i = -r; i <= r; i++) w[i + r] = (float)Math.Exp(-i * i / (2 * sigma * sigma));
         float total = w.Sum();
-        var half = new float[n * n];
+        if (_half == null || _half.Length < n * n) _half = new float[Math.Max(n * n, (PageLayout.PageSize + 2 * Pad) * (PageLayout.PageSize + 2 * Pad))];
+        float[] half = _half;
         for (int pass = 0; pass < 2; pass++)
         {
             var (from, to) = pass == 0 ? (field, half) : (half, field);

@@ -37,7 +37,8 @@ public sealed class RoadLayer(string groundLayer = Sentinel2Layer.LayerName, str
     public int MaxLevel => 17;
     public int Priority => 60;
     /// <summary>Its own number without aerials: "no data" under a photo must not outlive the photo layer.</summary>
-    public int BakeVersion => aerialLayer == null ? 1001 : 1;
+    public int BakeVersion => Recipe.Version(Recipe.Roads, aerialLayer == null ? 1001 : 1);
+    public int CodeVersion => Recipe.Roads;
     public string Attribution => "Roads: " + MapTiles.Attribution;
 
     public bool MayCover(PageKey key)

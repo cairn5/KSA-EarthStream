@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Text.Json;
 using EarthStream.Bake.Baking;
 using EarthStream.Bake.Layers;
@@ -22,8 +21,9 @@ public sealed record MapTile(int Zoom, int X, int Y, int Extent, IReadOnlyList<M
 /// looked up, once a session), or a copy of our own.
 /// </summary>
 /// <param name="keepTiles">Decoded tiles kept in memory.</param>
+/// <param name="zoom">The archive's coarser zooms leave roads, and the names of most, out.</param>
 /// <param name="root">Folder URL with <c>&lt;theme&gt;.pmtiles</c>; null = Overture's newest release.</param>
-public sealed class MapTiles(string theme, string layer, IReadOnlySet<string> keep, string? root = null, int keepTiles = 96)
+public sealed class MapTiles(string theme, string layer, IReadOnlySet<string> keep, string? root = null, int keepTiles = 96, int zoom = MapTiles.Zoom)
 {
     public const string CatalogUrl = "https://stac.overturemaps.org/catalog.json";
     public const string OvertureRoot = "https://overturemaps-extras-us-west-2.s3.amazonaws.com/tiles/";
@@ -38,7 +38,7 @@ public sealed class MapTiles(string theme, string layer, IReadOnlySet<string> ke
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private (PmTiles Archive, string Url)? _archive;
-    private readonly ConcurrentDictionary<(int, int), Lazy<Task<MapTile>>> _tiles = new();
+    private readonly RecentTiles<MapTile> _tiles = new(keepTiles);
 
     /// <summary>For tests: replaces the catalogue GET.</summary>
     internal static Func<string, CancellationToken, Task<string>> Get { get; set; } = HttpGet.GetStringAsync;
@@ -48,10 +48,10 @@ public sealed class MapTiles(string theme, string layer, IReadOnlySet<string> ke
     {
         const double limit = 85.0;
         if (box.LatMin > limit || box.LatMax < -limit) return [];
-        int n = 1 << Zoom;
+        int n = 1 << zoom;
         int y0 = Row(Math.Min(box.LatMax, limit)), y1 = Row(Math.Max(box.LatMin, -limit));
         int x0 = (int)Math.Floor((box.LonMin + 180) / 360 * n), x1 = (int)Math.Floor((box.LonMax + 180) / 360 * n);
-        if ((long)(x1 - x0 + 1) * (y1 - y0 + 1) > 400) throw new ArgumentException($"{box} is too large for zoom {Zoom} tiles", nameof(box));
+        if ((long)(x1 - x0 + 1) * (y1 - y0 + 1) > 400) throw new ArgumentException($"{box} is too large for zoom {zoom} tiles", nameof(box));
         var tasks = new List<Task<MapTile>>();
         for (int y = y0; y <= y1; y++)
             for (int x = x0; x <= x1; x++)
@@ -63,11 +63,7 @@ public sealed class MapTiles(string theme, string layer, IReadOnlySet<string> ke
 
     public Task<MapTile> TileAsync(int x, int y, Func<string, IRangeSource> open, CancellationToken ct)
     {
-        if (_tiles.Count > keepTiles) _tiles.Clear();
-        var lazy = _tiles.GetOrAdd((x, y), _ => new Lazy<Task<MapTile>>(() => LoadAsync(x, y, open)));
-        var t = lazy.Value;
-        if (t.IsFaulted || t.IsCanceled) _tiles.TryRemove(new KeyValuePair<(int, int), Lazy<Task<MapTile>>>((x, y), lazy));
-        return t.WaitAsync(ct);
+        return _tiles.Get(x, y, () => LoadAsync(x, y, open), ct);
     }
 
     private async Task<MapTile> LoadAsync(int x, int y, Func<string, IRangeSource> open)
@@ -75,10 +71,10 @@ public sealed class MapTiles(string theme, string layer, IReadOnlySet<string> ke
         try
         {
             var (archive, url) = await ArchiveAsync(open);
-            byte[]? bytes = await archive.ReadTileAsync(open(url), Zoom, x, y);
-            if (bytes == null) return new MapTile(Zoom, x, y, 4096, []);
+            byte[]? bytes = await archive.ReadTileAsync(open(url), zoom, x, y);
+            if (bytes == null) return new MapTile(zoom, x, y, 4096, []);
             var (extent, features) = VectorTile.Decode(bytes, layer, keep);
-            return new MapTile(Zoom, x, y, extent, features);
+            return new MapTile(zoom, x, y, extent, features);
         }
         catch (SourceUnavailableException e) when (e.Permanent)
         {

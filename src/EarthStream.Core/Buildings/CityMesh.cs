@@ -31,6 +31,9 @@ public sealed record CityBlockMesh(MeshVertex[] Vertices, uint[] Indices, Surfac
 {
     /// <summary>Where the roofs begin in <see cref="Indices"/> when they use the tile's photo; -1 = they are in the city texture.</summary>
     public int RoofStart { get; init; } = -1;
+
+    /// <summary>From the lowest wall to the highest roof, metres.</summary>
+    public double HeightM { get; init; }
 }
 
 /// <summary>
@@ -81,9 +84,12 @@ public static class CityMesh
             if (Add(mesh, b, frame, meanRadius, middle, ground, roof(b), minBaseM)) built++;
             else skipped++;
         }
+        float lowest = 0, highest = 0;
+        foreach (MeshVertex v in mesh.Vertices) (lowest, highest) = (Math.Min(lowest, v.X), Math.Max(highest, v.X));
         return new CityBlockMesh([.. mesh.Vertices], [.. mesh.Indices, .. mesh.Roofs], frame, Math.Sqrt(mesh.RadiusSquared), built, skipped)
         {
             RoofStart = photoTile == null ? -1 : mesh.Indices.Count,
+            HeightM = highest - lowest,
         };
     }
 
@@ -165,9 +171,19 @@ public static class CityMesh
 
     private sealed class Builder
     {
-        public readonly List<MeshVertex> Vertices = [];
-        public readonly List<uint> Indices = [];
-        public readonly List<uint> Roofs = [];
+        // A thread's lists are used again for its next block: growing new ones made megabytes of garbage each time.
+        [ThreadStatic] private static (List<MeshVertex>, List<uint>, List<uint>)? _kept;
+        public readonly List<MeshVertex> Vertices;
+        public readonly List<uint> Indices, Roofs;
+
+        public Builder()
+        {
+            (Vertices, Indices, Roofs) = _kept ??= ([], [], []);
+            Vertices.Clear();
+            Indices.Clear();
+            Roofs.Clear();
+        }
+
         /// <summary>Set: where a point of a roof is in the tile's photo.</summary>
         public Func<(double X, double Y), (double U, double V)>? Photo;
         public double RadiusSquared;

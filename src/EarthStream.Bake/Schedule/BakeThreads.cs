@@ -14,7 +14,8 @@ namespace EarthStream.Bake.Schedule;
 /// </summary>
 public sealed class BakeThreads : TaskScheduler
 {
-    private readonly BlockingCollection<Task> _queue = new();
+    private readonly ConcurrentQueue<(FrontLane? Front, Task Task)> _queue = new(), _front = new();
+    private readonly SemaphoreSlim _waiting = new(0);
     [ThreadStatic] private static BakeThreads? _current;
 
     private static readonly Lazy<BakeThreads> SharedThreads = new(() => new BakeThreads(Math.Clamp(Environment.ProcessorCount / 4, 1, 4)));
@@ -26,11 +27,18 @@ public sealed class BakeThreads : TaskScheduler
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
         MaximumConcurrencyLevel = count;
+        Front = new FrontLane(this);
         for (int i = 0; i < count; i++)
             new Thread(Loop) { IsBackground = true, Priority = priority, Name = $"EarthStream bake cpu {i}" }.Start();
     }
 
     public override int MaximumConcurrencyLevel { get; }
+
+    /// <summary>
+    /// The same threads, ahead of everything queued on them: for short work whose result pops into view (buildings read
+    /// back from the cache used to wait behind dozens of photo pages).
+    /// </summary>
+    public FrontLane Front { get; }
 
     /// <summary>Runs <paramref name="work"/>, and everything it awaits without ConfigureAwait(false), on these threads.</summary>
     public Task Run(Func<Task> work) => Task.Factory.StartNew(work, CancellationToken.None, TaskCreationOptions.None, this).Unwrap();
@@ -40,12 +48,46 @@ public sealed class BakeThreads : TaskScheduler
     private void Loop()
     {
         _current = this;
-        foreach (Task task in _queue.GetConsumingEnumerable()) TryExecuteTask(task);
+        while (true)
+        {
+            _waiting.Wait();
+            if (!_front.TryDequeue(out var next) && !_queue.TryDequeue(out next)) continue;
+            if (next.Front != null) next.Front.Execute(next.Task);
+            else TryExecuteTask(next.Task);
+        }
     }
 
-    protected override void QueueTask(Task task) => _queue.Add(task);
+    protected override void QueueTask(Task task)
+    {
+        _queue.Enqueue((null, task));
+        _waiting.Release();
+    }
 
     protected override bool TryExecuteTaskInline(Task task, bool taskWasPreviouslyQueued) => ReferenceEquals(_current, this) && TryExecuteTask(task);
 
-    protected override IEnumerable<Task> GetScheduledTasks() => _queue.ToArray();
+    protected override IEnumerable<Task> GetScheduledTasks() => _queue.Select(q => q.Task).ToArray();
+
+    public sealed class FrontLane : TaskScheduler
+    {
+        private readonly BakeThreads _threads;
+
+        internal FrontLane(BakeThreads threads) => _threads = threads;
+
+        public override int MaximumConcurrencyLevel => _threads.MaximumConcurrencyLevel;
+
+        /// <summary>As <see cref="BakeThreads.Run(Func{Task})"/>; what it awaits comes back to this lane too.</summary>
+        public Task Run(Func<Task> work) => Task.Factory.StartNew(work, CancellationToken.None, TaskCreationOptions.None, this).Unwrap();
+
+        internal void Execute(Task task) => TryExecuteTask(task);
+
+        protected override void QueueTask(Task task)
+        {
+            _threads._front.Enqueue((this, task));
+            _threads._waiting.Release();
+        }
+
+        protected override bool TryExecuteTaskInline(Task task, bool taskWasPreviouslyQueued) => ReferenceEquals(_current, _threads) && TryExecuteTask(task);
+
+        protected override IEnumerable<Task> GetScheduledTasks() => _threads._front.Select(q => q.Task).ToArray();
+    }
 }

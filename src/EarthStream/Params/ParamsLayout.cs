@@ -66,11 +66,17 @@ public static class ParamsLayout
     public const int SlotNight = 64;
     /// <summary>Street lamp window: x handle (-1 = none), y face, z size (texels), w fade.</summary>
     public const int SlotNightStreet = 65;
-    /// <summary>Street lamp window: xy first texel on the L13 grid.</summary>
+    /// <summary>Street lamp window: xy first texel on its level's grid, z that level.</summary>
     public const int SlotNightStreetOrigin = 66;
-    /// <summary>Slots 67..72, map levels 2..7: xy camera in the window (pixels), z corner tile (x + 4 y), w opacity (0 = not there).</summary>
+    /// <summary>Slots 67..71, map levels 2..6: xy camera in the window (pixels), z corner tile (x + 4 y), w opacity (0 = not there).</summary>
     public const int SlotNightLevels = 67;
     public const int NightLevelCount = EarthStream.Core.Night.NightWindow.Levels;
+    /// <summary>The town window, between the two: as 65 and 66.</summary>
+    public const int SlotNightTown = 73;
+    public const int SlotNightTownOrigin = 74;
+    /// <summary>The region window, wider and coarser still.</summary>
+    public const int SlotNightRegion = 75;
+    public const int SlotNightRegionOrigin = 76;
 
     /// <summary>Smallest cosine between the anchor and a face axis for that face's anchored path (bounds |p/q| ≤ 5).</summary>
     public const double AnchoredFaceMinDot = 0.2;
@@ -80,8 +86,9 @@ public static class ParamsLayout
     public const uint Magic = 0x31305345u; // "ES01" little-endian
     /// <summary>2: VT slots 10..13 and the clip-origin slots carry data. 3: slot 14 (two-class composite, magnification,
     /// material suppression, stock-match mip). 4: multi-face (research 07 §5.5): face-agnostic slots in 13, the
-    /// anchored-face mask in 15, per-face anchor uv in 58..63, whole-face L5/L6 tables at layers 42..53. 5: night lights in 64..72.</summary>
-    public const uint LayoutVersion = 5u;
+    /// anchored-face mask in 15, per-face anchor uv in 58..63, whole-face L5/L6 tables at layers 42..53. 5: night lights in 64..72.
+    /// 6: town and region windows in 73..76.</summary>
+    public const uint LayoutVersion = 6u;
     /// <summary>Stored as the float -1: handles travel as exact float values (see <see cref="ParamsBlock"/>).</summary>
     public const float NoHandle = -1f;
 

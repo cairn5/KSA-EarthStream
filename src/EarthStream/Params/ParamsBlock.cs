@@ -159,11 +159,18 @@ public static class ParamsBuilder
         }
     }
 
+    private static void WriteLamps(ParamsBlock block, int slot, in NightBlockState.Lamps w)
+    {
+        block.SetFloat4(slot, w.Fade > 0 ? w.Handle : ParamsLayout.NoHandle, w.Face, w.Size, w.Fade);
+        block.SetFloat4(slot + 1, w.X0, w.Y0, w.Level, 0);
+    }
+
     private static void WriteNight(ParamsBlock block, NightBlockState n)
     {
         block.SetFloat4(ParamsLayout.SlotNight, n.MapHandle, n.Gain, n.Longitude, n.Latitude);
-        block.SetFloat4(ParamsLayout.SlotNightStreet, n.StreetFade > 0 ? n.StreetHandle : ParamsLayout.NoHandle, n.StreetFace, n.StreetSize, n.StreetFade);
-        block.SetFloat4(ParamsLayout.SlotNightStreetOrigin, n.StreetX0, n.StreetY0, 0, 0);
+        WriteLamps(block, ParamsLayout.SlotNightStreet, n.Streets);
+        WriteLamps(block, ParamsLayout.SlotNightTown, n.Towns);
+        WriteLamps(block, ParamsLayout.SlotNightRegion, n.Region);
         for (int i = 0; i < ParamsLayout.NightLevelCount; i++)
             block.SetFloat4(ParamsLayout.SlotNightLevels + i, n.Levels[i].X, n.Levels[i].Y, n.Levels[i].Corner, n.Levels[i].Alpha);
     }
@@ -266,7 +273,7 @@ public sealed class VtBlockState
     public Origin[] Origins { get; } = new Origin[ParamsLayout.ClipOriginCount];
 }
 
-/// <summary>The night lights' state for the parameter block (slots 64..72).</summary>
+/// <summary>The night lights' state for the parameter block (slots 64..76).</summary>
 public sealed class NightBlockState
 {
     public readonly record struct Level(float X, float Y, int Corner, float Alpha);
@@ -279,10 +286,9 @@ public sealed class NightBlockState
     public float Latitude { get; set; }
     public Level[] Levels { get; } = new Level[ParamsLayout.NightLevelCount];
 
-    public int StreetHandle { get; set; } = -1;
-    public int StreetFace { get; set; }
-    public int StreetX0 { get; set; }
-    public int StreetY0 { get; set; }
-    public int StreetSize { get; set; }
-    public float StreetFade { get; set; }
+    /// <summary>A window of lamps: its texture, its place on the grid of its level, and how far it has faded in.</summary>
+    public readonly record struct Lamps(int Handle, int Face, int Level, int X0, int Y0, int Size, float Fade);
+    public Lamps Streets { get; set; }
+    public Lamps Towns { get; set; }
+    public Lamps Region { get; set; }
 }

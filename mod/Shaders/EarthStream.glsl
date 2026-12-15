@@ -56,12 +56,16 @@
 #define ES_FACE_ANCHOR_UV_COUNT 6
 #define ES_SLOT_NIGHT           64  // x map handle (2D array, a level a layer), y gain, zw camera longitude, latitude (radians)
 #define ES_SLOT_NIGHT_STREET    65  // x street lamp window handle (ES_NO_HANDLE = none), y face, z size (texels), w fade
-#define ES_SLOT_NIGHT_STREET_ORIGIN 66 // xy the window's first texel on the L13 grid
-#define ES_SLOT_NIGHT_LEVELS    67  // 67..72, map levels 2..7: xy camera in the window (pixels), z corner tile (x + 4 y), w opacity
-#define ES_NIGHT_LEVEL_COUNT    6
+#define ES_SLOT_NIGHT_STREET_ORIGIN 66 // xy the window's first texel on its level's grid, z that level
+#define ES_SLOT_NIGHT_LEVELS    67  // 67..71, map levels 2..6: xy camera in the window (pixels), z corner tile (x + 4 y), w opacity
+#define ES_NIGHT_LEVEL_COUNT    5
+#define ES_SLOT_NIGHT_TOWN      73  // the town window, as 65
+#define ES_SLOT_NIGHT_TOWN_ORIGIN 74 // as 66
+#define ES_SLOT_NIGHT_REGION    75  // the region window, as 65
+#define ES_SLOT_NIGHT_REGION_ORIGIN 76 // as 66
 
 #define ES_MAGIC                0x31305345u   // "ES01" little-endian
-#define ES_LAYOUT_VERSION       5u
+#define ES_LAYOUT_VERSION       6u
 #define ES_NO_HANDLE            -1.0
 
 #define ES_FLAG_BODY_ACTIVE     1u            // this viewport's nearby body is the EarthStream body
@@ -671,6 +675,18 @@ void EsSuppressMaterial(inout float roughness, inout float metallic, inout float
 #define ES_NIGHT_SIZE      2048.0   // 512 px tiles that stay at tile mod 4 in the image
 #define ES_NIGHT_TILE      512.0
 
+// A cubic B-spline over 4 x 4 pixels in four looks: straight lines between pixels would show each one as a block.
+float EsNightSmooth(int handle, vec2 image, float layer)
+{
+    vec2 at = image * ES_NIGHT_SIZE - 0.5, t = fract(at), whole = at - t, s = 1.0 - t;
+    vec2 w0 = s * s * s / 6.0, w1 = (3.0 * t * t * t - 6.0 * t * t + 4.0) / 6.0, w3 = t * t * t / 6.0, w2 = 1.0 - w0 - w1 - w3;
+    vec2 g0 = w0 + w1, g1 = w2 + w3;
+    vec4 x = vec4(whole - 0.5 + w1 / g0, whole + 1.5 + w3 / g1) / ES_NIGHT_SIZE; // xy the lower pair, zw the upper
+#define ES_NIGHT_LOOK(p) textureLod(sampler2DArray(globalTextureArrays[handle], linearRepeatSampler), vec3(p, layer), 0.0).r
+    return g0.y * (g0.x * ES_NIGHT_LOOK(x.xy) + g1.x * ES_NIGHT_LOOK(x.zy)) + g1.y * (g0.x * ES_NIGHT_LOOK(x.xw) + g1.x * ES_NIGHT_LOOK(x.zw));
+#undef ES_NIGHT_LOOK
+}
+
 // NASA's brightness (0..1 as drawn) at an angle from the camera's nadir, at a fractional map level. Finest level
 // first; what a window does not reach, or has not loaded, the next coarser one gives.
 float EsNightMap(int handle, vec2 angle, float wanted)
@@ -685,15 +701,14 @@ float EsNightMap(int handle, vec2 angle, float wanted)
             continue;
         vec2 p = window.xy + angle * (640.0 * exp2(float(level)) / 6.28318530718);
         vec2 edge = min(p, vec2(ES_NIGHT_SIZE) - p);
-        float weight = window.w * smoothstep(1.0, 64.0, min(edge.x, edge.y));
+        float weight = window.w * smoothstep(2.0, 64.0, min(edge.x, edge.y));
         if (level == first)
             weight *= 1.0 - (float(first) - fine);
         if (weight <= 0.0)
             continue;
         int corner = int(window.z + 0.5);
         vec2 image = (p + vec2(float(corner & 3), float(corner >> 2)) * ES_NIGHT_TILE) / ES_NIGHT_SIZE; // the sampler repeats
-        value += left * weight * textureLod(sampler2DArray(globalTextureArrays[handle], linearRepeatSampler),
-                                            vec3(image, float(level - ES_NIGHT_MIN_LEVEL)), 0.0).r;
+        value += left * weight * EsNightSmooth(handle, image, float(level - ES_NIGHT_MIN_LEVEL));
         left *= 1.0 - weight;
     }
     return value;
@@ -714,6 +729,46 @@ float EsDistrict(ivec2 texel, vec2 part)
         corner[i] = float((h ^ (h >> 13)) >> 8) / 16777216.0;
     }
     return mix(mix(corner.x, corner.y, t.x), mix(corner.z, corner.w, t.x), t.y);
+}
+
+// The two windows of lamps have the same form: a square of pages on one face, R the light, G its mean around (square roots).
+vec2 EsLampPlace(EsFaceCoord fc, int slot)
+{
+    vec4 origin = EsSlot(slot + 1);
+    float scale = float(ES_PAGE_PAYLOAD) * exp2(origin.z);
+    return (fc.uvHi * scale - origin.xy) + (fc.uvLo + fc.uvDelta) * scale;
+}
+
+vec4 EsLampStep(vec2 p)
+{
+    return clamp(vec4(dFdx(p), dFdy(p)), -32.0, 32.0); // texels a pixel
+}
+
+// Nothing without a window here; a long fade at its edge.
+float EsLampWeight(int slot, int face, vec2 p)
+{
+    vec4 window = EsSlot(slot);
+    if (window.x < 0.0 || int(window.y + 0.5) != face)
+        return 0.0;
+    vec2 edge = min(p, vec2(window.z) - p);
+    return window.w * smoothstep(1.0, 400.0, min(edge.x, edge.y));
+}
+
+// How much of the light of its surroundings falls here: 1 on average, "dark" between the lamps.
+float EsLampShape(int slot, vec2 p, vec4 stepXY, float most, float contrast, float dark)
+{
+    vec4 window = EsSlot(slot);
+    // The window has no smaller versions of itself: four looks across the pixel keep far streets from sparkling.
+    vec2 lamps = vec2(0.0);
+    for (int i = 0; i < 4; i++)
+    {
+        vec2 at = p + stepXY.xy * (float(i) * 0.25 - 0.375) + stepXY.zw * (float((i * 2 + i / 2) & 3) * 0.25 - 0.375);
+        vec2 l = textureLod(sampler2D(globalTextures[int(window.x + 0.5)], linearRepeatSampler), at / window.z, 0.0).rg;
+        lamps += 0.25 * l * l;
+    }
+    float known = smoothstep(0.0, 0.0009, lamps.y); // StreetLightLayer.Here squared: a page with no lamps has that much
+    float here = min(lamps.x / max(lamps.y, 0.00098), most);
+    return mix(1.0, dark + (1.0 - dark) * pow(here, contrast), known);
 }
 
 // Hook: after finalColor. Light given off by the ground at night. Air, cloud and bloom are the game's, later.
@@ -738,34 +793,36 @@ vec3 EsNightLights(vec3 directionToSun, vec3 albedo)
     vec2 angle = vec2(atan(dir.y, dir.x) - head.z, head.w - atan(dir.z, length(dir.xy)));
     angle.x -= 6.28318530718 * round(angle.x / 6.28318530718);
     float drawn = EsNightMap(int(head.x + 0.5), angle, -log2(footprint * 640.0 / 6.28318530718));
-    float light = pow(drawn, 2.2);
+    float pixel = log2(max(footprint / max(v.invAnchorRadius, 1e-12), 1e-3)); // metres a pixel, in doublings
 
-    // Close up, the same light given a shape: along the streets, over the yards beside them, little between
-    // (StreetLightLayer.cs), on ground that shows its own light and dark. Where there is no page (yet),
-    // the light stays as spread out as NASA's map has it: no edges.
+    // NASA's map has one value every 500 m and is full over a whole city. The way down gives that light a shape, with darker
+    // darks the lower the camera: whole countries from orbit, the towns from some 150 km (TownLightLayer.cs), the streets from some 20 km
+    // (StreetLightLayer.cs), both on ground that shows its own light and dark. Where there is no page (yet), the light stays
+    // as spread out as NASA has it: no edges.
+    float light = pow(drawn, mix(2.8, 2.2, smoothstep(5.0, 8.0, pixel)));
+    float pale = clamp(pow(max(dot(albedo, vec3(0.2126, 0.7152, 0.0722)), 0.0) / 0.17, 1.6), 0.12, 2.0);
+    light *= mix(pale, 1.0, smoothstep(5.0, 8.0, pixel));
+    vec2 regionAt = EsLampPlace(fc, ES_SLOT_NIGHT_REGION), townAt = EsLampPlace(fc, ES_SLOT_NIGHT_TOWN), streetAt = EsLampPlace(fc, ES_SLOT_NIGHT_STREET);
+    vec4 regionStep = EsLampStep(regionAt), townStep = EsLampStep(townAt), streetStep = EsLampStep(streetAt); // derivatives: before any branch
+    float shape = 1.0;
+    float region = EsLampWeight(ES_SLOT_NIGHT_REGION, fc.face, regionAt) * (1.0 - smoothstep(8.5, 10.5, pixel));
+    if (region > 0.0)
+        shape = mix(shape, EsLampShape(ES_SLOT_NIGHT_REGION, regionAt, regionStep, 4.0, 1.1, 0.10), region);
+    float towns = EsLampWeight(ES_SLOT_NIGHT_TOWN, fc.face, townAt) * (1.0 - smoothstep(6.5, 8.5, pixel));
+    if (towns > 0.0)
+        shape = mix(shape, EsLampShape(ES_SLOT_NIGHT_TOWN, townAt, townStep, 4.0, 1.25, 0.14), towns);
+    float streets = EsLampWeight(ES_SLOT_NIGHT_STREET, fc.face, streetAt) * (1.0 - smoothstep(2.0, 5.5, pixel));
+    if (streets > 0.0)
+        shape = mix(shape, EsLampShape(ES_SLOT_NIGHT_STREET, streetAt, streetStep, 12.0, 1.2, 0.04), streets);
+    light *= shape;
+
+    // Sodium and white lamps by district, not by lamp.
     float warm = 1.0 - drawn;
-    vec4 street = EsSlot(ES_SLOT_NIGHT_STREET);
-    if (street.x >= 0.0 && int(street.y + 0.5) == fc.face)
+    if (streets > 0.0)
     {
-        const float scale = float(ES_PAGE_PAYLOAD) * 8192.0;
-        vec2 p = (fc.uvHi * scale - EsSlot(ES_SLOT_NIGHT_STREET_ORIGIN).xy) + (fc.uvLo + fc.uvDelta) * scale;
-        vec2 edge = min(p, vec2(street.z) - p);
-        float metres = footprint / max(v.invAnchorRadius, 1e-12);
-        // Both fades are long, the second in doublings of height: nobody should see where one map takes over.
-        float near = street.w * smoothstep(1.0, 400.0, min(edge.x, edge.y)) * (1.0 - smoothstep(1.0, 4.6, log2(max(metres, 1e-3))));
-        if (near > 0.0)
-        {
-            vec2 lamps = textureLod(sampler2D(globalTextures[int(street.x + 0.5)], linearRepeatSampler), p / street.z, 0.0).rg;
-            lamps *= lamps;
-            float known = smoothstep(0.0, 0.0009, lamps.y); // StreetLightLayer.Here squared: a page with no lamps has that much
-            float onStreet = min(lamps.x / max(lamps.y, 0.00098), 12.0);
-            float ground = clamp(dot(albedo, vec3(0.2126, 0.7152, 0.0722)) / 0.12, 0.35, 1.8); // lit ground is as bright as it is pale
-            light *= mix(1.0, ground * mix(1.0, 0.06 + 0.94 * onStreet, known), near);
-            // Sodium and white lamps by district, not by lamp.
-            vec2 whole = floor(p);
-            float district = EsDistrict(ivec2(EsSlot(ES_SLOT_NIGHT_STREET_ORIGIN).xy + 0.5) + ivec2(whole), p - whole);
-            warm = mix(warm, smoothstep(0.35, 0.65, district), 0.6 * near);
-        }
+        vec2 whole = floor(streetAt);
+        float district = EsDistrict(ivec2(EsSlot(ES_SLOT_NIGHT_STREET_ORIGIN).xy + 0.5) + ivec2(whole), streetAt - whole);
+        warm = mix(warm, smoothstep(0.35, 0.65, district), 0.6 * streets);
     }
     vec3 tint = mix(vec3(1.0, 0.60, 0.28), vec3(1.0, 0.78, 0.54), 1.0 - warm); // sodium outskirts, whiter centres
     return tint * (min(light * head.y, 3.0) * night * global.camera.pbrExposure);

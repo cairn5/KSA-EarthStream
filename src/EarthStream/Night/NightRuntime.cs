@@ -28,8 +28,8 @@ namespace EarthStream.Night;
 /// </remarks>
 internal static class NightRuntime
 {
-    private const int StreetPages = 10;         // about 11 km
-    private const double StreetMaxKm = 18;
+    private const int StreetPages = 10, TownPages = 12, RegionPages = 14; // about 11, 110 and 550 km
+    private const double StreetMaxKm = 18, TownMaxKm = 250, RegionMaxKm = 1200;
     private static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(20);
 
     private sealed class Level
@@ -54,20 +54,7 @@ internal static class NightRuntime
     private static int _statusFrame;
     private static readonly Level[] Levels = [.. Enumerable.Range(NightWindow.MinLevel, NightWindow.Levels).Select(z => new Level { Z = z })];
 
-    private static StreetLightLayer? _streetLayer;
-    private static BakeScheduler? _streets;
-    private static VegetationWindowGpu? _streetGpu;
-    private static VegetationWindowPlan? _streetPlan;
-    private static Task<(ClutterMask Mask, HashSet<PageKey> Present)>? _compose;
-    private static ClutterMask? _streetMask;    // the window on the GPU
-    private static int _streetPages;
-    private static float _streetFade;
-    private static byte[]? _pixels;
-    private static bool _dirty;
-    private static List<(PageKey Key, PagePriority Priority)>? _again; // the window's wants, to be asked for once more
-    private static long _composedAt;
-    private static readonly TimeSpan ComposeEvery = TimeSpan.FromSeconds(5);
-    private static readonly List<PageReady> Ready = [];
+    private static LampWindow? _streets, _towns, _region;
 
     /// <summary>What the shader needs.</summary>
     private static NightBlockState Block => VtRuntime.Block.Night;
@@ -79,16 +66,21 @@ internal static class NightRuntime
     /// <summary>The sun's direction on the body's axes (CCF) this frame; null = not over the body, or night lights are off.</summary>
     public static Vec3d? Sun { get; private set; }
 
-    public static BakeScheduler? Scheduler => _streets;
-    public static CacheLayer CacheLayer => new(StreetLightLayer.LayerName, Bake.Maps.MapTiles.CacheGroup, 4);
+    public static IEnumerable<BakeScheduler> Schedulers => new[] { _streets, _towns, _region }.OfType<LampWindow>().Select(w => w.Scheduler);
+    public static CacheLayer[] CacheLayers =>
+    [
+        new(StreetLightLayer.LayerName, Bake.Maps.MapTiles.CacheGroup, StreetLightLayer.Code),
+        new(TownLightLayer.LayerName, Bake.Maps.MapTiles.CacheGroup, TownLightLayer.Code),
+        new(TownLightLayer.RegionName, Bake.Maps.MapTiles.CacheGroup, TownLightLayer.Code),
+    ];
 
     public static bool Wanted(EarthStreamConfig config) => config.NightLights && config.OnDemand;
 
-    public static IEnumerable<string> Attributions => _tiles == null ? [] : [NightTiles.Attribution, _streetLayer!.Attribution];
+    public static IEnumerable<string> Attributions => _tiles == null ? [] : [NightTiles.Attribution, _streets!.Layer.Attribution];
 
     /// <summary>Nothing is being fetched or copied (a level waiting to try again does not count).</summary>
     public static bool Idle => _tiles == null || _stopped
-        || (Levels.All(l => l.Load == null && l.Copy == null) && (_streets?.IsIdle ?? true) && _compose == null && !_dirty && _streetGpu?.Busy != true);
+        || (Levels.All(l => l.Load == null && l.Copy == null) && (_streets?.Idle ?? true) && (_towns?.Idle ?? true) && (_region?.Idle ?? true));
 
     /// <summary>
     /// Once per frame from the imagery's frame, before any planet draw. <paramref name="camera"/>: CCF metres, null = not over
@@ -130,7 +122,9 @@ internal static class NightRuntime
         if (_forget)
         {
             _forget = false;
-            _streetPlan = null;
+            _streets!.Forget();
+            _towns!.Forget();
+            _region!.Forget();
         }
         // Dusk or darker somewhere in view; fetched a little before it shows.
         bool soon = Enabled && sunDeg - horizonDeg < 10, dark = Enabled && sunDeg - horizonDeg < 3.5;
@@ -145,13 +139,16 @@ internal static class NightRuntime
             if (!copied) copied = Copy(level, commandBuffer, frameIndex);
             level.Alpha = level.Shown == null ? 0 : Math.Min(1, level.Alpha + dt * 2);
         }
-        Streets(commandBuffer, frameIndex, soon && heightKm < StreetMaxKm, dt);
+        // One copy to the GPU at a time: the finer windows wait while a coarser one's is under way.
+        _region!.Step(commandBuffer, frameIndex, soon && heightKm < RegionMaxKm, dt);
+        if (!_region.Copying) _towns!.Step(commandBuffer, frameIndex, soon && heightKm < TownMaxKm, dt);
+        if (!_region.Copying && !_towns!.Copying) _streets!.Step(commandBuffer, frameIndex, soon && heightKm < StreetMaxKm, dt);
 
         if (dark && Levels.Any(l => l.Shown != null)) Publish(lat, lon, heightKm);
         if (_statusFrame++ % 30 != 0) return;
         Status = !Enabled ? "off (window)" : string.Create(CultureInfo.InvariantCulture,
             $"{(dark ? "on" : soon ? "ready for dusk" : "day")}, sun {sunDeg:F1} deg, {Levels.Count(l => l.Shown != null)}/{Levels.Length} map levels, "
-            + $"{Levels.Count(l => l.Load != null || l.Copy != null)} loading, {_tiles!.BytesFetched / 1e6:F1} MB fetched; street lamps {_streetPages} page(s)");
+            + $"{Levels.Count(l => l.Load != null || l.Copy != null)} loading, {_tiles!.BytesFetched / 1e6:F1} MB fetched; region {_region!.Pages}, towns {_towns!.Pages} and street lamps {_streets!.Pages} page(s)");
     }
 
     private static Vec3d SunDirection(Celestial body)
@@ -214,84 +211,6 @@ internal static class NightRuntime
         return now.Length > 0;
     }
 
-    // ---- street lamps ----
-
-    private static void Streets(CommandBuffer commandBuffer, int frameIndex, bool wanted, float dt)
-    {
-        if (_streetGpu == null)
-        {
-            if (!wanted) return;
-            _streetGpu = new VegetationWindowGpu(Program.GetRenderer()!, Program.Instance.TextureSystem, StreetPages * PageLayout.PayloadSize, commandBuffer);
-        }
-        if (_streetGpu.RecordSlice(commandBuffer, frameIndex, out ClutterMask done, out int handle))
-        {
-            if (_streetMask == null) _streetFade = 0;
-            _streetMask = done;
-            Block.StreetHandle = handle;
-        }
-        _streetFade = Math.Min(1, _streetFade + dt);
-
-        Ready.Clear();
-        _streets!.DrainReady(Ready);
-        foreach (PageReady r in Ready)
-            if (r.HasData && _streetPlan is { } p && p.Contains(r.Key)) _dirty = true;
-
-        if (_compose is { IsCompleted: true } composed)
-        {
-            _compose = null;
-            if (composed.IsCompletedSuccessfully)
-            {
-                _streetPages = composed.Result.Present.Count;
-                _streetGpu.Begin(composed.Result.Mask);
-                // Composing drops pages of an older bake version, which the scheduler had taken for good ones.
-                if (_again != null && _streetPlan != null) _streets.PostCameraWants(_again);
-                _again = null;
-            }
-            else
-            {
-                Log.WarnOnce("night-compose", $"Night lights: composing the street lamps failed: {composed.Exception?.InnerException?.Message}");
-            }
-        }
-
-        VtRuntime.NadirPoint nadir = VtRuntime.Nadir;
-        if (!wanted || nadir.Face < 0)
-        {
-            if (_streetPlan != null) _streets.PostCameraWants([]);
-            _streetPlan = null;
-            _dirty = false;
-            return;
-        }
-        var plan = VegetationWindow.Plan(nadir.Face, nadir.U, nadir.V, StreetPages, StreetLightLayer.Level);
-        if (_streetPlan is not { } current || current.Distance(plan) >= 2)
-        {
-            _streetPlan = plan;
-            _dirty = true; // what the cache already has
-            double cx = nadir.U * (1 << plan.Level), cy = nadir.V * (1 << plan.Level);
-            var wants = new List<(PageKey Key, PagePriority Priority)>();
-            foreach (PageKey k in plan.Keys())
-                wants.Add((k, PagePriority.Now(k.Level, (float)(1000.0 / (1.0 + Math.Max(Math.Abs(k.X + 0.5 - cx), Math.Abs(k.Y + 0.5 - cy)))))));
-            _streets.PostCameraWants(wants, (nadir.Face, nadir.U, nadir.V));
-            _again = wants;
-        }
-        // Once the window's bakes have settled, or every few seconds until then. Not while the last one is being copied: it lies in the same bytes.
-        if (_dirty && _compose == null && !_streetGpu.Busy && _streets.TryState(StreetLightLayer.LayerName, out bool idle, out _)
-            && (idle || Stopwatch.GetElapsedTime(_composedAt) > ComposeEvery))
-        {
-            _dirty = false;
-            _composedAt = Stopwatch.GetTimestamp();
-            PageCache pages = OnDemandRuntime.Cache!.Pages;
-            VegetationWindowPlan window = _streetPlan.Value;
-            byte[] pixels = _pixels ??= new byte[VegetationWindow.ByteCount(window)];
-            int version = _streetLayer!.BakeVersion;
-            _compose = BakeThreads.Shared.Run(() =>
-            {
-                var composed = VegetationWindow.Compose(pages, window, pixels, StreetLightLayer.LayerName, version);
-                StreetLightLayer.Feather(pixels, window, composed.Present);
-                return composed;
-            });
-        }
-    }
-
     // ---- to the shader ----
 
     private static void Publish(double lat, double lon, double heightKm)
@@ -299,8 +218,8 @@ internal static class NightRuntime
         NightBlockState b = Block;
         b.MapHandle = _gpu!.Handle;
         // From orbit a city must read against the black; on its streets the same light would glare (the exposure is fixed).
-        double far = Math.Clamp(Math.Log10(Math.Max(heightKm, 0.01) / 3) / Math.Log10(100.0 / 3), 0, 1);
-        b.Gain = (float)(Gain * (0.08 + 0.72 * far));
+        double far = Math.Clamp(Math.Log(Math.Max(heightKm, 0.01) / 3) / Math.Log(400.0 / 3), 0, 1);
+        b.Gain = (float)(Gain * (0.07 + 0.73 * far * far * far));
         b.Latitude = (float)(lat * Math.PI / 180);
         b.Longitude = (float)(lon * Math.PI / 180);
         for (int i = 0; i < Levels.Length; i++)
@@ -313,8 +232,9 @@ internal static class NightRuntime
             var (x, y) = w.Local(lat, lon);
             b.Levels[i] = new NightBlockState.Level((float)x, (float)y, w.Corner, Levels[i].Alpha);
         }
-        b.StreetFade = _streetMask == null ? 0 : _streetFade;
-        if (_streetMask is { } m) (b.StreetFace, b.StreetX0, b.StreetY0, b.StreetSize) = (m.Face, m.X0, m.Y0, m.Width);
+        b.Streets = _streets!.Block;
+        b.Towns = _towns!.Block;
+        b.Region = _region!.Block;
         b.Enabled = true;
     }
 
@@ -330,9 +250,10 @@ internal static class NightRuntime
             return false;
         }
         Gain = config.NightGain;
-        _streetLayer = new StreetLightLayer(config.MapRoot.Length == 0 ? null : config.MapRoot);
-        _streets = new BakeScheduler([_streetLayer], cache.Pages, cache.OpenSource,
-            new BakeSchedulerOptions { Workers = 2, Log = m => Log.Warning("Night lights: " + m) });
+        string? maps = config.MapRoot.Length == 0 ? null : config.MapRoot;
+        _streets = new LampWindow(new StreetLightLayer(maps), StreetLightLayer.Level, StreetPages, cache, workers: 4);
+        _towns = new LampWindow(new TownLightLayer(maps), TownLightLayer.Level, TownPages, cache, workers: 3, whole: true);
+        _region = new LampWindow(new TownLightLayer(maps, region: true), TownLightLayer.RegionLevel, RegionPages, cache, workers: 3, whole: true);
         _tiles = new NightTiles(Path.Combine(config.CacheRootPath, NightTiles.Group), () => OnDemandRuntime.Offline);
         Log.Info($"Night lights: on. {string.Join(" ", Attributions)}");
         return true;
@@ -352,14 +273,12 @@ internal static class NightRuntime
     private static void ReleaseGpu()
     {
         Block.Enabled = false;
-        Block.StreetHandle = -1;
+        Block.Streets = Block.Towns = Block.Region = default;
         _gpu?.Dispose();
-        _streetGpu?.Dispose();
         _gpu = null;
-        _streetGpu = null;
-        _streetMask = null;
-        _streetPlan = null;
-        _streetPages = 0;
+        _streets?.ReleaseGpu();
+        _towns?.ReleaseGpu();
+        _region?.ReleaseGpu();
         foreach (Level l in Levels)
         {
             l.Held.Clear();
@@ -388,13 +307,15 @@ internal static class NightRuntime
         try
         {
             _streets?.Dispose();
+            _towns?.Dispose();
+            _region?.Dispose();
             _tiles?.Dispose();
         }
         catch (Exception ex)
         {
             Log.Warning($"Night lights: stopping failed: {ex.Message}");
         }
-        _streets = null;
+        _streets = _towns = _region = null;
         _tiles = null;
     }
 }

@@ -15,4 +15,42 @@
   <ItemGroup>
     <InternalsVisibleTo Include="EarthStream.Bake.Tests" />
   </ItemGroup>
+
+  <!-- The fingerprints behind Recipe.cs: every source file that could decide what a bake looks like, without its comments and spacing. -->
+  <UsingTask TaskName="WriteRecipe" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Sources ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <Output ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Linq" />
+      <Using Namespace="System.Text.RegularExpressions" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var lines = new System.Collections.Generic.List<string>();
+        foreach (var item in Sources)
+        {
+            string text = Regex.Replace(File.ReadAllText(item.GetMetadata("FullPath")), @"^\s*//.*$", "", RegexOptions.Multiline);
+            ulong hash = 14695981039346656037UL;
+            foreach (char c in text)
+                if (!char.IsWhiteSpace(c) && c != '\uFEFF') hash = unchecked((hash ^ c) * 1099511628211UL);
+            lines.Add("        (\"" + item.GetMetadata("Key").Replace('\\', '/') + "\", 0x" + hash.ToString("X16") + "ul),");
+        }
+        lines.Sort(System.StringComparer.Ordinal);
+        string made = "// Made by the build (EarthStream.Bake.csproj).\nnamespace EarthStream.Bake;\n\npublic static partial class Recipe\n{\n"
+            + "    // A nested class: its fields are there before those of the other half ask for them.\n    private static class Printed\n    {\n    public static readonly (string Path, ulong Print)[] All =\n    [\n" + string.Join("\n", lines) + "\n    ];\n    }\n}\n";
+        if (!File.Exists(Output) || File.ReadAllText(Output) != made) File.WriteAllText(Output, made);
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="BakeRecipe" BeforeTargets="CoreCompile" DependsOnTargets="PrepareForBuild">
+    <ItemGroup>
+      <RecipeSource Include="**\*.cs" Exclude="bin\**;obj\**" />
+      <RecipeSource Update="@(RecipeSource)" Key="Bake\%(RecursiveDir)%(Filename)" />
+      <CoreSource Include="..\EarthStream.Core\**\*.cs" Exclude="..\EarthStream.Core\bin\**;..\EarthStream.Core\obj\**" />
+      <CoreSource Update="@(CoreSource)" Key="Core\%(RecursiveDir)%(Filename)" />
+      <Compile Include="$(IntermediateOutputPath)Recipe.g.cs" />
+    </ItemGroup>
+    <WriteRecipe Sources="@(RecipeSource);@(CoreSource)" Output="$(MSBuildProjectDirectory)\$(IntermediateOutputPath)Recipe.g.cs" />
+  </Target>
 </Project>

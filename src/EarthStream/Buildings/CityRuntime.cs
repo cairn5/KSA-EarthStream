@@ -37,6 +37,8 @@ internal static class CityRuntime
     private const double LandmarkRangeM = 8000, LargeRangeM = 4000, SmallRangeM = 2000, Hysteresis = 1.12;
     private const int PlanEveryFrames = 12, MaxBuilds = 2, Slots = 256;
     private const double PadMarginM = 5;
+    /// <summary>A new block comes up out of the ground in this time: the part shader has nothing to fade with.</summary>
+    private const double RiseSeconds = 1.2;
     private static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(20), TerrainAfter = TimeSpan.FromSeconds(2), FullFor = TimeSpan.FromSeconds(5);
 
     private readonly record struct Key(int X, int Y, int Quarter); // as CityGrid.Select
@@ -46,6 +48,8 @@ internal static class CityRuntime
         public required Key Key;
         public required LatLon Centre;
         public double Score;                  // distance over range; under 1 = wanted
+        public double Turn;                   // which is built first: metres away, more when out of sight
+        public long Since;                    // when it was first drawn
         public bool Wanted;
         public Task<CityBlockMesh?>? Task;
         public CityBlockMesh? Built;          // made, not yet in the arena
@@ -54,7 +58,7 @@ internal static class CityRuntime
         public long NotBefore;
     }
 
-    private sealed record Placed(MeshArena.Block Mesh, SurfaceFrame Frame, double Radius, bool PaletteRoofs);
+    private sealed record Placed(MeshArena.Block Mesh, SurfaceFrame Frame, double Radius, double HeightM, bool PaletteRoofs);
 
     private static Harmony? _harmony;
     private static EarthStreamConfig _config = new();
@@ -63,7 +67,7 @@ internal static class CityRuntime
     private static bool _failed;
     private static int _frame, _probe;
     private static readonly Dictionary<Key, Block> Blocks = [];
-    private static List<Block> _order = [];
+    private static List<Block> _order = [], _turns = []; // by score, for memory; by turn, for building
     private static List<(Vec3d Dir, double KeepM)>? _pads;
 
     public static bool Installed { get; private set; }
@@ -100,7 +104,7 @@ internal static class CityRuntime
             return;
         }
         _textures = Path.Combine(modDir, "Textures");
-        _tiles = new CityTiles(config.MapRoot.Length == 0 ? null : config.MapRoot);
+        _tiles = new CityTiles(config.MapRoot.Length == 0 ? null : config.MapRoot, OnDemandCache.CitiesFolder(config.CacheRootPath));
         _harmony = new Harmony(HarmonyId);
         _harmony.Patch(bind, prefix: new HarmonyMethod(typeof(CityRuntime), nameof(BindPrefix)));
         _harmony.Patch(update, postfix: new HarmonyMethod(typeof(CityRuntime), nameof(UpdateRenderDataPostfix)));
@@ -168,13 +172,14 @@ internal static class CityRuntime
         bool main = viewport.Type == ViewportType.Main;
         if (main && Enabled && OnDemandRuntime.Active && Heights.HeightRuntime.Settled)
         {
-            if (_frame++ % PlanEveryFrames == 0) Plan(body, cam);
+            if (_frame++ % PlanEveryFrames == 0) Plan(body, cam, camera);
             Pump(body);
         }
         if (!Enabled) return;
 
         int drawn = 0;
         doubleQuat ccf2Cce = body.GetCcf2Cce();
+        long now = Stopwatch.GetTimestamp();
         foreach (Block b in _order)
         {
             if (b.Shown is not { } shown) continue;
@@ -186,7 +191,10 @@ internal static class CityRuntime
                 double3 ego = camera.EclToEgo(body.GetPositionEclFromCce(new double3(o.X, o.Y, o.Z).Transform(ccf2Cce)));
                 if (camera.IsSphereOutsideFov(ego, shown.Radius)) continue;
             }
-            float4x4 model = BuildingRuntime.ModelMatrix(body, camera, ccf2Cce, shown.Frame);
+            SurfaceFrame frame = shown.Frame;
+            double risen = Stopwatch.GetElapsedTime(b.Since, now).TotalSeconds / RiseSeconds;
+            if (risen < 1) frame = frame with { OriginCcf = frame.OriginCcf - frame.Up * (shown.HeightM * Math.Pow(1 - Math.Max(0, risen), 3)) };
+            float4x4 model = BuildingRuntime.ModelMatrix(body, camera, ccf2Cce, frame);
             shown.Mesh.Model.AddInstance(new PartModel.PerInstanceData { ModelMatrix = model, StateBitFlag = Lit(b.Key, shown.Frame.Up) ? 0 : NoGlow }, viewport, frameIndex);
             if (shown.Mesh.Roofs is { } roofs && RoofTextures.Handle(b.Key.X, b.Key.Y) is >= 0 and var photo)
             {
@@ -211,7 +219,7 @@ internal static class CityRuntime
     }
 
     /// <summary>Scores every block in reach, adds the new ones, forgets the far ones.</summary>
-    private static void Plan(Celestial body, Vec3d cam)
+    private static void Plan(Celestial body, Vec3d cam, Camera camera)
     {
         Vec3d up = cam.Normalized();
         double height = Math.Max(0, cam.Length - body.MeanRadius - body.GetTerrainHeightFromDirCcf(new double3(up.X, up.Y, up.Z), accurate: false));
@@ -227,6 +235,16 @@ internal static class CityRuntime
             Blocks.Remove(b.Key);
         }
         _order = [.. Blocks.Values.Where(b => b.Wanted).OrderBy(b => b.Score)];
+        // Outwards from the camera, what is in view first; blocks that only want their roofs again come last.
+        doubleQuat ccf2Cce = body.GetCcf2Cce();
+        foreach (Block b in _order)
+        {
+            if (b.Shown != null || b.Empty) continue;
+            Vec3d o = SurfaceFrame.DirCcf(b.Centre.Lat, b.Centre.Lon) * (cam.Length - height);
+            double3 ego = camera.EclToEgo(body.GetPositionEclFromCce(new double3(o.X, o.Y, o.Z).Transform(ccf2Cce)));
+            b.Turn = b.Score * Range(b.Key.Quarter) * (camera.IsSphereOutsideFov(ego, 1000) ? 3 : 1);
+        }
+        _turns = [.. _order.OrderBy(b => b.Shown != null).ThenBy(b => b.Turn)];
         // Landmark blocks reach farthest, so every tile in use has one; its score is the tile's distance.
         RoofTextures.Want(_order.Where(b => b.Key.Quarter == CityGrid.Landmarks).Select(b => ((b.Key.X, b.Key.Y), b.Score * LandmarkRangeM)));
         foreach (Block b in _order) // a photo has come: the roofs are made again to show it
@@ -240,6 +258,8 @@ internal static class CityRuntime
         double was = shown.Frame.OriginCcf.Length - body.MeanRadius;
         if (Math.Abs(body.GetTerrainHeightFromDirCcf(new double3(dir.X, dir.Y, dir.Z), accurate: true) - was) >= 0.3) check.Stale = true;
     }
+
+    private static double Range(int quarter) => quarter == CityGrid.Landmarks ? LandmarkRangeM : quarter == CityGrid.Large ? LargeRangeM : SmallRangeM;
 
     private static void Free(Block b)
     {
@@ -316,6 +336,7 @@ internal static class CityRuntime
             if (b.Coming is { Mesh.State: MeshArena.BlockState.Live } live)
             {
                 if (b.Shown != null) MeshArena.Remove(b.Shown.Mesh);
+                else b.Since = now;
                 (b.Shown, b.Coming) = (live, null);
             }
             if (b.Built == null || b.Coming != null) continue;
@@ -333,15 +354,16 @@ internal static class CityRuntime
                 b.NotBefore = Later(FullFor);
                 continue;
             }
-            b.Coming = new Placed(placed, b.Built.Frame, b.Built.Radius, b.Built.RoofStart < 0);
+            b.Coming = new Placed(placed, b.Built.Frame, b.Built.Radius, b.Built.HeightM, b.Built.RoofStart < 0);
             b.Built = null;
         }
 
         RoofTextures.Pump(_tiles!);
         _pads ??= FindPads(body);
-        foreach (Block b in _order)
+        foreach (Block b in _turns)
         {
             if (building >= MaxBuilds) break;
+            if (!b.Wanted) continue;
             if ((b.Shown != null && !b.Stale) || b.Coming != null || b.Built != null || b.Task != null || b.Empty || b.NotBefore > now) continue;
             b.Task = Start(body, b.Key, b.Centre, _pads);
             building++;
@@ -362,10 +384,11 @@ internal static class CityRuntime
         double meanRadius = body.MeanRadius;
         double lowest = Heights.HeightRuntime.Armed ? BasePlacement.MinBaseHeightsM : BasePlacement.MinBaseM;
         var done = new TaskCompletionSource<CityBlockMesh?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _ = BakeThreads.Shared.Run(async () =>
+        _ = BakeThreads.Shared.Front.Run(async () =>
         {
             try
             {
+                using var mine = photo;
                 var all = await _tiles!.BuildingsAsync(key.X, key.Y, url => cache.OpenSource(MapTiles.CacheGroup, url), CancellationToken.None);
                 var here = CityGrid.Select(all, key.X, key.Y, key.Quarter)
                     .Where(b => !BuildingRuntime.Covers(b.Centre) && !NearPad(b)).ToList();
@@ -405,9 +428,17 @@ internal static class CityRuntime
     }
 
     /// <summary>The colour of the ground photo at a building, from pages already in the cache (nothing is fetched for it).</summary>
-    internal sealed class PhotoColours(PageCache pages, IOnDemandLayer[] layers)
+    internal sealed class PhotoColours(PageCache pages, IOnDemandLayer[] layers) : IDisposable
     {
         private readonly Dictionary<(string, ulong), byte[]?> _open = [];
+
+        /// <summary>Gives the page memory back; every block would otherwise make megabytes of garbage.</summary>
+        public void Dispose()
+        {
+            foreach (byte[]? page in _open.Values)
+                if (page != null) System.Buffers.ArrayPool<byte>.Shared.Return(page);
+            _open.Clear();
+        }
 
         public int RoofCell(CityBuilding b)
         {
@@ -444,9 +475,13 @@ internal static class CityRuntime
             byte[]? rgba = null;
             if (pages.TryGet(layer.Name, key, layer.BakeVersion, out var page) == PageCacheStatus.Hit)
             {
-                rgba = new byte[PageLayout.PageBytes];
+                rgba = System.Buffers.ArrayPool<byte>.Shared.Rent(PageLayout.PageBytes);
                 try { PackFormat.DecodeBlob(page.Blob, page.IsConstant, rgba); }
-                catch (InvalidDataException) { rgba = null; }
+                catch (InvalidDataException)
+                {
+                    System.Buffers.ArrayPool<byte>.Shared.Return(rgba);
+                    rgba = null;
+                }
             }
             return _open[(layer.Name, key.Value)] = rgba;
         }

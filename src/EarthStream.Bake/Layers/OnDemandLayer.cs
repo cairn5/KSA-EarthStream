@@ -24,6 +24,9 @@ public interface IOnDemandLayer
     /// <summary>Bumped whenever the bake output changes (tone, filter, sources); cached pages with another version are rebaked.</summary>
     int BakeVersion { get; }
 
+    /// <summary>The part of <see cref="BakeVersion"/> that only new code changes, not a setting: when it does, the old pages go at once.</summary>
+    int CodeVersion => BakeVersion;
+
     /// <summary>Cheap, no network: might this layer have data for the page? False means never ask.</summary>
     bool MayCover(PageKey key);
 

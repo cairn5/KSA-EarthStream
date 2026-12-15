@@ -11,7 +11,7 @@ namespace EarthStream.Core.Night;
 /// </remarks>
 public readonly record struct NightWindow(int Level, int TileX0, int TileY0)
 {
-    public const int MinLevel = 2, MaxLevel = 7, Levels = MaxLevel - MinLevel + 1;
+    public const int MinLevel = 2, MaxLevel = 6, Levels = MaxLevel - MinLevel + 1;
     public const int TileSize = 512, TilesPerEdge = 4, Size = TileSize * TilesPerEdge;
 
     /// <summary>Tiles from the window's edge to the camera before the window moves (it is 2 +- 0.5 right after).</summary>

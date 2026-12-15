@@ -484,7 +484,8 @@ public sealed class Usgs3depLayer : IOnDemandLayer
     public int MinLevel => DefaultMinLevel;
     public int MaxLevel => DefaultMaxLevel;
     public int Priority => DefaultPriority;
-    public int BakeVersion => OwnVersion * 100 + _rule.Version;
+    public int BakeVersion => Recipe.Version(Recipe.Heights, OwnVersion * 100 + _rule.Version);
+    public int CodeVersion => Recipe.Heights;
 
     public string Attribution => "USGS 3D Elevation Program (3DEP) 1 m DEMs, public domain, via The National Map";
 

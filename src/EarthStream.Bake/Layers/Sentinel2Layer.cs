@@ -73,7 +73,8 @@ public sealed class Sentinel2Layer : IOnDemandLayer
     /// would show its own ground); with no stock map the rule is version 1 and the pages are version 3's. (4 was an
     /// interim test build.) The Earth Index layer has its own name (cache folder) and counts from 1 (3 with the stock map).
     /// </summary>
-    public int BakeVersion => (Source10m == S2Source.EarthIndex ? 1 : 3) + (Water.RuleVersion == WaterRule.StockVersion ? 2 : 0);
+    public int BakeVersion => Recipe.Version(Recipe.Sentinel2, (Source10m == S2Source.EarthIndex ? 1 : 3) + (Water.RuleVersion == WaterRule.StockVersion ? 2 : 0));
+    public int CodeVersion => Recipe.Sentinel2;
 
     public string Attribution => Source10m == S2Source.EarthIndex
         ? "Contains modified Copernicus Sentinel data (2020, 2025-2026): Sentinel-2 L2A 120 m mosaic (Sentinel Hub, CC-BY 4.0); Earth Index Imagery V7 by Earth Genome (CC-BY 4.0); ESA WorldCover 2021 10 m land cover map (ESA WorldCover consortium, CC-BY 4.0)"

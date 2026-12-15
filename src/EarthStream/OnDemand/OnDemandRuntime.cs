@@ -111,14 +111,15 @@ internal static class OnDemandRuntime
                 var layers = CreateLayers(config);
                 // The vegetation layer bakes on its own scheduler (Clutter.VegetationRuntime) but its pages live in this
                 // cache, registered so its group can be deleted with the others.
-                var cacheLayers = layers.Select(l => new CacheLayer(l.Name, l.CacheGroup, l.BakeVersion)).ToList();
+                var cacheLayers = layers.Select(l => new CacheLayer(l.Name, l.CacheGroup, l.CodeVersion)).ToList();
                 if (Clutter.VegetationRuntime.Wanted(config))
                     cacheLayers.Add(Clutter.VegetationRuntime.CacheLayer);
                 if (Night.NightRuntime.Wanted(config))
-                    cacheLayers.Add(Night.NightRuntime.CacheLayer);
+                    cacheLayers.AddRange(Night.NightRuntime.CacheLayers);
                 cache = OnDemandCache.Open(new OnDemandCacheOptions
                 {
                     Root = config.CacheRootPath,
+                    OtherLayers = Bake.Heights.Glo30Layer.CacheLayers,
                     PageCapBytes = (long)(config.CacheMaxGB * 1024 * 1024 * 1024),
                     BlockCapBytesPerGroup = (long)(config.BlockCacheMaxGB * 1024 * 1024 * 1024),
                     FetchConcurrency = config.FetchConcurrency,
@@ -371,7 +372,7 @@ internal static class OnDemandRuntime
             long freed = 0;
             var sw = System.Diagnostics.Stopwatch.StartNew();
             // The vegetation layer's own scheduler holds bakes of its group too.
-            BakeScheduler[] schedulers = [.. new[] { scheduler, Clutter.VegetationRuntime.Scheduler, Night.NightRuntime.Scheduler }.OfType<BakeScheduler>()];
+            BakeScheduler[] schedulers = [.. new[] { scheduler, Clutter.VegetationRuntime.Scheduler }.OfType<BakeScheduler>(), .. Night.NightRuntime.Schedulers];
             try
             {
                 foreach (BakeScheduler s in schedulers)

@@ -65,8 +65,10 @@ public sealed class VegetationLayer : IOnDemandLayer
     /// <summary>The clutter directory's priority: over the regional Gulf Landsat mask (10), under the hand-baked site masks (90, 100).</summary>
     public int Priority => 50;
 
-    /// <summary>1: first version.</summary>
-    public int BakeVersion => 1;
+    public int BakeVersion => Version;
+    public static int Version => Recipe.Version(Recipe.Vegetation, 1);
+    public int CodeVersion => Code;
+    public static int Code => Recipe.Vegetation;
 
     public string Attribution =>
         "Tree masks: High Resolution Canopy Height Maps (CHM) by WRI and Meta; Meta and World Resources Institute (WRI) - 2024; "

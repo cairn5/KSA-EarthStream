@@ -136,16 +136,23 @@ public sealed class PmTiles
 
     internal static byte[] Inflate(ReadOnlySpan<byte> gzip)
     {
-        using var input = new MemoryStream(gzip.ToArray());
-        using var unzip = new GZipStream(input, CompressionMode.Decompress);
-        using var output = new MemoryStream(gzip.Length * 4);
-        var buffer = new byte[81920];
-        for (int n; (n = unzip.Read(buffer)) > 0;)
+        // A gzip ends with the length of what it holds, so the memory is taken once and at its right size.
+        if (gzip.Length < 18) throw new InvalidDataException("tile cut short");
+        uint length = BinaryPrimitives.ReadUInt32LittleEndian(gzip[^4..]);
+        if (length > MaxInflated) throw new InvalidDataException("tile inflates to more than 64 MB");
+        byte[] packed = System.Buffers.ArrayPool<byte>.Shared.Rent(gzip.Length);
+        try
         {
-            if (output.Length + n > MaxInflated) throw new InvalidDataException("tile inflates to more than 64 MB");
-            output.Write(buffer, 0, n);
+            gzip.CopyTo(packed);
+            using var unzip = new GZipStream(new MemoryStream(packed, 0, gzip.Length), CompressionMode.Decompress);
+            var output = GC.AllocateUninitializedArray<byte>((int)length);
+            if (unzip.ReadAtLeast(output, output.Length, throwOnEndOfStream: false) < output.Length || unzip.ReadByte() >= 0) throw new InvalidDataException("tile of another length than it says");
+            return output;
         }
-        return output.ToArray();
+        finally
+        {
+            System.Buffers.ArrayPool<byte>.Shared.Return(packed);
+        }
     }
 
     /// <summary>Position of a tile in the archive's order: all coarser zooms, then the Hilbert curve of its own.</summary>

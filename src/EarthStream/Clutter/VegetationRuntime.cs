@@ -19,6 +19,8 @@ namespace EarthStream.Clutter;
 /// then stand only where the canopy map has trees, everywhere the window reaches.
 /// </summary>
 /// <remarks>
+/// Where a page is still on its way nothing grows, so plants come up once and in their places: the game's own used to stand
+/// there first and then jump. Pages that turn out to have no data get the game's plants.
 /// Bakes run on this class's own <see cref="BakeScheduler"/> (two workers) over the on-demand cache, as the elevation
 /// tier does, so the imagery scheduler's camera and lookahead wants never drop them. A window change that reaches into an
 /// ecotype's range regenerates that ecotype, so updates are rationed: the window recentres only when the nadir has moved
@@ -44,15 +46,18 @@ internal static class VegetationRuntime
     private static volatile bool _replan;                 // set by a cache delete (pool thread)
     private static VegetationWindowPlan? _plan;           // the window being baked
     private static VegetationWindowPlan? _shown;          // the window last handed to the clutter mask
-    private static Task<(ClutterMask Mask, HashSet<PageKey> Present, VegetationWindowPlan Plan)>? _compose;
+    private static Task<(ClutterMask Mask, HashSet<PageKey> Present, HashSet<PageKey> Bare, VegetationWindowPlan Plan)>? _compose;
     private static HashSet<PageKey> _shownPages = [];      // the pages with data in _shown
+    private static HashSet<PageKey> _shownBare = [];       // the pages in _shown that are kept empty, on their way
+    private static readonly HashSet<PageKey> NoData = [];
+    private static bool _first;                           // a window far from the one shown: say at once where nothing is known
     private static byte[]? _pixels;                       // the window's texels, reused (23 MB); owned by the compose, then by the upload
     private static bool _dirty;                           // pages of _plan arrived since the last compose
     private static long _dirtySince;                      // Stopwatch ticks of the first unapplied arrival
     private static long _lastApply;
     private static readonly List<PageReady> Ready = new();
 
-    public static CacheLayer CacheLayer => new(VegetationLayer.LayerName, VegetationLayer.Group, 1);
+    public static CacheLayer CacheLayer => new(VegetationLayer.LayerName, VegetationLayer.Group, VegetationLayer.Code);
 
     /// <summary>Its scheduler, for the on-demand delete (paused with the imagery's).</summary>
     public static BakeScheduler? Scheduler => _scheduler;
@@ -113,6 +118,7 @@ internal static class VegetationRuntime
         _scheduler!.DrainReady(Ready);
         foreach (PageReady r in Ready)
         {
+            if (!r.HasData) NoData.Add(r.Key);
             if (_plan is { } p && p.Contains(r.Key) && r.HasData && !_dirty)
             {
                 _dirty = true;
@@ -126,13 +132,14 @@ internal static class VegetationRuntime
             _compose = null;
             if (done.IsCompletedSuccessfully)
             {
-                var (mask, present, plan) = done.Result;
+                var (mask, present, bare, plan) = done.Result;
                 PagesPresent = present.Count;
-                if (!present.SetEquals(_shownPages) || _shown != plan)
+                if (!present.SetEquals(_shownPages) || !bare.SetEquals(_shownBare) || _shown != plan)
                 {
-                    ClutterRuntime.SetVegetationMask(mask, ChangeDistance(_shownPages, present));
+                    ClutterRuntime.SetVegetationMask(mask, Math.Min(ChangeDistance(_shownPages, present), ChangeDistance(_shownBare, bare)));
                     _shown = plan;
                     _shownPages = present;
+                    _shownBare = bare;
                     _lastApply = Stopwatch.GetTimestamp();
                     Updates++;
                 }
@@ -159,6 +166,8 @@ internal static class VegetationRuntime
         if (_plan is not { } current || current.Distance(want) >= RecentreDistance)
         {
             _plan = want;
+            NoData.Clear();
+            _first = _shown is not { } last || last.Distance(want) > config.VegetationWindowPages / 2;
             RequestWindow(want, nadir);
             _dirty = true; // compose the new window from what the cache already has
             _dirtySince = Stopwatch.GetTimestamp();
@@ -171,15 +180,20 @@ internal static class VegetationRuntime
             bool settled = _scheduler.TryState(VegetationLayer.LayerName, out bool idle, out _) && idle;
             bool waited = Stopwatch.GetElapsedTime(_dirtySince, now) >= MaxWait;
             bool rested = _lastApply == 0 || Stopwatch.GetElapsedTime(_lastApply, now) >= MinInterval;
-            if ((settled || waited) && rested && ClutterRuntime.Enabled && ClutterRuntime.HasGpu && !ClutterRuntime.VegetationBusy)
+            if ((_first || (settled || waited) && rested) && ClutterRuntime.Enabled && ClutterRuntime.HasGpu && !ClutterRuntime.VegetationBusy)
             {
-                _dirty = false;
+                _dirty = _first; // once more when there is something to show
+                _dirtySince = now;
+                _first = false;
+                PageKey[] none = [.. NoData];
                 PageCache pages = OnDemandRuntime.Cache!.Pages;
                 byte[] pixels = _pixels ??= new byte[VegetationWindow.ByteCount(plan2)];
                 _compose = BakeThreads.Shared.Run(() =>
                 {
-                    var (mask, present) = VegetationWindow.Compose(pages, plan2, pixels);
-                    return (mask, present, plan2);
+                    var bare = new HashSet<PageKey>();
+                    var (mask, present) = VegetationWindow.Compose(pages, plan2, pixels,
+                        bare: key => !settled && !none.Contains(key) && bare.Add(key));
+                    return (mask, present, bare, plan2);
                 });
             }
         }
@@ -199,6 +213,7 @@ internal static class VegetationRuntime
     {
         _shown = null;
         _shownPages = [];
+        _shownBare = [];
         _replan = true;
     }
 
@@ -284,6 +299,7 @@ internal static class VegetationRuntime
             ClutterRuntime.RemoveVegetationMask();
         _shown = null;
         _shownPages = [];
+        _shownBare = [];
         Status = $"off ({why})";
     }
 

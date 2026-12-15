@@ -151,6 +151,7 @@ internal static class RoofTextures
         {
             try
             {
+                using var mine = colours;
                 double coverage = photos.Any ? RoofPainter.Coverage(key.X, key.Y, size, photos) : 0;
                 if (coverage < have)
                 {

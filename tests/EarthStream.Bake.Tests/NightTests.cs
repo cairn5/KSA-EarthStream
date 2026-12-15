@@ -183,7 +183,7 @@ public static class NightTests
         Array.Fill(rg, (byte)200);
         StreetLightLayer.Feather(rg, plan, plan.Keys().Where(k => k.X == 4000).ToHashSet());
         byte At(int x, int y) => rg[(y * w + x) * 2 + 1];
-        Assert.Equal((byte)200, At(20, 100));
+        Assert.True(At(0, 100) >= 198, "a page away the lamps are whole");
         Assert.True(At(PageLayout.PayloadSize - 1, 100) < 2, "nothing left at the edge");
         for (int x = 1; x < PageLayout.PayloadSize; x++) Assert.True(At(x - 1, 100) - At(x, 100) is >= 0 and < 5, "no step");
     }

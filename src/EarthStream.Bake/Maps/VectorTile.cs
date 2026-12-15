@@ -29,7 +29,7 @@ public static class VectorTile
     private static (int, List<MapFeature>)? DecodeLayer(ReadOnlySpan<byte> b, string wanted, IReadOnlySet<string> keep)
     {
         var keys = new List<string>();
-        var values = new List<string>();
+        var values = new List<(int At, int Length, string? Text)>(); // read when a kept property first names them
         int extent = 4096, p = 0;
         bool right = false;
         while (Next(b, ref p, out int field, out ulong number, out var body))
@@ -38,23 +38,24 @@ public static class VectorTile
             {
                 case 1: right = Encoding.UTF8.GetString(body) == wanted; break;
                 case 3: keys.Add(Encoding.UTF8.GetString(body)); break;
-                case 4: values.Add(Value(body)); break;
+                case 4: values.Add((p - body.Length, body.Length, null)); break;
                 case 5: extent = checked((int)number); break;
             }
         }
         if (!right) return null;
         if (extent <= 0) throw new InvalidDataException("vector tile: extent 0");
+        var wantedKeys = keys.Select(keep.Contains).ToArray();
         var features = new List<MapFeature>();
         p = 0;
         while (Next(b, ref p, out int field, out _, out var body))
-            if (field == 2) features.Add(Feature(body, keys, values, keep));
+            if (field == 2) features.Add(Feature(body, b, keys, values, wantedKeys));
         return (extent, features);
     }
 
-    private static MapFeature Feature(ReadOnlySpan<byte> b, List<string> keys, List<string> values, IReadOnlySet<string> keep)
+    private static MapFeature Feature(ReadOnlySpan<byte> b, ReadOnlySpan<byte> layer, List<string> keys, List<(int At, int Length, string? Text)> values, bool[] wanted)
     {
         var type = MapGeometry.Unknown;
-        var properties = new Dictionary<string, string>();
+        var properties = new FewProperties();
         scoped ReadOnlySpan<byte> geometry = default;
         int p = 0;
         while (Next(b, ref p, out int field, out ulong number, out var body))
@@ -66,7 +67,10 @@ public static class VectorTile
                     {
                         int k = checked((int)Varint.Read(body, ref q)), v = checked((int)Varint.Read(body, ref q));
                         if (k >= keys.Count || v >= values.Count) throw new InvalidDataException("vector tile: property outside its table");
-                        if (keep.Contains(keys[k])) properties[keys[k]] = values[v];
+                        if (!wanted[k]) continue;
+                        var value = values[v];
+                        if (value.Text == null) values[v] = value = value with { Text = Value(layer.Slice(value.At, value.Length)) };
+                        properties.Set(keys[k], value.Text!);
                     }
                     break;
                 case 3: type = (MapGeometry)number; break;
@@ -152,4 +156,42 @@ public static class VectorTile
         else if ((tag & 7) == 5) number = BinaryPrimitives.ReadUInt32LittleEndian(body);
         return true;
     }
+}
+
+/// <summary>The handful of properties kept of a feature: a dictionary for each of a city's ten thousand buildings is heavy.</summary>
+internal sealed class FewProperties : IReadOnlyDictionary<string, string>
+{
+    private KeyValuePair<string, string>[] _all = [];
+
+    public void Set(string key, string value)
+    {
+        for (int i = 0; i < _all.Length; i++)
+            if (_all[i].Key == key)
+            {
+                _all[i] = new(key, value);
+                return;
+            }
+        Array.Resize(ref _all, _all.Length + 1);
+        _all[^1] = new(key, value);
+    }
+
+    public bool TryGetValue(string key, [System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out string value)
+    {
+        foreach (var p in _all)
+            if (p.Key == key)
+            {
+                value = p.Value;
+                return true;
+            }
+        value = null;
+        return false;
+    }
+
+    public string this[string key] => TryGetValue(key, out string? v) ? v : throw new KeyNotFoundException(key);
+    public bool ContainsKey(string key) => TryGetValue(key, out _);
+    public int Count => _all.Length;
+    public IEnumerable<string> Keys => _all.Select(p => p.Key);
+    public IEnumerable<string> Values => _all.Select(p => p.Value);
+    public IEnumerator<KeyValuePair<string, string>> GetEnumerator() => _all.AsEnumerable().GetEnumerator();
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
 }

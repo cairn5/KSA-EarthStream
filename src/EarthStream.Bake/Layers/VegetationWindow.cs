@@ -47,9 +47,11 @@ public static class VegetationWindow
     /// The window as one RG8 mask from the page cache (decoding every cached page, about 1 ms each), in <paramref name="pixels"/>
     /// when given. Also returns the pages that were present. Thread-safe (the page cache is).
     /// </summary>
+    /// <param name="bare">Missing pages for which this is true get "no plants here" rather than the game's own.</param>
     public static (ClutterMask Mask, HashSet<PageKey> Present) Compose(PageCache cache, VegetationWindowPlan plan, byte[]? pixels = null, string layer = VegetationLayer.LayerName,
-        int bakeVersion = 1, CancellationToken ct = default)
+        int? bakeVersion = null, Func<PageKey, bool>? bare = null, CancellationToken ct = default)
     {
+        int made = bakeVersion ?? VegetationLayer.Version;
         const int Payload = PageLayout.PayloadSize, Gutter = PageLayout.Gutter, Size = PageLayout.PageSize;
         int w = plan.Pages * Payload;
         byte[] data = pixels ?? new byte[ByteCount(plan)];
@@ -60,7 +62,17 @@ public static class VegetationWindow
         foreach (var key in plan.Keys())
         {
             ct.ThrowIfCancellationRequested();
-            if (cache.TryGet(layer, key, bakeVersion, out var page) != PageCacheStatus.Hit) continue;
+            if (cache.TryGet(layer, key, made, out var page) != PageCacheStatus.Hit)
+            {
+                if (bare?.Invoke(key) != true) continue;
+                int left = (key.X - plan.PageX0) * Payload, top = (key.Y - plan.PageY0) * Payload;
+                for (int j = 0; j < Payload; j++)
+                {
+                    var row = data.AsSpan((int)(((long)(top + j) * w + left) * 2), Payload * 2);
+                    for (int i = 1; i < row.Length; i += 2) row[i] = 255; // known, and empty
+                }
+                continue;
+            }
             try
             {
                 PackFormat.DecodeBlob(page.Blob, page.IsConstant, rgba);

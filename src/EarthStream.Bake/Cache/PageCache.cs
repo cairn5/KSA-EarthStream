@@ -343,6 +343,40 @@ public sealed partial class PageCache
         DeleteTree(dir);
     }
 
+    /// <summary>
+    /// Before the cache is opened: if the pages of <paramref name="layer"/> were made with another bake version than
+    /// <paramref name="bakeVersion"/> (or nobody wrote down which), moves them aside for <see cref="DeleteRetired"/>.
+    /// </summary>
+    internal static void Retire(string root, string layer, int bakeVersion)
+    {
+        string pages = System.IO.Path.Combine(root, "pages"), folder = System.IO.Path.Combine(pages, layer), stamp = folder + ".version";
+        string now = bakeVersion.ToString(CultureInfo.InvariantCulture);
+        try
+        {
+            if (File.Exists(stamp) && File.ReadAllText(stamp) == now) return;
+            if (System.IO.Directory.Exists(folder))
+            {
+                string old = System.IO.Path.Combine(root, "old");
+                System.IO.Directory.CreateDirectory(old);
+                System.IO.Directory.Move(folder, System.IO.Path.Combine(old, layer + "." + Guid.NewGuid().ToString("N")));
+            }
+            System.IO.Directory.CreateDirectory(pages);
+            File.WriteAllText(stamp, now);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Not moved: each old page is dropped when it is read, as ever.
+        }
+    }
+
+    /// <summary>Deletes what <see cref="Retire"/> moved aside, on a thread of its own: it can be gigabytes.</summary>
+    internal static void DeleteRetired(string root)
+    {
+        string old = System.IO.Path.Combine(root, "old");
+        if (!System.IO.Directory.Exists(old)) return;
+        new Thread(() => DeleteTree(old)) { IsBackground = true, Priority = ThreadPriority.Lowest, Name = "EarthStream old pages" }.Start();
+    }
+
     /// <summary>Deletes a folder tree, retrying briefly when a file is momentarily in use. Best effort.</summary>
     internal static void DeleteTree(string dir)
     {

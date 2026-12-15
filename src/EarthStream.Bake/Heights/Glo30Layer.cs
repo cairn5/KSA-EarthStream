@@ -59,6 +59,9 @@ public sealed class Glo30Layer : IOnDemandLayer
 
     private const int OwnVersion = 1;
 
+    /// <summary>Both height layers, for <see cref="Cache.OnDemandCacheOptions.OtherLayers"/>.</summary>
+    public static IReadOnlyList<Cache.CacheLayer> CacheLayers => [new(LayerName, Group, Recipe.Heights), new(Usgs3depLayer.LayerName, Group, Recipe.Heights)];
+
     private readonly IHeightCoverageRule _rule;
     private readonly ConditionalWeakTable<IBakeContext, Glo30PageBaker> _bakers = new();
 
@@ -74,7 +77,8 @@ public sealed class Glo30Layer : IOnDemandLayer
     public string Attribution =>
         "Copernicus DEM GLO-30: © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved";
 
-    public int BakeVersion => OwnVersion * 100 + _rule.Version;
+    public int BakeVersion => Recipe.Version(Recipe.Heights, OwnVersion * 100 + _rule.Version);
+    public int CodeVersion => Recipe.Heights;
 
     public bool MayCover(PageKey key) => key.Level >= MinLevel && key.Level <= MaxLevel;
 

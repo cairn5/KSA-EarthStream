@@ -12,23 +12,39 @@ namespace EarthStream.Bake.Maps;
 /// middle of its box takes it, if it is whole there. One too long to be whole in either tile is cut at the edge, and each
 /// tile draws its part.
 /// </remarks>
-public sealed class CityTiles(string? mapRoot = null)
+/// <param name="folder">Where worked-out tiles are kept, so that coming back to a place (or starting the game again) does
+/// not decode the map once more; null = nowhere.</param>
+public sealed class CityTiles(string? mapRoot = null, string? folder = null)
 {
     private static readonly HashSet<string> Keep = ["id", "height", "num_floors", "class", "subtype", "roof_shape", "is_underground"];
 
-    private readonly MapTiles _tiles = new("buildings", "building", Keep, mapRoot, keepTiles: 24);
+    private readonly MapTiles _tiles = new("buildings", "building", Keep, mapRoot, keepTiles: 16);
+    /// <summary>Of each tile, the buildings on its edge that are whole there: all its neighbours ask of it.</summary>
+    private readonly RecentTiles<HashSet<string>> _edges = new(1024);
+    private readonly RecentTiles<IReadOnlyList<CityBuilding>> _done = new(16);
 
-    public async Task<IReadOnlyList<CityBuilding>> BuildingsAsync(int x, int y, Func<string, IRangeSource> open, CancellationToken ct)
+    public Task<IReadOnlyList<CityBuilding>> BuildingsAsync(int x, int y, Func<string, IRangeSource> open, CancellationToken ct) =>
+        _done.Get(x, y, () => SavedOrMadeAsync(x, y, open), ct);
+
+    private async Task<IReadOnlyList<CityBuilding>> SavedOrMadeAsync(int x, int y, Func<string, IRangeSource> open)
+    {
+        string? path = folder == null ? null : Path.Combine(folder, $"{x}_{y}.esct");
+        if (path != null && CityFile.Read(path, Recipe.Cities) is { } saved) return saved;
+        var made = await MakeAsync(x, y, open, CancellationToken.None);
+        if (path != null) CityFile.Write(path, Recipe.Cities, made);
+        return made;
+    }
+
+    private async Task<IReadOnlyList<CityBuilding>> MakeAsync(int x, int y, Func<string, IRangeSource> open, CancellationToken ct)
     {
         MapTile tile = await _tiles.TileAsync(x, y, open, ct);
-        int n = 1 << tile.Zoom, margin = tile.Extent / 64;
-        var neighbours = new Dictionary<(int, int), Dictionary<string, MapFeature>>();
+        int n = 1 << tile.Zoom;
         var shapes = new List<(MapFeature Feature, List<(double X, double Y)[]> Rings)>();
         foreach (var f in tile.Features)
         {
             if (f.Type != MapGeometry.Polygon || Text(f, "is_underground") == "true") continue;
             var (x0, y0, x1, y1) = Box(f);
-            bool whole = Whole((x0, y0, x1, y1));
+            bool whole = Whole((x0, y0, x1, y1), tile.Extent);
             if (whole)
             {
                 double cx = (x0 + x1) / 2.0, cy = (y0 + y1) / 2.0;
@@ -41,14 +57,7 @@ public sealed class CityTiles(string? mapRoot = null)
                     foreach (int dy in Sides(y0, y1))
                     {
                         if ((dx == 0 && dy == 0) || elsewhere || y + dy < 0 || y + dy >= n) continue;
-                        if (!neighbours.TryGetValue((dx, dy), out var there))
-                        {
-                            var next = await _tiles.TileAsync((x + dx + n) % n, y + dy, open, ct);
-                            there = [];
-                            foreach (var g in next.Features) there.TryAdd(Text(g, "id"), g);
-                            neighbours[(dx, dy)] = there;
-                        }
-                        elsewhere = there.TryGetValue(Text(f, "id"), out var twin) && Whole(Box(twin));
+                        elsewhere = (await EdgeAsync((x + dx + n) % n, y + dy, open, ct)).Contains(Text(f, "id"));
                     }
                 if (elsewhere) continue;
             }
@@ -101,7 +110,6 @@ public sealed class CityTiles(string? mapRoot = null)
             var (lat, lon) = tile.LatLon(px, py);
             return new LatLon(lat, lon);
         }
-        bool Whole((int X0, int Y0, int X1, int Y1) b) => b.X0 > -margin && b.Y0 > -margin && b.X1 < tile.Extent + margin && b.Y1 < tile.Extent + margin;
         IEnumerable<int> Sides(int lo, int hi)
         {
             yield return 0;
@@ -109,6 +117,25 @@ public sealed class CityTiles(string? mapRoot = null)
             if (hi >= tile.Extent) yield return 1;
         }
     }
+
+    private static bool Whole((int X0, int Y0, int X1, int Y1) b, int extent)
+    {
+        int margin = extent / 64;
+        return b.X0 > -margin && b.Y0 > -margin && b.X1 < extent + margin && b.Y1 < extent + margin;
+    }
+
+    private Task<HashSet<string>> EdgeAsync(int x, int y, Func<string, IRangeSource> open, CancellationToken ct) => _edges.Get(x, y, async () =>
+    {
+        MapTile tile = await _tiles.TileAsync(x, y, open, CancellationToken.None);
+        var ids = new HashSet<string>();
+        foreach (var f in tile.Features)
+        {
+            var box = Box(f);
+            bool inside = box.X0 >= 0 && box.Y0 >= 0 && box.X1 < tile.Extent && box.Y1 < tile.Extent;
+            if (!inside && Whole(box, tile.Extent)) ids.Add(Text(f, "id"));
+        }
+        return ids;
+    }, ct);
 
     /// <summary>Ground size of one tile unit at the tile's middle.</summary>
     public static double MetresPerUnit(MapTile tile) =>

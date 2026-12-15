@@ -60,7 +60,8 @@ public sealed class AerialLayer : IOnDemandLayer
     /// are rebaked rather than mixed. (4/1004 was the water build before the new sources merged.)
     /// 6 (8 with the stock map): sun glint on water gives way to the layer below (<see cref="LadderField"/>).
     /// </summary>
-    public int BakeVersion => (BelowLayer == Sentinel2Layer.LayerName ? 6 : 1006) + (Water.RuleVersion == WaterRule.StockVersion ? 2 : 0);
+    public int BakeVersion => Recipe.Version(Recipe.Aerial, (BelowLayer == Sentinel2Layer.LayerName ? 6 : 1006) + (Water.RuleVersion == WaterRule.StockVersion ? 2 : 0));
+    public int CodeVersion => Recipe.Aerial;
 
     public string Attribution => string.Join("; ", Catalogue.Sources.Select(s => s.Attribution).Distinct());
 

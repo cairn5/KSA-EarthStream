@@ -237,6 +237,12 @@ public static class VegetationTests
             // Another page of the window was never baked: coverage 0, so stock clutter there.
             int ex = ox == 0 ? 240 : 0;
             Assert.Equal(0f, mask.Texel(ex + 10, oy + 10).G);
+            // Unless it is still on its way: then nothing grows there, and what was baked stays as it is.
+            var (waiting, same) = VegetationWindow.Compose(cache, plan, bare: k => k.Y == key.Y);
+            Assert.Equal(1, same.Count);
+            Assert.Equal((0f, 1f), waiting.Texel(ex + 10, oy + 10));
+            Assert.Equal(mask.Texel(ox + 20, oy + 10), waiting.Texel(ox + 20, oy + 10));
+            Assert.Equal(0f, waiting.Texel(ex + 10, oy == 0 ? 240 : 0).G);
 
             // Through the shader replay with a vegetation region: forest keeps the stock trees, bare ground loses them.
             var region = new ClutterRegion(mask.Face, mask.Level, mask.X0, mask.Y0, mask.Width, mask.Height, 0, 50, layer.Name, 1f, Vegetation: true);

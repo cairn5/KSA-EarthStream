@@ -99,7 +99,7 @@ public static class Cli
     };
 
     private static CacheLayer[] CacheLayers(IEnumerable<IOnDemandLayer> layers) =>
-        layers.Select(l => new CacheLayer(l.Name, l.CacheGroup, l.BakeVersion)).ToArray();
+        layers.Select(l => new CacheLayer(l.Name, l.CacheGroup, l.CodeVersion)).ToArray();
 
     private static int Status(string root, double capGb, TextWriter output)
     {
@@ -230,7 +230,7 @@ public static class Cli
                 for (int x = (int)Math.Floor(cx - r); x <= (int)(cx + r); x++)
                     tiles.Add(((x % n + n) % n, y));
         }
-        var city = new CityTiles(settings.MapRoot.Length == 0 ? null : settings.MapRoot);
+        var city = new CityTiles(settings.MapRoot.Length == 0 ? null : settings.MapRoot, OnDemandCache.CitiesFolder(cache.Root));
         int failed = 0;
         long buildings = 0;
         await Parallel.ForEachAsync(tiles, new ParallelOptions { MaxDegreeOfParallelism = a.Threads ?? settings.BakeThreads, CancellationToken = ct }, async (t, c) =>
