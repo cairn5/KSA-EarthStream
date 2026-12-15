@@ -82,6 +82,35 @@ materialSuppression = 1.0
 # Overall imagery opacity, 0..1 (also a slider in the window).
 imageryOpacity = 1.0
 
+# ---- On-demand imagery (design 10). Needs the imagery (safeMode = false, "vt", streaming on). Off in safe mode. ----
+# Sentinel-2 everywhere on Earth (L5..L12: the 120 m mosaic to L8, the 10 m WorldCover 2021 composite from L9), and
+# aerial photos where published (when this build has the aerial layer), fetched by HTTP range reads of public
+# cloud-optimised GeoTIFFs as the camera and the predictor need them, baked into pages on 2 background threads and kept
+# in a local cache. A page that is not baked yet keeps its parent (or the stock texture) showing until it arrives.
+# Anything going wrong switches the on-demand imagery off for the session; the local and stock imagery stay.
+# Sources: Copernicus Sentinel data (Sentinel Hub 120 m mosaic, ESA WorldCover consortium), CC-BY 4.0; credits in the
+# "EarthStream on-demand" window.
+onDemand = true
+# true = leave out the local pack layers the on-demand layers replace: gulf_landsat202507 (by Sentinel-2) and, when
+# the on-demand aerial layer exists, starbase_noaa2022 and starbase_naip2024. Height layers always stay local.
+onDemandReplacesLocal = true
+# Fetch and bake aerial photos where published (NOAA, NAIP). Skipped with a log line if this build has no aerial layer.
+onDemandAerials = true
+# Cache folder for baked pages and fetched source blocks. "" = <dataRoot>\cache. Only one EarthStream process may use
+# it at a time (a lock file): a second game or the prefetch tool on the same folder leaves on-demand off.
+cacheRoot = ""
+# Most disk the baked pages may take, GB (least recently used pages go first; a page is about 50-150 KB).
+cacheMaxGB = 20.0
+# Most disk the fetched source blocks may take, GB, for each cache group (Sentinel-2, aerials). They save fetching a
+# source block again for the next page that needs it.
+blockCacheMaxGB = 2.0
+# Simultaneous HTTP range requests per cache group, 1..32.
+fetchConcurrency = 6
+# Bake worker threads, 1..8 (below normal priority, separate from ioThreads).
+bakeThreads = 2
+# true = no network: only pages already in the cache show (also a checkbox in the on-demand window).
+fetchOffline = false
+
 # ---- Ground clutter under imagery (research 05). Needs the imagery (safeMode = false, "vt", streaming on). ----
 # true = thin the stock trees, shrubs and grass where imagery covers the ground, by the baked vegetation masks
 # (<pyramid>\<layer>\clutter_L<level>.esmk, tools\clutter). Where no imagery covers the ground the stock clutter

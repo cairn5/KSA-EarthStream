@@ -8,6 +8,12 @@ public enum PageLoadStatus
     Missing,
     /// <summary>The page exists but could not be read or decoded.</summary>
     Failed,
+    /// <summary>
+    /// Not available yet (an on-demand layer is baking it): keep showing the parent, do not remember the key as
+    /// missing, and ask again when the source reports the page ready (<c>ResidencyManager.NotifyReady</c>).
+    /// Carries no pixels.
+    /// </summary>
+    Deferred,
 }
 
 /// <summary>
@@ -25,6 +31,10 @@ public interface IPageSource
     /// </summary>
     bool MayHaveData(PageKey key);
 
-    /// <summary>Decodes a page into <paramref name="rgba"/> (at least <see cref="PageLayout.PageBytes"/> long).</summary>
+    /// <summary>
+    /// Decodes a page into <paramref name="rgba"/> (at least <see cref="PageLayout.PageBytes"/> long). May return
+    /// <see cref="PageLoadStatus.Deferred"/> when the page is coming but not ready; it must never block on the network.
+    /// <see cref="PageLoader.CurrentLoadPriority"/> holds the request's priority while a worker calls this.
+    /// </summary>
     PageLoadStatus Load(PageKey key, Span<byte> rgba);
 }

@@ -7,6 +7,7 @@ using EarthStream.Core.Clutter;
 using EarthStream.Core.Heights;
 using EarthStream.Gpu;
 using EarthStream.Heights;
+using EarthStream.OnDemand;
 using EarthStream.Core;
 using EarthStream.Core.Residency;
 using EarthStream.Params;
@@ -24,7 +25,8 @@ namespace EarthStream.Gui;
 /// Every <c>ImGui.Begin</c> is paired with an <c>ImGui.End</c> in a <c>finally</c>, so an exception while drawing the
 /// contents can never leave the window stack unbalanced (Dear ImGui asserts on that, natively). The window's close
 /// button only hides it; the configured hotkey (mod.toml <c>windowHotkey</c>, default Ctrl+Shift+E) shows it again,
-/// and also brings it back after a drawing error hid it.
+/// and also brings it back after a drawing error hid it. The "EarthStream on-demand" window (<see cref="OnDemandWindow"/>)
+/// is drawn alongside when <c>onDemand = true</c>: same hotkey, same error guard, its own close button.
 /// </remarks>
 internal static class DebugWindow
 {
@@ -55,6 +57,8 @@ internal static class DebugWindow
         try
         {
             DrawWindow();
+            if (OnDemandRuntime.Wanted && !FailSoft.Disabled)
+                OnDemandWindow.Draw();
         }
         catch (Exception ex)
         {
@@ -83,6 +87,8 @@ internal static class DebugWindow
             {
                 _open = !_open;
             }
+            if (_open)
+                OnDemandWindow.Open = true; // the hotkey brings both windows back
         }
         catch (Exception ex)
         {
@@ -284,6 +290,12 @@ internal static class DebugWindow
         bool baseComposite = VtRuntime.BaseComposite;
         if (ImGui.Checkbox("Base layer under detail (shader)", ref baseComposite))
             VtRuntime.BaseComposite = baseComposite;
+        if (OnDemandRuntime.Wanted)
+        {
+            bool onDemandWindow = OnDemandWindow.Open;
+            if (ImGui.Checkbox("On-demand window", ref onDemandWindow))
+                OnDemandWindow.Open = onDemandWindow;
+        }
 
         var pool = engine.Residency.Pool;
         VtRuntime.FrameStats last = VtRuntime.Last;
@@ -292,7 +304,7 @@ internal static class DebugWindow
             + $"wanted {last.Wanted}"));
         ImGui.Text(string.Create(CultureInfo.InvariantCulture,
             $"face {last.Face}  nadir level {last.NadirLevel}  uploads {last.Uploads}/frame  deferred {last.Deferred}  "
-            + $"over capacity {last.OverCapacity}"));
+            + $"over capacity {last.OverCapacity}  waiting for bakes {last.WaitingForBake}"));
         ImGui.Text(string.Create(CultureInfo.InvariantCulture,
             $"tick {last.TickMs:F2} ms  uploaded {gpu.PagesUploaded} pages, {gpu.TablesUploaded} tables  "
             + $"edge fills {VtRuntime.Source?.FilledPages ?? 0}"));

@@ -21,6 +21,14 @@ public enum SunPhase
 }
 
 /// <summary>One camera placement and screenshot. Angles in degrees, altitude in metres.</summary>
+/// <param name="EarthStreamCommand">
+/// Optional EarthStream on-demand command run before the camera moves (the window buttons' code path), e.g.
+/// "delete:worldcover", "delete:aerials", "delete:all", "offline:true". The answer goes into the log and the shot record.
+/// </param>
+/// <param name="WaitOnDemandIdleSeconds">
+/// After the settle frames, keep waiting (up to this many seconds) until EarthStream's on-demand baking is idle
+/// (nothing queued or baking, no delete running), so the shot shows the baked pages. 0 = do not wait.
+/// </param>
 public sealed record Pose(
     string Name,
     double Latitude,
@@ -28,7 +36,9 @@ public sealed record Pose(
     double Altitude,
     double Heading,
     double Pitch,
-    AltitudeReference AltitudeReference);
+    AltitudeReference AltitudeReference,
+    string? EarthStreamCommand = null,
+    double WaitOnDemandIdleSeconds = 0);
 
 /// <summary>What to do when the target elevation never occurs at the site on the current date.</summary>
 public enum SunFallback
@@ -88,6 +98,7 @@ public sealed record DriverTiming(
 
 /// <summary>A named, scripted test: where to look, when, and how to pace it.</summary>
 /// <param name="Flight">Optional: after the poses, launch the controlled vehicle and fly it down (research 07 §7.2).</param>
+/// <param name="LogOnDemand">Record EarthStream's on-demand status line with every pose's shot.</param>
 public sealed record Scenario(
     string Name,
     string Description,
@@ -97,7 +108,8 @@ public sealed record Scenario(
     bool MoveVehicle,
     DriverTiming Timing,
     IReadOnlyList<Pose> Poses,
-    FlightSpec? Flight = null);
+    FlightSpec? Flight = null,
+    bool LogOnDemand = false);
 
 /// <summary>Where the flight starts: lat/lon in degrees, altitude above the datum, velocity ENU in the rotating frame (m/s).</summary>
 public sealed record FlightStart(double Latitude, double Longitude, double AltitudeM, double East, double North, double Up);

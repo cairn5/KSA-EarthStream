@@ -1,0 +1,427 @@
+using System.Globalization;
+using System.Reflection;
+using EarthStream.Bake.Cache;
+using EarthStream.Bake.Layers;
+using EarthStream.Bake.Net;
+using EarthStream.Bake.Schedule;
+using EarthStream.Config;
+using EarthStream.Core;
+using EarthStream.Core.Residency;
+using EarthStream.Streaming;
+
+namespace EarthStream.OnDemand;
+
+/// <summary>
+/// The on-demand tier in the game (design 10 §3, §5, §6): the cache root, the bake scheduler and one
+/// <see cref="OnDemandPageSource"/> per layer, registered into the albedo stack when the layers open.
+/// </summary>
+/// <remarks>
+/// <para><b>Threads.</b> <see cref="Start"/> runs on the layer-opening worker (it scans the page cache). Everything the
+/// window and the frame prefix call (<see cref="Pump"/>, the delete buttons, the offline toggle) runs on the main thread;
+/// deletes do their disk work on a pool task and hand a flush back to the main thread.</para>
+/// <para><b>Fail-soft.</b> Any exception from the on-demand path calls <see cref="Fail"/>: one log line, the sources stop
+/// answering (no pages), the residency is flushed so everything reloads from the local and stock imagery, and the tier
+/// stays off for the session. It never trips EarthStream's global <see cref="FailSoft"/>.</para>
+/// </remarks>
+internal static class OnDemandRuntime
+{
+    /// <summary>Local pack layers that an on-demand layer replaces (<c>onDemandReplacesLocal</c>), by the replacing layer.</summary>
+    private static readonly Dictionary<string, string> Replaced = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["gulf_landsat202507"] = "ondemand_s2",
+        ["starbase_noaa2022"] = "ondemand_aerial",
+        ["starbase_naip2024"] = "ondemand_aerial",
+    };
+
+    private const string AerialTypeName = "EarthStream.Bake.Layers.AerialLayer";
+
+    private static readonly object Gate = new();
+    private static EarthStreamConfig _config = new();
+    private static OnDemandCache? _cache;
+    private static BakeScheduler? _scheduler;
+    private static OnDemandPageSource[] _sources = [];
+    private static volatile bool _active;
+    private static volatile bool _failed;
+    private static volatile bool _flushRequested;
+    private static volatile string? _deleting;
+    private static PrefetchSet? _lastLookahead;
+    private static readonly List<PageReady> Ready = new();
+
+    public static string Status { get; private set; } = "off";
+
+    /// <summary>True while the tier serves pages (started, not failed).</summary>
+    public static bool Active => _active;
+
+    public static OnDemandCache? Cache => _cache;
+    public static BakeScheduler? Scheduler => _scheduler;
+    public static IReadOnlyList<OnDemandPageSource> Sources => _sources;
+
+    /// <summary>The last delete's outcome, for the window.</summary>
+    public static string? LastDelete { get; private set; }
+
+    /// <summary>Which delete is running (a group name or "all"), or null.</summary>
+    public static string? Deleting => _deleting;
+
+    /// <summary>Ready events applied to the residency this session.</summary>
+    public static long ReadyEvents { get; private set; }
+
+    /// <summary>True once the imagery installed with <c>onDemand = true</c>: the on-demand window is shown.</summary>
+    public static bool Wanted { get; private set; }
+
+    /// <summary>At install (main thread): remembers the settings; nothing is opened until the layers open.</summary>
+    public static void Configure(EarthStreamConfig config)
+    {
+        _config = config;
+        Wanted = config.OnDemand;
+        Status = config.OnDemand ? "waiting for the imagery to start (camera near the body)" : "off (onDemand = false)";
+    }
+
+    // ---- start ----
+
+    /// <summary>
+    /// Opens the cache root and starts the scheduler, once (later calls do nothing). Off-main-thread: the page cache
+    /// is scanned here. Never throws; a locked root or any failure leaves the tier off with one log line.
+    /// </summary>
+    public static void Start(EarthStreamConfig config)
+    {
+        lock (Gate)
+        {
+            if (_scheduler != null || _failed) return;
+            _config = config;
+            if (!config.OnDemand)
+            {
+                Status = "off (onDemand = false)";
+                return;
+            }
+            OnDemandCache? cache = null;
+            try
+            {
+                var layers = CreateLayers(config);
+                cache = OnDemandCache.Open(new OnDemandCacheOptions
+                {
+                    Root = config.CacheRootPath,
+                    PageCapBytes = (long)(config.CacheMaxGB * 1024 * 1024 * 1024),
+                    BlockCapBytesPerGroup = (long)(config.BlockCacheMaxGB * 1024 * 1024 * 1024),
+                    FetchConcurrency = config.FetchConcurrency,
+                    Offline = config.FetchOffline,
+                }, layers.Select(l => new CacheLayer(l.Name, l.CacheGroup, l.BakeVersion)));
+                var scheduler = new BakeScheduler(layers, cache.Pages, cache.OpenSource, new BakeSchedulerOptions
+                {
+                    Workers = config.BakeThreads,
+                    Log = m => Log.Warning("On-demand: " + m),
+                });
+                _cache = cache;
+                _scheduler = scheduler;
+                _sources = layers.Select(l => new OnDemandPageSource(l, cache.Pages, scheduler, () => _active, Fail)).ToArray();
+                _active = true;
+                Status = config.FetchOffline ? "on (offline: cached pages only)" : "on";
+                Log.Info(string.Create(CultureInfo.InvariantCulture,
+                    $"On-demand imagery: {string.Join(", ", layers.Select(l => $"{l.Name} L{l.MinLevel}..L{l.MaxLevel} priority {l.Priority}"))}; "
+                    + $"cache {cache.Root} ({cache.Pages.TotalBytes / 1048576.0:F0} MB of {config.CacheMaxGB:0.#} GB), {config.BakeThreads} bake threads, "
+                    + $"{config.FetchConcurrency} fetches per group{(config.FetchOffline ? ", offline" : "")}."));
+            }
+            catch (CacheLockedException ex)
+            {
+                cache?.Dispose();
+                Status = "off (cache folder in use by another EarthStream process)";
+                Log.Warning($"On-demand imagery is off this session: {ex.Message}");
+            }
+            catch (Exception ex)
+            {
+                cache?.Dispose();
+                _failed = true;
+                Status = $"off (failed to start: {ex.GetType().Name})";
+                Log.Error($"On-demand imagery could not start and is off this session; local and stock imagery stay: {ex}");
+            }
+        }
+    }
+
+    /// <summary>Sentinel-2 always; the aerial layer when <c>onDemandAerials</c> and this build has it (found by name).</summary>
+    private static List<IOnDemandLayer> CreateLayers(EarthStreamConfig config)
+    {
+        var layers = new List<IOnDemandLayer> { new Sentinel2Layer() };
+        if (!config.OnDemandAerials)
+        {
+            Log.Info("On-demand: onDemandAerials = false, no aerial layer.");
+            return layers;
+        }
+        Type? aerial = typeof(Sentinel2Layer).Assembly.GetType(AerialTypeName);
+        if (aerial == null || !typeof(IOnDemandLayer).IsAssignableFrom(aerial) || aerial.IsAbstract)
+        {
+            Log.Info($"On-demand: this build has no {AerialTypeName}; aerials stay off (Sentinel-2 only).");
+            return layers;
+        }
+        try
+        {
+            // A constructor with no parameters, or whose parameters are all optional.
+            ConstructorInfo? ctor = aerial.GetConstructors().OrderBy(c => c.GetParameters().Length)
+                .FirstOrDefault(c => c.GetParameters().All(p => p.IsOptional));
+            if (ctor == null)
+            {
+                Log.Warning($"On-demand: {AerialTypeName} has no constructor without required arguments; aerials stay off.");
+                return layers;
+            }
+            object?[] args = ctor.GetParameters().Select(p => p.HasDefaultValue ? p.DefaultValue : null).ToArray();
+            layers.Add((IOnDemandLayer)ctor.Invoke(args));
+        }
+        catch (Exception ex)
+        {
+            Log.Warning($"On-demand: creating {AerialTypeName} failed, aerials stay off: {(ex as TargetInvocationException)?.InnerException?.Message ?? ex.Message}");
+        }
+        return layers;
+    }
+
+    // ---- registration ----
+
+    /// <summary>The on-demand layers as extra albedo layers for the stack (empty when the tier is off).</summary>
+    public static IReadOnlyList<ExtraAlbedoLayer> AlbedoLayers() => !_active ? []
+        : _sources.Select(s => new ExtraAlbedoLayer(s.Layer.Name, s, s.Layer.Priority, s.Layer.MinLevel, s.Layer.MaxLevel)).ToArray();
+
+    /// <summary>True if <c>onDemandReplacesLocal</c> leaves this local pack layer out (its on-demand replacement is running).</summary>
+    public static bool Replaces(string packLayer) =>
+        _active && _config.OnDemandReplacesLocal && Replaced.TryGetValue(packLayer, out string? by) && _sources.Any(s => s.Layer.Name == by);
+
+    // ---- per frame (main thread) ----
+
+    /// <summary>
+    /// Main thread, every frame the engine runs: ready events to the residency (each brings its deferred page and
+    /// descendants back), a pending flush (after a delete or a failure), and the predictor's newest plan to the
+    /// look-ahead lane.
+    /// </summary>
+    public static void Pump(StreamingEngine engine, CoverageFillSource source, in PrefetchInput prefetch)
+    {
+        if (_flushRequested)
+        {
+            _flushRequested = false;
+            source.ClearCache();
+            engine.Residency.Flush();
+            Log.Info("On-demand: imagery residency flushed; pages reload from the cache or bake again.");
+        }
+        BakeScheduler? scheduler = _scheduler;
+        if (scheduler == null || !_active) return;
+        try
+        {
+            Ready.Clear();
+            scheduler.DrainReady(Ready);
+            foreach (PageReady r in Ready) engine.Residency.NotifyReady(r.Key);
+            ReadyEvents += Ready.Count;
+
+            if (prefetch.Set is { } set && !ReferenceEquals(set, _lastLookahead))
+            {
+                _lastLookahead = set;
+                var pages = new List<(PageKey, double)>(set.Count);
+                double speed = Math.Max(prefetch.SimSpeed, 1e-3);
+                foreach (PrefetchEntry e in set.Entries)
+                    pages.Add((e.Key, Math.Max(0, (e.NeedTime - prefetch.NowSim) / speed)));
+                scheduler.SetLookahead(pages);
+            }
+            else if (prefetch.Set == null && _lastLookahead != null)
+            {
+                _lastLookahead = null;
+                scheduler.SetLookahead([]);
+            }
+        }
+        catch (Exception ex)
+        {
+            Fail("pumping ready events", ex);
+        }
+    }
+
+    // ---- fail-soft ----
+
+    /// <summary>Switches the tier off for the session: one log line, no more pages from it, a flush so everything reloads.</summary>
+    public static void Fail(string where, Exception ex)
+    {
+        lock (Gate)
+        {
+            if (_failed) return;
+            _failed = true;
+            _active = false;
+            _flushRequested = true;
+            Status = $"off after an error ({where}: {ex.GetType().Name})";
+        }
+        try
+        {
+            Log.Error($"On-demand imagery failed ({where}) and is off for this session; local and stock imagery stay: {ex}");
+        }
+        catch
+        {
+            // logging must not throw from an IO thread
+        }
+        // Stop the bake threads off the calling thread (it may be an IO worker or a bake worker).
+        Task.Run(() =>
+        {
+            try { _scheduler?.Dispose(); }
+            catch { /* already off */ }
+        });
+    }
+
+    // ---- window actions (main thread) ----
+
+    public static bool Offline
+    {
+        get => _cache?.Offline ?? _config.FetchOffline;
+        set
+        {
+            if (_cache == null) return;
+            _cache.Offline = value;
+            Status = value ? "on (offline: cached pages only)" : "on";
+            Log.Info($"On-demand: fetching {(value ? "off (offline)" : "on")}.");
+        }
+    }
+
+    /// <summary>
+    /// Deletes a cache group ("worldcover", "aerials") or everything (null): cancels and holds that group's bakes, deletes
+    /// its pages and fetched blocks on a pool task, lets it bake again, then flushes the imagery residency on the next
+    /// frame so the affected pages reload (and bake again). False if a delete is already running or the tier is off.
+    /// </summary>
+    public static bool RequestDelete(string? group)
+    {
+        OnDemandCache? cache = _cache;
+        BakeScheduler? scheduler = _scheduler;
+        if (cache == null || scheduler == null || !_active) return false;
+        string label = group ?? "all";
+        lock (Gate)
+        {
+            if (_deleting != null) return false;
+            _deleting = label;
+        }
+        string[] groups = group == null ? cache.Groups.ToArray() : [group];
+        Log.Info($"On-demand: deleting cache {label} ...");
+        Task.Run(() =>
+        {
+            long freed = 0;
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                foreach (string g in groups) scheduler.PauseGroup(g);
+                foreach (string g in groups)
+                    if (!scheduler.WaitGroupIdle(g, TimeSpan.FromSeconds(30)))
+                        Log.Warning($"On-demand: bakes of {g} did not stop within 30 s; deleting anyway.");
+                freed = group == null ? cache.DeleteAll() : cache.DeleteGroup(group);
+                LastDelete = string.Create(CultureInfo.InvariantCulture, $"deleted {label}: {freed / 1048576.0:F1} MB in {sw.Elapsed.TotalSeconds:F1} s");
+                Log.Info("On-demand: " + LastDelete + ".");
+            }
+            catch (Exception ex)
+            {
+                LastDelete = $"delete {label} failed: {ex.Message}";
+                Log.Warning($"On-demand: deleting cache {label} failed (some files may remain): {ex}");
+            }
+            finally
+            {
+                foreach (string g in groups)
+                {
+                    try { scheduler.ResumeGroup(g); }
+                    catch { /* disposed after a failure */ }
+                }
+                _flushRequested = true;
+                _deleting = null;
+            }
+        });
+        return true;
+    }
+
+    // ---- driver hook (main thread, called by reflection from EarthStream.Driver) ----
+
+    /// <summary>
+    /// Scenario driver commands: "status" (one line of counters), "idle" ("true" when nothing is waiting or baking and
+    /// no delete is running), "delete:worldcover", "delete:aerials", "delete:all" (the window buttons' path; returns
+    /// "started" or why not), "offline:true|false". Never throws.
+    /// </summary>
+    public static string DriverCommand(string command)
+    {
+        try
+        {
+            string c = command.Trim();
+            if (c.Equals("status", StringComparison.OrdinalIgnoreCase)) return StatusLine();
+            if (c.Equals("idle", StringComparison.OrdinalIgnoreCase))
+                return (_scheduler == null || !_active || (_scheduler.IsIdle && _deleting == null && !_flushRequested)) ? "true" : "false";
+            if (c.StartsWith("delete:", StringComparison.OrdinalIgnoreCase))
+            {
+                string g = c["delete:".Length..].Trim();
+                bool all = g.Equals("all", StringComparison.OrdinalIgnoreCase);
+                return RequestDelete(all ? null : g) ? "started" : $"not started (tier {(_active ? "busy" : "off")}, deleting {_deleting ?? "nothing"})";
+            }
+            if (c.StartsWith("offline:", StringComparison.OrdinalIgnoreCase))
+            {
+                Offline = bool.Parse(c["offline:".Length..].Trim());
+                return "ok";
+            }
+            return $"unknown command '{command}'";
+        }
+        catch (Exception ex)
+        {
+            return $"error: {ex.GetType().Name}: {ex.Message}";
+        }
+    }
+
+    /// <summary>One line with every layer's counters (the window's numbers), for logs.</summary>
+    public static string StatusLine()
+    {
+        if (_cache is not { } cache || _scheduler is not { } scheduler) return $"on-demand {Status}";
+        var parts = new List<string> { $"on-demand {Status}" };
+        foreach (OnDemandPageSource s in _sources)
+        {
+            IOnDemandLayer l = s.Layer;
+            BakeCounters c = scheduler.CountersFor(l.Name);
+            PageCacheLayerStats st = cache.Pages.Stats(l.Name);
+            parts.Add(string.Create(CultureInfo.InvariantCulture,
+                $"{l.Name}: cached {st.Pages} pages {st.Bytes / 1048576.0:F1} MB nodata {st.NoData}, queued {c.Queued} in flight {c.InFlight} "
+                + $"baked {c.Baked} failed {c.Failed} nodata+ {c.NoData} retried {c.Retried}, fetched {cache.BytesFetched(l.CacheGroup) / 1048576.0:F1} MB, "
+                + $"hits {s.Hits} deferred {s.Misses}{(LevelsAtNadir(l) is { } lv ? $", {lv}" : "")}"));
+        }
+        parts.Add($"ready events {ReadyEvents}");
+        if (LastDelete != null) parts.Add(LastDelete);
+        return string.Join("; ", parts);
+    }
+
+    /// <summary>"cached L.. wants L.." under the camera's nadir for one layer, or null without a camera.</summary>
+    public static string? LevelsAtNadir(IOnDemandLayer layer)
+    {
+        (int finest, int wanted) = Lods(layer);
+        if (wanted < 0 && finest < 0) return null;
+        return $"cached L{(finest < 0 ? "-" : finest.ToString(CultureInfo.InvariantCulture))} wants L{(wanted < 0 ? "-" : wanted.ToString(CultureInfo.InvariantCulture))}";
+    }
+
+    /// <summary>
+    /// The finest level of <paramref name="layer"/> cached under the camera's nadir, and the level the camera wants there
+    /// clipped to the layer's levels (-1 where none).
+    /// </summary>
+    public static (int Finest, int Wanted) Lods(IOnDemandLayer layer)
+    {
+        var nadir = Gpu.VtRuntime.Nadir;
+        if (_cache is not { } cache || nadir.Face < 0) return (-1, -1);
+        int wanted = Math.Min(Gpu.VtRuntime.NadirWantedLevel, layer.MaxLevel);
+        if (wanted < layer.MinLevel) wanted = -1;
+        int finest = -1;
+        for (int level = layer.MaxLevel; level >= layer.MinLevel; level--)
+        {
+            PageKey key = PageKey.FromFaceUv(nadir.Face, nadir.U, nadir.V, level);
+            if (cache.Pages.Contains(layer.Name, key)) { finest = level; break; }
+        }
+        return (finest, wanted);
+    }
+
+    // ---- shutdown ----
+
+    /// <summary>Stops the bake threads and releases the cache root (StarMap unload, or the imagery stopped for the session).</summary>
+    public static void Shutdown()
+    {
+        OnDemandCache? cache;
+        BakeScheduler? scheduler;
+        lock (Gate)
+        {
+            _active = false;
+            cache = _cache;
+            scheduler = _scheduler;
+            _cache = null;
+            _scheduler = null;
+            _sources = [];
+            Status = "off (stopped)";
+        }
+        try { scheduler?.Dispose(); }
+        catch (Exception ex) { Log.Warning($"On-demand: stopping the bake threads failed: {ex.Message}"); }
+        try { cache?.Dispose(); }
+        catch (Exception ex) { Log.Warning($"On-demand: closing the cache failed: {ex.Message}"); }
+    }
+}

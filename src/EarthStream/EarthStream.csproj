@@ -30,14 +30,17 @@
     <ProjectReference Include="..\EarthStream.Core\EarthStream.Core.csproj" />
     <!-- The pure trajectory predictor and prefetch planner (M5b, research 07). -->
     <ProjectReference Include="..\EarthStream.Predict\EarthStream.Predict.csproj" />
+    <!-- The on-demand baker, page cache and bake scheduler (design 10). -->
+    <ProjectReference Include="..\EarthStream.Bake\EarthStream.Bake.csproj" />
   </ItemGroup>
 
   <!-- Stage our own assemblies in mod/ after every build, nothing else: the loader already brings Harmony and
-       StarMap.API with it. EarthStream.Core.dll and EarthStream.Predict.dll sit beside EarthStream.dll so the loader
-       can find them, and EarthStreamMod registers a resolver for EarthStream.* names in case it does not look there. -->
+       StarMap.API with it. EarthStream.Core.dll, EarthStream.Predict.dll and EarthStream.Bake.dll sit beside
+       EarthStream.dll so the loader can find them, and EarthStreamMod registers a resolver for EarthStream.* names in
+       case it does not look there. -->
   <Target Name="CopyToModFolder" AfterTargets="Build">
-    <Copy SourceFiles="$(TargetPath);$(TargetDir)EarthStream.Core.dll;$(TargetDir)EarthStream.Predict.dll" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
-    <Message Importance="high" Text="EarthStream.dll, EarthStream.Core.dll and EarthStream.Predict.dll copied to $(ModFolder)" />
+    <Copy SourceFiles="$(TargetPath);$(TargetDir)EarthStream.Core.dll;$(TargetDir)EarthStream.Predict.dll;$(TargetDir)EarthStream.Bake.dll" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
+    <Message Importance="high" Text="EarthStream.dll, EarthStream.Core.dll, EarthStream.Predict.dll and EarthStream.Bake.dll copied to $(ModFolder)" />
   </Target>
 
   <!-- Opt-in copy of the whole mod folder into an explicitly named profile mod folder. -->

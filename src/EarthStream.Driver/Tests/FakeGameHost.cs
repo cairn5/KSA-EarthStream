@@ -233,6 +233,18 @@ internal sealed class FakeGameHost : IGameHost
         return lines;
     }
 
+    /// <summary>EarthStream commands received, and the answers to give (by command; "idle" defaults to "true").</summary>
+    public List<string> EarthStreamCommands { get; } = [];
+    public Dictionary<string, Queue<string>> EarthStreamAnswers { get; } = new();
+
+    public string EarthStreamCommand(string command)
+    {
+        EarthStreamCommands.Add(command);
+        if (EarthStreamAnswers.TryGetValue(command, out var q) && q.Count > 0)
+            return q.Count > 1 ? q.Dequeue() : q.Peek();
+        return command switch { "idle" => "true", "status" => "on-demand on (fake)", _ => "started" };
+    }
+
     public void FollowVehicle() => Follows++;
 
     public void Log(DriverLogLevel level, string message) => Messages.Add($"{level}: {message}");

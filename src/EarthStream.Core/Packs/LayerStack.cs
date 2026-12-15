@@ -49,11 +49,18 @@ public sealed class LayerStack : IPageSource
     /// Loads and composites the page. A layer whose blob cannot be read or decoded is skipped, so one corrupt
     /// blob in the top layer does not hide the same page in the layers underneath. If no layer produced the page
     /// and one of them threw, that first error is rethrown so the IO worker reports it as Failed with its reason.
+    /// <para>
+    /// A layer that answers <see cref="PageLoadStatus.Deferred"/> before the composite is opaque makes the whole page
+    /// Deferred: a composite missing a layer that is still coming must not be shown and kept as final. The layers
+    /// below are still asked (so their own bakes start now, not after this one), but nothing is returned until all
+    /// of them are ready. A Deferred layer below the opaque point is never reached and does not matter.
+    /// </para>
     /// </summary>
     public PageLoadStatus Load(PageKey key, Span<byte> rgba)
     {
         bool any = false;
         bool failed = false;
+        bool deferred = false;
         ExceptionDispatchInfo? firstError = null;
         byte[]? scratch = null;
         try
@@ -75,6 +82,7 @@ public sealed class LayerStack : IPageSource
                     continue;
                 }
                 if (status == PageLoadStatus.Failed) { failed = true; continue; }
+                if (status == PageLoadStatus.Deferred) { deferred = true; continue; }
                 if (status != PageLoadStatus.Loaded) continue;
                 if (any) CompositeUnder(rgba, scratch);
                 any = true;
@@ -85,6 +93,7 @@ public sealed class LayerStack : IPageSource
         {
             if (scratch != null) ArrayPool<byte>.Shared.Return(scratch);
         }
+        if (deferred) return PageLoadStatus.Deferred;
         if (any) return PageLoadStatus.Loaded;
         firstError?.Throw();
         return failed ? PageLoadStatus.Failed : PageLoadStatus.Missing;

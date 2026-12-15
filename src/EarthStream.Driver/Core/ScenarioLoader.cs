@@ -134,7 +134,8 @@ public static class ScenarioLoader
             sun = ReadSun(sunElement, $"{path}.sun", site);
         }
 
-        return new Scenario(name, description, body, save, sun, moveVehicle, timing, poses, flight);
+        bool logOnDemand = GetBool(e, "logOnDemand", path) ?? false;
+        return new Scenario(name, description, body, save, sun, moveVehicle, timing, poses, flight, logOnDemand);
     }
 
     private static FlightSpec ReadFlight(JsonElement e, string path, AltitudeReference defaultRef, HashSet<string> shotNames)
@@ -287,7 +288,14 @@ public static class ScenarioLoader
         if (!(alt >= 0.5))
             throw new ScenarioException($"{path}.alt: {alt} m must be at least 0.5 m");
 
-        return new Pose(name, lat, lon, alt, heading, pitch, reference);
+        string? command = GetString(e, "earthStream", path);
+        if (command != null && string.IsNullOrWhiteSpace(command))
+            throw new ScenarioException($"{path}.earthStream: must not be empty");
+        double waitIdle = GetNumber(e, "waitOnDemandIdleSeconds", path) ?? 0;
+        if (waitIdle is < 0 or > 1800)
+            throw new ScenarioException($"{path}.waitOnDemandIdleSeconds: {waitIdle} is outside 0..1800");
+
+        return new Pose(name, lat, lon, alt, heading, pitch, reference, command?.Trim(), waitIdle);
     }
 
     private static SunTarget ReadSun(JsonElement e, string path, Pose firstPose)

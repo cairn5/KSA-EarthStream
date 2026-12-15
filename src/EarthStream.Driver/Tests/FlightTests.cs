@@ -155,7 +155,7 @@ public class FlightTests
 
         string Bad(string flight) => $$"""{ "defaults": {}, "scenarios": [ { "name": "x", "poses": [], "flight": {{flight}} } ] }""";
         Assert.Throws<ScenarioException>(() => ScenarioLoader.LoadAll(Bad("""{ "camera": { "mode": "follow" } }""")));
-        Assert.Throws<ScenarioException>(() => ScenarioLoader.LoadAll(Bad("""{ "start": { "lat": 1, "lon": 2, "altM": 5 } }""")));
+        Assert.Throws<ScenarioException>(() => ScenarioLoader.LoadAll(Bad("""{ "start": { "lat": 1, "lon": 2, "altM": 4 } }""")));
         Assert.Throws<ScenarioException>(() => ScenarioLoader.LoadAll(Bad("""{ "start": { "lat": 1, "lon": 2, "altM": 5000 }, "shots": [ { "name": "a", "aglBelowM": 5, "afterImpact": true, "relativePose": {} } ] }""")));
         Assert.Throws<ScenarioException>(() => ScenarioLoader.LoadAll(Bad("""{ "start": { "lat": 1, "lon": 2, "altM": 5000 }, "camera": { "mode": "pose" } }""")));
         Assert.Throws<ScenarioException>(() => ScenarioLoader.LoadAll("""{ "defaults": {}, "scenarios": [ { "name": "x", "poses": [] } ] }"""));

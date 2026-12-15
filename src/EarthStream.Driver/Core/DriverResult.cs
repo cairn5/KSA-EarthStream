@@ -24,6 +24,16 @@ public sealed class ShotRecord
 
     public double SimTimeSeconds { get; set; }
     public double WallSeconds { get; set; }
+
+    /// <summary>The pose's EarthStream command and its answer, if it had one.</summary>
+    public string? EarthStreamCommand { get; set; }
+
+    /// <summary>EarthStream's on-demand status line when the screenshot was requested (the window's counters).</summary>
+    public string? OnDemandStatus { get; set; }
+
+    /// <summary>Seconds spent waiting for the on-demand baking to go idle, and whether it did.</summary>
+    public double? OnDemandWaitSeconds { get; set; }
+    public bool? OnDemandIdle { get; set; }
 }
 
 /// <summary>

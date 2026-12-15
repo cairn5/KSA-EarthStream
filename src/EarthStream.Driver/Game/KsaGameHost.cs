@@ -650,6 +650,33 @@ internal sealed class KsaGameHost(string outputDir) : IGameHost
         }
     }
 
+    // ---- the EarthStream on-demand tier, through its driver hook (OnDemandRuntime.DriverCommand), by reflection ----
+
+    private MethodInfo? _onDemandCommand;
+    private double _nextOnDemandSearch;
+
+    public string EarthStreamCommand(string command)
+    {
+        try
+        {
+            if (_onDemandCommand is null && WallSeconds >= _nextOnDemandSearch)
+            {
+                _nextOnDemandSearch = WallSeconds + 10.0;
+                Assembly? mod = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "EarthStream");
+                _onDemandCommand = mod?.GetType("EarthStream.OnDemand.OnDemandRuntime")
+                    ?.GetMethod("DriverCommand", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static, [typeof(string)]);
+            }
+            if (_onDemandCommand is null)
+                return "EarthStream on-demand hook not found (EarthStream not loaded, or a build without on-demand imagery)";
+            return _onDemandCommand.Invoke(null, [command]) as string ?? "null";
+        }
+        catch (Exception ex)
+        {
+            Exception inner = (ex as TargetInvocationException)?.InnerException ?? ex;
+            return $"on-demand command failed ({inner.GetType().Name}: {inner.Message})";
+        }
+    }
+
     private static string? Static(Type type, string name)
     {
         PropertyInfo? property = type.GetProperty(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);

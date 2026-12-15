@@ -5,8 +5,10 @@ using Brutal.VulkanApi.Abstractions;
 using Core;
 using EarthStream.Config;
 using EarthStream.Core;
+using EarthStream.Core.Packs;
 using EarthStream.Core.Residency;
 using EarthStream.Heights;
+using EarthStream.OnDemand;
 using EarthStream.Params;
 using EarthStream.Prediction;
 using EarthStream.Shader;
@@ -69,7 +71,16 @@ internal static class VtRuntime
     public static double CameraFovRadians { get; private set; } = double.NaN;
     public static int ViewportHeight { get; private set; }
 
-    public readonly record struct FrameStats(int Uploads, int OverCapacity, int Deferred, int Wanted, double TickMs, int Face, int NadirLevel);
+    public readonly record struct FrameStats(int Uploads, int OverCapacity, int Deferred, int Wanted, double TickMs, int Face, int NadirLevel,
+        int DeferredLoads = 0, int WaitingForBake = 0);
+
+    /// <summary>The camera's nadir on the cube (face -1 when the camera is not over the body), for the on-demand window.</summary>
+    public readonly record struct NadirPoint(int Face, double U, double V);
+
+    public static NadirPoint Nadir { get; private set; } = new(-1, 0, 0);
+
+    /// <summary>The finest level the camera's selection wants at the nadir this frame, -1 if none.</summary>
+    public static int NadirWantedLevel { get; private set; } = -1;
 
     /// <summary>Settings the EarthStream window may change at run time.</summary>
     public static float Opacity { get => Block.Opacity; set => Block.Opacity = value; }
@@ -120,6 +131,7 @@ internal static class VtRuntime
         Block.StockMatchMip = config.StockMatchMip;
         Block.MaxLevel = Math.Min(config.MaxLevel, ClipStack.MaxLevel);
 
+        OnDemandRuntime.Configure(config);
         harmony.Patch(target, prefix: new HarmonyMethod(typeof(VtRuntime), nameof(OnPreRenderPrefix)));
         _installed = true;
         Status = $"asleep (wakes within {config.ActivationAltitudeKm:F0} km of {config.Body} while Planet.frag is swapped)";
@@ -173,6 +185,11 @@ internal static class VtRuntime
         StreamingEngine engine = _engine!;
 
         FrameUpdate update;
+        // On-demand ready events and look-ahead first, so pages that became ready are requested in this frame's tick.
+        PrefetchInput prefetch = over ? PredictorRuntime.CurrentInput() : PrefetchInput.None(double.NaN);
+        if (_source != null)
+            OnDemandRuntime.Pump(engine, _source, prefetch);
+
         if (over)
         {
             var position = new Vec3d(cameraCcf.X, cameraCcf.Y, cameraCcf.Z);
@@ -183,14 +200,18 @@ internal static class VtRuntime
                 double.IsFinite(ground) ? Math.Max(0, ground) : 0);
             CameraFovRadians = camera.GetFieldOfView();
             ViewportHeight = Math.Max(1, viewport.Height);
-            update = engine.Tick(new StreamingView(view, face, u, v), PredictorRuntime.CurrentInput());
+            update = engine.Tick(new StreamingView(view, face, u, v), prefetch);
             Last = new FrameStats(update.Uploads.Count, update.OverCapacity, update.Deferred, engine.LastWantedCount,
-                engine.LastTickMilliseconds, face, NadirLevel(engine, u, v));
+                engine.LastTickMilliseconds, face, NadirLevel(engine, u, v), update.DeferredLoads, engine.Residency.DeferredCount);
+            Nadir = new NadirPoint(face, u, v);
+            NadirWantedLevel = engine.WantedLevelAt(face, u, v);
             PredictorRuntime.AfterTick(engine, update);
         }
         else
         {
             update = engine.TickIdle();
+            Nadir = new NadirPoint(-1, 0, 0);
+            NadirWantedLevel = -1;
         }
 
         // Record uploads every dirty table in this same command buffer, so once the clip stack has a face its
@@ -234,7 +255,9 @@ internal static class VtRuntime
         {
             catalog = LayerCatalog.Open(root, m => Log.Info("Layers: " + m));
             catalog.Preload(m => Log.Warning("Layers: " + m));
-            if (!catalog.OfKind("albedo").Any())
+            // The on-demand layers are registered always (the layer set is fixed from here on), even with an empty cache.
+            OnDemandRuntime.Start(_config);
+            if (!catalog.OfKind("albedo").Any() && !OnDemandRuntime.Active)
             {
                 Log.Warning($"Imagery streaming: no albedo layers under {root}; imagery stays off this session.");
                 Finish(ok: false, $"off (no albedo layers under {root})");
@@ -314,13 +337,20 @@ internal static class VtRuntime
             },
         };
 
+        // On-demand layers join the albedo stack by priority; the local packs they replace stay out (onDemandReplacesLocal).
+        IReadOnlyList<ExtraAlbedoLayer> extra = OnDemandRuntime.AlbedoLayers();
+        PackLayer[] kept = _catalog!.OfKind("albedo").Where(l => !OnDemandRuntime.Replaces(l.Info.Name)).ToArray();
+        foreach (PackLayer left in _catalog.OfKind("albedo").Except(kept))
+            Log.Info($"Layers: {left.Info.Name} left out, replaced by on-demand imagery (onDemandReplacesLocal = true).");
         int baseMax = _config.BaseMaxLevel == EarthStreamConfig.BaseLevelAuto
-            ? _catalog!.AutoBaseMaxLevel(ClipStack.MinLevel)
+            ? LayerCatalog.AutoBaseMaxLevel(kept.Select(l => (l.Info.MinLevel, l.Info.MaxLevel)).Concat(extra.Select(e => (e.MinLevel, e.MaxLevel))),
+                ClipStack.MinLevel)
             : _config.BaseMaxLevel;
         Block.BaseMaxLevel = baseMax;
-        Log.Info($"Imagery streaming: base-class max level {(baseMax < 0 ? "off" : "L" + baseMax)}.");
-        CoverageFillSource source = _catalog!.CreateAlbedoSource(baseMax)
-            ?? throw new InvalidOperationException("the layer catalog has no albedo layer");
+        Log.Info($"Imagery streaming: base-class max level {(baseMax < 0 ? "off" : "L" + baseMax)}; albedo layers "
+                 + string.Join(", ", kept.Select(l => $"{l.Info.Name} ({l.Info.Priority})").Concat(extra.Select(e => $"{e.Name} ({e.Priority}, on demand)"))) + ".");
+        CoverageFillSource source = _catalog.CreateAlbedoSource(baseMax, extra, l => !kept.Contains(l))
+            ?? throw new InvalidOperationException("no albedo layer is left (local or on demand)");
         StreamingEngine? engine = null;
         VtGpu gpu;
         try
@@ -416,6 +446,8 @@ internal static class VtRuntime
             }
         }
 
+        if (stopping)
+            Try(OnDemandRuntime.Shutdown); // releases the cache root; while only asleep it keeps baking and stays registered
         Status = stopping ? $"off ({reason})" : $"asleep ({reason})";
         if (hadAnything)
             Log.Info($"Imagery streaming released: {reason}.");

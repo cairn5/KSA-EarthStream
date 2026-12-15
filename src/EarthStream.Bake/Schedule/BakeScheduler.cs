@@ -1,0 +1,654 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using EarthStream.Bake.Cache;
+using EarthStream.Bake.Layers;
+using EarthStream.Core;
+using EarthStream.Core.Packs;
+
+namespace EarthStream.Bake.Schedule;
+
+/// <summary>Where a bake request came from, most urgent first (design 10 §6).</summary>
+public enum BakeLane
+{
+    /// <summary>A page the camera wants now (it came back Deferred from a load).</summary>
+    Camera = 0,
+    /// <summary>The predictor's look-ahead (PrefetchSet), by need time.</summary>
+    Lookahead = 1,
+    /// <summary>Anything else asking ahead of time: the out-of-game prefetch tool (section 10.7).</summary>
+    External = 2,
+}
+
+/// <summary>Settings for a <see cref="BakeScheduler"/>.</summary>
+public sealed class BakeSchedulerOptions
+{
+    /// <summary>Bake worker threads (below normal priority, separate from the page IO threads).</summary>
+    public int Workers { get; init; } = 2;
+
+    /// <summary>Most bakes waiting (queued or backing off). On overflow the least urgent one is dropped.</summary>
+    public int Capacity { get; init; } = 4096;
+
+    /// <summary>Most look-ahead pages kept queued at once (the most urgent of each new set).</summary>
+    public int MaxLookahead { get; init; } = 512;
+
+    /// <summary>Attempts of a bake that fails transiently (network) before it is given up for now.</summary>
+    public int MaxAttempts { get; init; } = 4;
+
+    /// <summary>First backoff after a transient failure; doubles per attempt.</summary>
+    public TimeSpan BaseRetryDelay { get; init; } = TimeSpan.FromSeconds(2);
+
+    public TimeSpan MaxRetryDelay { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>Deepest chain of pages a bake may ask for through <see cref="IBakeContext.GetPageAsync"/>.</summary>
+    public int MaxDependencyDepth { get; init; } = 6;
+
+    public ThreadPriority ThreadPriority { get; init; } = ThreadPriority.BelowNormal;
+
+    /// <summary>Failures and notes (any thread).</summary>
+    public Action<string>? Log { get; init; }
+}
+
+/// <summary>A page that is now in the cache (or known to have no data): the engine may load it again.</summary>
+public readonly record struct PageReady(string Layer, PageKey Key, bool HasData);
+
+/// <summary>Counters of one layer, for the window.</summary>
+/// <param name="Queued">Waiting bakes (queued or backing off).</param>
+/// <param name="InFlight">Bakes running now.</param>
+/// <param name="Baked">Pages baked and cached this session (dependencies included).</param>
+/// <param name="Failed">Bakes given up: errors, and transient failures after the last attempt.</param>
+/// <param name="NoData">Pages found to have no data (marker written).</param>
+/// <param name="Retried">Transient failures that were retried.</param>
+/// <param name="Dropped">Waiting bakes dropped by the queue bound or a newer look-ahead set.</param>
+public readonly record struct BakeCounters(int Queued, int InFlight, long Baked, long Failed, long NoData, long Retried, long Dropped);
+
+/// <summary>
+/// The bake scheduler (design 10 §6): a bounded priority queue of page bakes served by a small pool of worker threads,
+/// writing into the <see cref="PageCache"/> and reporting each finished page as a <see cref="PageReady"/> event that the
+/// main thread drains (<see cref="DrainReady"/>).
+/// <para>
+/// <b>Order.</b> Lane first (camera, then look-ahead, then external), then level (coarse first, so a parent exists
+/// before its children), then need time, then arrival. A request for a page already waiting moves it up if the new
+/// lane or need time is more urgent; a page already baking is not asked twice.
+/// </para>
+/// <para>
+/// <b>Outcomes.</b> A page goes into the cache and raises a ready event; "no data" (the layer returned null, or a
+/// source is permanently missing) writes a marker and raises a ready event too, so the engine stops waiting. A
+/// transient failure (network, offline) is retried with backoff up to <see cref="BakeSchedulerOptions.MaxAttempts"/>
+/// times, then dropped without a marker (asked again later). Any other exception counts as failed and the page is not
+/// asked again this session (<see cref="IsFailed"/>).
+/// </para>
+/// <para>
+/// <b>Dependencies.</b> Each bake gets an <see cref="IBakeContext"/> whose <see cref="IBakeContext.GetPageAsync"/>
+/// answers from the cache or bakes the other page inline first (stored and announced like any other), with a
+/// per-chain cycle check and a depth limit. Inline bakes never wait on another worker's bake, so two workers cannot
+/// deadlock on each other; the cost is an occasional duplicate bake.
+/// </para>
+/// <para>
+/// <b>Groups.</b> <see cref="PauseGroup"/> cancels and holds every bake touching a cache group (including dependency
+/// bakes run by other groups' jobs), so the group can be deleted from disk; <see cref="ResumeGroup"/> lets it go again.
+/// </para>
+/// <para>Thread-safe. Workers run the async bake to completion on their own thread; continuations after network
+/// awaits run on the thread pool (so the below-normal priority covers only part of the work).</para>
+/// </summary>
+public sealed class BakeScheduler : IDisposable
+{
+    private enum JobState { Queued, Delayed, InFlight }
+
+    private sealed class Job(int layer, PageKey key, BakeLane lane, double need, long sequence)
+    {
+        public readonly int Layer = layer;
+        public readonly PageKey Key = key;
+        public BakeLane Lane = lane;
+        public double Need = need;
+        public long Sequence = sequence;
+        public int Attempts;
+        public long NotBefore; // Stopwatch ticks, for Delayed
+        public JobState State = JobState.Queued;
+    }
+
+    private sealed class JobOrder : IComparer<Job>
+    {
+        public static readonly JobOrder Instance = new();
+        public int Compare(Job? a, Job? b)
+        {
+            if (ReferenceEquals(a, b)) return 0;
+            int c = a!.Lane.CompareTo(b!.Lane);
+            if (c != 0) return c;
+            c = a.Key.Level.CompareTo(b.Key.Level);
+            if (c != 0) return c;
+            c = a.Need.CompareTo(b.Need);
+            return c != 0 ? c : a.Sequence.CompareTo(b.Sequence);
+        }
+    }
+
+    private sealed class Counters
+    {
+        public int Queued, InFlight;
+        public long Baked, Failed, NoData, Retried, Dropped;
+    }
+
+    private readonly IOnDemandLayer[] _layers;
+    private readonly Dictionary<string, int> _layerIndex = new(StringComparer.OrdinalIgnoreCase);
+    private readonly PageCache _cache;
+    private readonly Func<string, string, IRangeSource>? _open;
+    private readonly BakeSchedulerOptions _o;
+    private readonly object _gate = new();
+    private readonly SortedSet<Job> _queue = new(JobOrder.Instance);
+    private readonly List<Job> _delayed = new();
+    private readonly Dictionary<(int, ulong), Job> _jobs = new();
+    private readonly Counters[] _counters;
+    private readonly ConcurrentQueue<PageReady> _ready = new();
+    private readonly ConcurrentDictionary<(int, ulong), string> _failed = new();
+    private readonly Dictionary<string, CancellationTokenSource> _groupCts = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, int> _groupBusy = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _paused = new(StringComparer.OrdinalIgnoreCase);
+    private readonly CancellationTokenSource _shutdown = new();
+    private readonly Thread[] _workers;
+    private long _sequence;
+    private bool _stopping;
+    private int _loggedFailures;
+
+    /// <param name="layers">The on-demand layers (names unique). The set is fixed for the scheduler's life.</param>
+    /// <param name="cache">Where pages and no-data markers go.</param>
+    /// <param name="open">(cache group, URL or path) to a range source: <see cref="OnDemandCache.OpenSource"/>. Null = none (tests).</param>
+    public BakeScheduler(IReadOnlyList<IOnDemandLayer> layers, PageCache cache, Func<string, string, IRangeSource>? open,
+        BakeSchedulerOptions? options = null)
+    {
+        _o = options ?? new BakeSchedulerOptions();
+        ArgumentOutOfRangeException.ThrowIfLessThan(_o.Workers, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(_o.Capacity, 1);
+        _layers = layers.ToArray();
+        for (int i = 0; i < _layers.Length; i++)
+        {
+            PageCache.ValidateLayerName(_layers[i].Name);
+            if (!_layerIndex.TryAdd(_layers[i].Name, i)) throw new ArgumentException($"two on-demand layers are called '{_layers[i].Name}'");
+            _groupCts.TryAdd(_layers[i].CacheGroup, new CancellationTokenSource());
+            _groupBusy.TryAdd(_layers[i].CacheGroup, 0);
+        }
+        _counters = _layers.Select(_ => new Counters()).ToArray();
+        _cache = cache;
+        _open = open;
+        _workers = new Thread[_o.Workers];
+        for (int i = 0; i < _workers.Length; i++)
+        {
+            _workers[i] = new Thread(WorkerLoop) { IsBackground = true, Priority = _o.ThreadPriority, Name = $"EarthStream bake {i}" };
+            _workers[i].Start();
+        }
+    }
+
+    public IReadOnlyList<IOnDemandLayer> Layers => _layers;
+
+    public IOnDemandLayer? Layer(string name) => _layerIndex.TryGetValue(name, out int i) ? _layers[i] : null;
+
+    // ---- requests ----
+
+    /// <summary>
+    /// Asks for one page of one layer. Returns true if it is now waiting or baking (new, already there, or moved up);
+    /// false if the layer is unknown, does not cover the page, the group is paused, the page failed this session, or the
+    /// queue is full of more urgent work. Does not look at the cache: callers do (a cached page is skipped when the
+    /// bake starts anyway).
+    /// </summary>
+    /// <param name="needSeconds">Seconds until the page is needed (0 = now); orders bakes within a lane and level.</param>
+    public bool Request(string layer, PageKey key, BakeLane lane, double needSeconds = 0)
+    {
+        if (!_layerIndex.TryGetValue(layer, out int i)) return false;
+        lock (_gate) return RequestLocked(i, key, lane, double.IsFinite(needSeconds) ? Math.Max(0, needSeconds) : 0);
+    }
+
+    /// <summary>
+    /// The external lane (the out-of-game prefetch tool, section 10.7): every page of every layer that covers it,
+    /// skipping pages already cached or known to have no data. Returns how many were queued.
+    /// </summary>
+    public int RequestExternal(IEnumerable<PageKey> pages, double needSeconds = 0)
+    {
+        int n = 0;
+        foreach (var key in pages)
+            for (int i = 0; i < _layers.Length; i++)
+            {
+                var l = _layers[i];
+                if (!l.MayCover(key) || _cache.Contains(l.Name, key) || _cache.IsNoData(l.Name, key, l.BakeVersion)) continue;
+                lock (_gate)
+                    if (RequestLocked(i, key, BakeLane.External, needSeconds)) n++;
+            }
+        return n;
+    }
+
+    /// <summary>
+    /// Replaces the look-ahead lane with the predictor's newest pages (need time in seconds from now, most urgent first
+    /// is best but not required): each layer that covers a page and has neither it nor a no-data marker cached gets a
+    /// look-ahead bake. Waiting look-ahead bakes not in the new set are dropped. Camera bakes are never demoted.
+    /// </summary>
+    public void SetLookahead(IReadOnlyList<(PageKey Key, double NeedSeconds)> pages)
+    {
+        var wanted = new Dictionary<(int, ulong), double>();
+        foreach (var (key, need) in pages.OrderBy(p => p.NeedSeconds).ThenBy(p => p.Key.Level))
+        {
+            if (wanted.Count >= _o.MaxLookahead) break;
+            for (int i = 0; i < _layers.Length && wanted.Count < _o.MaxLookahead; i++)
+            {
+                var l = _layers[i];
+                if (!l.MayCover(key) || _cache.Contains(l.Name, key) || _cache.IsNoData(l.Name, key, l.BakeVersion)) continue;
+                wanted.TryAdd((i, key.Value), double.IsFinite(need) ? Math.Max(0, need) : 0);
+            }
+        }
+        lock (_gate)
+        {
+            foreach (var job in _jobs.Values.Where(j => j.Lane == BakeLane.Lookahead && j.State != JobState.InFlight
+                                                         && !wanted.ContainsKey((j.Layer, j.Key.Value))).ToList())
+            {
+                RemoveWaitingLocked(job);
+                _counters[job.Layer].Dropped++;
+            }
+            foreach (var ((i, k), need) in wanted)
+                RequestLocked(i, PageKey.FromValue(k), BakeLane.Lookahead, need);
+        }
+    }
+
+    private bool RequestLocked(int i, PageKey key, BakeLane lane, double need)
+    {
+        if (_stopping) return false;
+        var layer = _layers[i];
+        if (_paused.Contains(layer.CacheGroup) || _failed.ContainsKey((i, key.Value)) || !layer.MayCover(key)) return false;
+        if (_jobs.TryGetValue((i, key.Value), out var job))
+        {
+            bool better = lane < job.Lane || (lane == job.Lane && need < job.Need);
+            if (better && job.State == JobState.Queued)
+            {
+                _queue.Remove(job);
+                job.Lane = lane;
+                job.Need = need;
+                _queue.Add(job);
+            }
+            else if (better)
+            {
+                job.Lane = lane; // in flight or backing off: keeps its place, carries the lane into a retry
+                job.Need = need;
+            }
+            return true;
+        }
+
+        if (_queue.Count + _delayed.Count >= _o.Capacity)
+        {
+            var worst = _queue.Max;
+            var incoming = new Job(i, key, lane, need, long.MaxValue);
+            if (worst == null || JobOrder.Instance.Compare(incoming, worst) >= 0) return false;
+            RemoveWaitingLocked(worst);
+            _counters[worst.Layer].Dropped++;
+        }
+        job = new Job(i, key, lane, need, _sequence++);
+        _jobs[(i, key.Value)] = job;
+        _queue.Add(job);
+        _counters[i].Queued++;
+        Monitor.Pulse(_gate);
+        return true;
+    }
+
+    private void RemoveWaitingLocked(Job job)
+    {
+        if (job.State == JobState.Queued) _queue.Remove(job);
+        else if (job.State == JobState.Delayed) _delayed.Remove(job);
+        else return;
+        _jobs.Remove((job.Layer, job.Key.Value));
+        _counters[job.Layer].Queued--;
+    }
+
+    // ---- events and state ----
+
+    /// <summary>Main thread: moves the ready events so far into <paramref name="output"/>. Returns how many.</summary>
+    public int DrainReady(List<PageReady> output)
+    {
+        int n = 0;
+        while (_ready.TryDequeue(out var r)) { output.Add(r); n++; }
+        return n;
+    }
+
+    /// <summary>True if the page failed with an error this session (it is not asked for again until the group is deleted).</summary>
+    public bool IsFailed(string layer, PageKey key) => _layerIndex.TryGetValue(layer, out int i) && _failed.ContainsKey((i, key.Value));
+
+    /// <summary>True if the page is waiting or baking.</summary>
+    public bool IsPending(string layer, PageKey key)
+    {
+        if (!_layerIndex.TryGetValue(layer, out int i)) return false;
+        lock (_gate) return _jobs.ContainsKey((i, key.Value));
+    }
+
+    public BakeCounters CountersFor(string layer)
+    {
+        if (!_layerIndex.TryGetValue(layer, out int i)) return default;
+        lock (_gate)
+        {
+            var c = _counters[i];
+            return new BakeCounters(c.Queued, c.InFlight, c.Baked, c.Failed, c.NoData, c.Retried, c.Dropped);
+        }
+    }
+
+    /// <summary>True when nothing is waiting or baking.</summary>
+    public bool IsIdle { get { lock (_gate) return _jobs.Count == 0; } }
+
+    /// <summary>Waiting plus baking, all layers.</summary>
+    public int PendingCount { get { lock (_gate) return _jobs.Count; } }
+
+    // ---- groups ----
+
+    /// <summary>
+    /// Cancels every waiting and running bake of the group's layers (and dependency bakes of them run by other jobs),
+    /// and refuses new ones until <see cref="ResumeGroup"/>. Running bakes stop at their next cancellation check; use
+    /// <see cref="WaitGroupIdle"/> before deleting the group's files.
+    /// </summary>
+    public void PauseGroup(string group)
+    {
+        CancellationTokenSource old;
+        lock (_gate)
+        {
+            _paused.Add(group);
+            foreach (var job in _jobs.Values.Where(j => j.State != JobState.InFlight && GroupOf(j.Layer) == group).ToList())
+                RemoveWaitingLocked(job);
+            old = _groupCts.GetValueOrDefault(group) ?? new CancellationTokenSource();
+            _groupCts[group] = new CancellationTokenSource();
+        }
+        old.Cancel();
+    }
+
+    /// <summary>Waits until no bake touches the group (true), or the timeout (false).</summary>
+    public bool WaitGroupIdle(string group, TimeSpan timeout)
+    {
+        var sw = Stopwatch.StartNew();
+        lock (_gate)
+        {
+            while (_groupBusy.GetValueOrDefault(group) > 0)
+            {
+                var left = timeout - sw.Elapsed;
+                if (left <= TimeSpan.Zero) return false;
+                Monitor.Wait(_gate, left);
+            }
+            return true;
+        }
+    }
+
+    /// <summary>Lets the group bake again and forgets its session failures.</summary>
+    public void ResumeGroup(string group)
+    {
+        lock (_gate) _paused.Remove(group);
+        foreach (var k in _failed.Keys.Where(k => GroupOf(k.Item1) == group).ToList()) _failed.TryRemove(k, out _);
+    }
+
+    public bool IsPaused(string group) { lock (_gate) return _paused.Contains(group); }
+
+    private string GroupOf(int layer) => _layers[layer].CacheGroup;
+
+    private bool EnterGroup(string group)
+    {
+        lock (_gate)
+        {
+            if (_paused.Contains(group)) return false;
+            _groupBusy[group] = _groupBusy.GetValueOrDefault(group) + 1;
+            return true;
+        }
+    }
+
+    private void LeaveGroup(string group)
+    {
+        lock (_gate)
+        {
+            _groupBusy[group]--;
+            Monitor.PulseAll(_gate);
+        }
+    }
+
+    private CancellationToken GroupToken(string group)
+    {
+        lock (_gate) return _groupCts[group].Token;
+    }
+
+    // ---- workers ----
+
+    private void WorkerLoop()
+    {
+        while (true)
+        {
+            Job job;
+            lock (_gate)
+            {
+                while (true)
+                {
+                    if (_stopping) return;
+                    PromoteDueLocked(out long waitTicks);
+                    if (_queue.Count > 0) break;
+                    int ms = waitTicks == long.MaxValue ? 1000 : (int)Math.Clamp(waitTicks * 1000 / Stopwatch.Frequency + 1, 1, 1000);
+                    Monitor.Wait(_gate, ms);
+                }
+                job = _queue.Min!;
+                _queue.Remove(job);
+                job.State = JobState.InFlight;
+                var c = _counters[job.Layer];
+                c.Queued--;
+                c.InFlight++;
+            }
+
+            try
+            {
+                RunAsync(job).GetAwaiter().GetResult();
+            }
+            catch (Exception ex)
+            {
+                // RunAsync handles its own outcomes; this only guards the thread.
+                Note($"bake worker: unexpected {ex.GetType().Name}: {ex.Message}");
+                lock (_gate)
+                {
+                    _jobs.Remove((job.Layer, job.Key.Value));
+                    _counters[job.Layer].InFlight--;
+                    _counters[job.Layer].Failed++;
+                }
+            }
+        }
+    }
+
+    private void PromoteDueLocked(out long waitTicks)
+    {
+        waitTicks = long.MaxValue;
+        if (_delayed.Count == 0) return;
+        long now = Stopwatch.GetTimestamp();
+        for (int i = _delayed.Count - 1; i >= 0; i--)
+        {
+            var j = _delayed[i];
+            if (j.NotBefore <= now)
+            {
+                _delayed.RemoveAt(i);
+                j.State = JobState.Queued;
+                _queue.Add(j);
+            }
+            else waitTicks = Math.Min(waitTicks, j.NotBefore - now);
+        }
+    }
+
+    private async Task RunAsync(Job job)
+    {
+        var layer = _layers[job.Layer];
+        string group = layer.CacheGroup;
+        bool entered = EnterGroup(group);
+        string outcome = "cancelled";
+        Exception? error = null;
+        try
+        {
+            if (!entered) return;
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(GroupToken(group), _shutdown.Token);
+            var ct = linked.Token;
+            if (_cache.Contains(layer.Name, job.Key) || _cache.IsNoData(layer.Name, job.Key, layer.BakeVersion))
+            {
+                // Baked meanwhile (a dependency of another page, or an earlier run): just announce it. A stale-version
+                // page is found and deleted by the next load, which asks again.
+                _ready.Enqueue(new PageReady(layer.Name, job.Key, _cache.Contains(layer.Name, job.Key)));
+                outcome = "cached";
+                return;
+            }
+            var chain = new HashSet<(int, ulong)> { (job.Layer, job.Key.Value) };
+            var page = await layer.BakeAsync(job.Key, new Context(this, job.Layer, chain, ct), ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            outcome = Store(job.Layer, job.Key, page) ? "baked" : "nodata";
+        }
+        catch (OperationCanceledException) when (_shutdown.IsCancellationRequested || IsPaused(group) || GroupCancelled(group))
+        {
+            outcome = "cancelled";
+        }
+        catch (SourceUnavailableException e) when (e.Permanent)
+        {
+            // A source that does not exist at all: no data here, remembered.
+            try
+            {
+                Store(job.Layer, job.Key, null);
+                outcome = "nodata";
+            }
+            catch (Exception storeError) { error = storeError; outcome = "failed"; }
+        }
+        catch (SourceUnavailableException e)
+        {
+            error = e;
+            outcome = "transient";
+        }
+        catch (Exception e)
+        {
+            error = e;
+            outcome = "failed";
+        }
+        finally
+        {
+            if (entered) LeaveGroup(group);
+            Finish(job, outcome, error);
+        }
+    }
+
+    private bool GroupCancelled(string group)
+    {
+        lock (_gate) return !_groupCts.TryGetValue(group, out var cts) || cts.IsCancellationRequested;
+    }
+
+    private void Finish(Job job, string outcome, Exception? error)
+    {
+        var layer = _layers[job.Layer];
+        lock (_gate)
+        {
+            var c = _counters[job.Layer];
+            c.InFlight--;
+            switch (outcome)
+            {
+                case "transient" when job.Attempts + 1 < _o.MaxAttempts && !_stopping && !_paused.Contains(layer.CacheGroup):
+                    job.Attempts++;
+                    c.Retried++;
+                    double delay = Math.Min(_o.BaseRetryDelay.TotalSeconds * Math.Pow(2, job.Attempts - 1), _o.MaxRetryDelay.TotalSeconds);
+                    job.NotBefore = Stopwatch.GetTimestamp() + (long)(delay * Stopwatch.Frequency);
+                    job.State = JobState.Delayed;
+                    _delayed.Add(job);
+                    c.Queued++;
+                    Monitor.Pulse(_gate);
+                    return;
+                case "transient":
+                    c.Failed++; // given up for now; not remembered, so a later request tries again
+                    break;
+                case "failed":
+                    c.Failed++;
+                    _failed[(job.Layer, job.Key.Value)] = error?.Message ?? "failed";
+                    _ready.Enqueue(new PageReady(layer.Name, job.Key, false)); // the engine stops waiting for it
+                    break;
+            }
+            _jobs.Remove((job.Layer, job.Key.Value));
+            Monitor.PulseAll(_gate);
+        }
+        if (error != null && (outcome == "failed" || job.Attempts + 1 >= _o.MaxAttempts))
+            Note($"{layer.Name} {job.Key}: {(outcome == "failed" ? "bake failed" : "gave up for now")} ({error.GetType().Name}: {error.Message})");
+    }
+
+    /// <summary>Writes a bake result (page or no-data marker) and announces it. True if it had data.</summary>
+    private bool Store(int layerIndex, PageKey key, BakedPage? page)
+    {
+        var layer = _layers[layerIndex];
+        if (page != null)
+        {
+            _cache.Put(layer.Name, key, layer.BakeVersion, page.Blob, page.IsConstant);
+            lock (_gate) _counters[layerIndex].Baked++;
+            _ready.Enqueue(new PageReady(layer.Name, key, true));
+            return true;
+        }
+        _cache.PutNoData(layer.Name, key, layer.BakeVersion);
+        lock (_gate) _counters[layerIndex].NoData++;
+        _ready.Enqueue(new PageReady(layer.Name, key, false));
+        return false;
+    }
+
+    private void Note(string message)
+    {
+        if (Interlocked.Increment(ref _loggedFailures) > 50) return;
+        try { _o.Log?.Invoke(message); }
+        catch { /* logging must never take a worker down */ }
+    }
+
+    /// <summary>What one bake may use: its group's sources and other layers' pages.</summary>
+    private sealed class Context(BakeScheduler owner, int layer, HashSet<(int, ulong)> chain, CancellationToken ct) : IBakeContext
+    {
+        public IRangeSource Open(string urlOrPath)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (owner._open == null) throw new SourceUnavailableException(urlOrPath, false, "no source opener configured");
+            return owner._open(owner._layers[layer].CacheGroup, urlOrPath);
+        }
+
+        public async Task<BakedPage?> GetPageAsync(string layerName, PageKey key, CancellationToken token)
+        {
+            if (!owner._layerIndex.TryGetValue(layerName, out int i))
+                throw new ArgumentException($"no on-demand layer is called '{layerName}'", nameof(layerName));
+            var dep = owner._layers[i];
+            if (chain.Contains((i, key.Value)))
+                throw new InvalidOperationException($"dependency cycle: {dep.Name} {key} is already being baked in this chain");
+            if (chain.Count >= owner._o.MaxDependencyDepth)
+                throw new InvalidOperationException($"dependency chain deeper than {owner._o.MaxDependencyDepth} at {dep.Name} {key}");
+
+            switch (owner._cache.TryGet(dep.Name, key, dep.BakeVersion, out var cached))
+            {
+                case PageCacheStatus.NoData:
+                    return null;
+                case PageCacheStatus.Hit:
+                    var rgba = new byte[PageLayout.PageBytes];
+                    try
+                    {
+                        PackFormat.DecodeBlob(cached.Blob, cached.IsConstant, rgba);
+                        return new BakedPage(key, rgba, cached.Blob, cached.IsConstant);
+                    }
+                    catch (InvalidDataException)
+                    {
+                        owner._cache.Remove(dep.Name, key); // damaged despite its CRC: bake it again below
+                    }
+                    break;
+            }
+            if (!dep.MayCover(key)) return null;
+
+            // Bake it here, first. Counts against its own group, which may be paused for deletion.
+            if (!owner.EnterGroup(dep.CacheGroup))
+                throw new SourceUnavailableException($"{dep.Name} {key}", false, $"cache group '{dep.CacheGroup}' is being deleted");
+            try
+            {
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, ct, owner.GroupToken(dep.CacheGroup));
+                var next = new HashSet<(int, ulong)>(chain) { (i, key.Value) };
+                var page = await dep.BakeAsync(key, new Context(owner, i, next, linked.Token), linked.Token).ConfigureAwait(false);
+                linked.Token.ThrowIfCancellationRequested();
+                owner.Store(i, key, page);
+                return page;
+            }
+            finally
+            {
+                owner.LeaveGroup(dep.CacheGroup);
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            if (_stopping) return;
+            _stopping = true;
+            _queue.Clear();
+            _delayed.Clear();
+            Monitor.PulseAll(_gate);
+        }
+        _shutdown.Cancel();
+        foreach (var w in _workers) w.Join(TimeSpan.FromSeconds(5));
+    }
+}

@@ -64,6 +64,14 @@ public sealed class PageLoader : IDisposable
     /// <summary>Most requests that may wait in the queue (in-flight and completed ones do not count).</summary>
     public int Capacity { get; }
 
+    /// <summary>
+    /// The priority of the request an IO worker is loading right now, on that worker's thread (default elsewhere). Lets
+    /// an on-demand source tell a camera page (due now) from a predictor page (due later) without widening
+    /// <see cref="IPageSource.Load"/>.
+    /// </summary>
+    public static PagePriority CurrentLoadPriority => _currentPriority;
+    [ThreadStatic] private static PagePriority _currentPriority;
+
     // Statistics, for the debug overlay and tests.
     public long LoadsCompleted { get; private set; }
     public long LoadsDiscarded { get; private set; }
@@ -186,8 +194,8 @@ public sealed class PageLoader : IDisposable
 
     /// <summary>
     /// Main thread: moves finished loads to <paramref name="output"/>, most urgent first. At most
-    /// <paramref name="maxLoaded"/> successfully loaded pages are taken (the per-frame upload budget); Missing and
-    /// Failed results carry no pixels and are always taken. The caller owns the returned pages.
+    /// <paramref name="maxLoaded"/> successfully loaded pages are taken (the per-frame upload budget); Missing,
+    /// Failed and Deferred results carry no pixels and are always taken. The caller owns the returned pages.
     /// </summary>
     public int Drain(List<LoadedPage> output, int maxLoaded)
     {
@@ -229,6 +237,7 @@ public sealed class PageLoader : IDisposable
                 _queue.Remove(t);
                 t.State = TicketState.InFlight;
                 _inFlight++;
+                _currentPriority = t.Priority;
             }
 
             byte[] rented = ArrayPool<byte>.Shared.Rent(PageLayout.PageBytes);
@@ -244,6 +253,7 @@ public sealed class PageLoader : IDisposable
                 status = PageLoadStatus.Failed;
                 error = $"{ex.GetType().Name}: {ex.Message}";
             }
+            _currentPriority = default;
 
             byte[]? buffer = rented;
             if (status != PageLoadStatus.Loaded)

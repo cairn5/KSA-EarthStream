@@ -10,4 +10,9 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\EarthStream.Core\EarthStream.Core.csproj" />
   </ItemGroup>
+  <!-- The mod's IO-side fill uses only Core types; compiled in here so its Deferred handling is tested offline
+       (ShaderCheck links the same file). -->
+  <ItemGroup>
+    <Compile Include="..\..\src\EarthStream\Streaming\CoverageFillSource.cs" Link="Linked\CoverageFillSource.cs" />
+  </ItemGroup>
 </Project>

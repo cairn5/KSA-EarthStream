@@ -21,6 +21,36 @@ public class ScenarioLoaderTests
     }
 
     [Fact]
+    public void OnDemandScenariosWaitForBakingAndDeleteThroughTheHook()
+    {
+        IReadOnlyList<Scenario> all = ScenarioLoader.LoadAll(ShippedJson);
+        Scenario starbase = all.Single(s => s.Name == "ondemand-starbase");
+        Assert.True(starbase.LogOnDemand);
+        Assert.Contains(starbase.Poses, p => p.Altitude == 50000);
+        Assert.Contains(starbase.Poses, p => p.Altitude == 1000);
+        Assert.All(starbase.Poses, p => Assert.True(p.WaitOnDemandIdleSeconds > 0));
+        Assert.Contains(all.Single(s => s.Name == "ondemand-europe").Poses, p => p.Latitude == 46.5 && p.Longitude == 6.7);
+
+        Scenario delete = all.Single(s => s.Name == "ondemand-delete-cache");
+        Assert.Equal([null, "delete:all", null], delete.Poses.Select(p => p.EarthStreamCommand));
+        Assert.True(delete.Poses[^1].WaitOnDemandIdleSeconds > 0);
+    }
+
+    [Fact]
+    public void OnDemandPoseKeysAreChecked()
+    {
+        const string Template = """{ "scenarios": [ { "name": "x", "poses": [ { "name": "p", "lat": 1, "lon": 2, "alt": 100, "heading": 0, "pitch": -90 EXTRA } ] } ] }""";
+        Pose p = ScenarioLoader.LoadAll(Template.Replace("EXTRA", "")).Single().Poses.Single();
+        Assert.Null(p.EarthStreamCommand);
+        Assert.Equal(0, p.WaitOnDemandIdleSeconds);
+        p = ScenarioLoader.LoadAll(Template.Replace("EXTRA", """, "earthStream": " delete:aerials ", "waitOnDemandIdleSeconds": 30""")).Single().Poses.Single();
+        Assert.Equal("delete:aerials", p.EarthStreamCommand);
+        Assert.Equal(30, p.WaitOnDemandIdleSeconds);
+        Assert.Throws<ScenarioException>(() => ScenarioLoader.LoadAll(Template.Replace("EXTRA", """, "waitOnDemandIdleSeconds": -1""")));
+        Assert.Throws<ScenarioException>(() => ScenarioLoader.LoadAll(Template.Replace("EXTRA", ", \"earthStream\": \" \"")));
+    }
+
+    [Fact]
     public void SmokeIsTheShortestPossibleRun()
     {
         IReadOnlyList<Scenario> all = ScenarioLoader.LoadAll(ShippedJson);
@@ -50,7 +80,8 @@ public class ScenarioLoaderTests
             SunTarget sun = s.Sun!;
             double peak = 90 - Math.Abs(sun.Latitude - solsticeDeclination);
             Assert.True(sun.ElevationDeg <= peak - 2, $"{s.Name}: {sun.ElevationDeg} deg vs a December peak of {peak:F1}");
-            Assert.InRange(sun.ElevationDeg, 30, 35);
+            // 30..35 deg at Starbase and Houston; ondemand-europe (46.5 N) settles for 15 deg under a 20 deg December peak.
+            Assert.InRange(sun.ElevationDeg, sun.Latitude > 40 ? 15 : 30, 35);
             Assert.Equal(SunFallback.Noon, sun.IfUnreachable);
         }
     }

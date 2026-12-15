@@ -223,6 +223,39 @@ public sealed record EarthStreamConfig
     /// <summary>Clip-stack face slots: 1 = the nadir face only, 2 = plus the nearer edge's face, 3 = both edge faces.</summary>
     public int FaceSlots { get; init; } = 3;
 
+    /// <summary>
+    /// On-demand imagery (design 10): the Sentinel-2 layer (and aerials where published) is baked from the network
+    /// into a local page cache as the camera and the predictor need it. Off in safe mode.
+    /// </summary>
+    public bool OnDemand { get; init; } = true;
+
+    /// <summary>Leave out the local pack layers the on-demand layers replace (gulf_landsat202507 by Sentinel-2; the
+    /// Starbase NOAA and NAIP packs by the on-demand aerials, when that layer exists).</summary>
+    public bool OnDemandReplacesLocal { get; init; } = true;
+
+    /// <summary>Fetch and bake aerial photos on demand where published (when the build has the aerial layer).</summary>
+    public bool OnDemandAerials { get; init; } = true;
+
+    /// <summary>Cache root for baked pages and fetched blocks; empty = DataRoot\cache.</summary>
+    public string CacheRoot { get; init; } = "";
+
+    public string CacheRootPath => string.IsNullOrWhiteSpace(CacheRoot) ? Path.Combine(DataRoot, "cache") : CacheRoot;
+
+    /// <summary>Byte cap of the baked page cache, GB (least recently used pages go first).</summary>
+    public double CacheMaxGB { get; init; } = 20;
+
+    /// <summary>Byte cap of each cache group's fetched-block cache (Sentinel-2, aerials), GB.</summary>
+    public double BlockCacheMaxGB { get; init; } = 2;
+
+    /// <summary>Simultaneous HTTP range requests per cache group.</summary>
+    public int FetchConcurrency { get; init; } = 6;
+
+    /// <summary>Bake worker threads (below normal priority, separate from the page IO threads).</summary>
+    public int BakeThreads { get; init; } = 2;
+
+    /// <summary>No network: only what is already cached shows (a toggle in the on-demand window too).</summary>
+    public bool FetchOffline { get; init; }
+
     /// <summary>Master switch for the Planet.frag splice. Off = the game stays fully stock.</summary>
     public bool ShaderInjection { get; init; } = true;
 
@@ -258,7 +291,7 @@ public sealed record EarthStreamConfig
     /// streaming, whatever the other keys say. Without it, the config unchanged.
     /// </summary>
     public EarthStreamConfig Effective() => SafeMode
-        ? this with { Variant = ShaderVariant.DebugOverlays, DebugMode = DebugMode.Checker, Streaming = false, Buildings = false, Predict = false, Heights = false }
+        ? this with { Variant = ShaderVariant.DebugOverlays, DebugMode = DebugMode.Checker, Streaming = false, Buildings = false, Predict = false, Heights = false, OnDemand = false }
         : this;
 
     /// <summary>Parses the [EarthStream] table of a mod.toml text. Problems go to <paramref name="warnings"/>.</summary>
@@ -431,6 +464,34 @@ public sealed record EarthStreamConfig
                     break;
                 case "faceSlots":
                     config = config with { FaceSlots = ReadInt(key, value, config.FaceSlots, 1, 3, warnings) };
+                    break;
+                case "onDemand":
+                    config = config with { OnDemand = ReadBool(key, value, config.OnDemand, warnings) };
+                    break;
+                case "onDemandReplacesLocal":
+                    config = config with { OnDemandReplacesLocal = ReadBool(key, value, config.OnDemandReplacesLocal, warnings) };
+                    break;
+                case "onDemandAerials":
+                    config = config with { OnDemandAerials = ReadBool(key, value, config.OnDemandAerials, warnings) };
+                    break;
+                case "cacheRoot":
+                    // Empty is allowed here: it means <dataRoot>\cache.
+                    config = config with { CacheRoot = value is TomlString cr ? cr.Value.Trim() : ReadString(key, value, config.CacheRoot, warnings) };
+                    break;
+                case "cacheMaxGB":
+                    config = config with { CacheMaxGB = Math.Round(Math.Clamp(ReadFloat(key, value, (float)config.CacheMaxGB, warnings), 0.5f, 4000f), 3) };
+                    break;
+                case "blockCacheMaxGB":
+                    config = config with { BlockCacheMaxGB = Math.Round(Math.Clamp(ReadFloat(key, value, (float)config.BlockCacheMaxGB, warnings), 0.1f, 1000f), 3) };
+                    break;
+                case "fetchConcurrency":
+                    config = config with { FetchConcurrency = ReadInt(key, value, config.FetchConcurrency, 1, 32, warnings) };
+                    break;
+                case "bakeThreads":
+                    config = config with { BakeThreads = ReadInt(key, value, config.BakeThreads, 1, 8, warnings) };
+                    break;
+                case "fetchOffline":
+                    config = config with { FetchOffline = ReadBool(key, value, config.FetchOffline, warnings) };
                     break;
                 case "buildingsInProbes":
                     config = config with { BuildingsInProbes = ReadBool(key, value, config.BuildingsInProbes, warnings) };

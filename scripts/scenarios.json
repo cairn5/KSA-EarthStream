@@ -285,6 +285,42 @@
           { "name": "splash-settled", "afterImpact": true, "relativePose": { "alt": 15, "heading": 270, "pitch": -12 }, "warmFrames": 600 }
         ]
       }
+    },
+    {
+      "name": "ondemand-starbase",
+      "description": "On-demand imagery (design 10) over Starbase OLM-A from 50 km down to 1 km: deploy with -Set onDemand=true (the default). Sentinel-2 bakes on demand, aerials too when the build has the aerial layer (gulf_landsat202507 and the Starbase packs are left out with onDemandReplacesLocal = true). Each pose waits up to 180 s for the baking to go idle (shot.onDemandIdle) and records the on-demand window's counters (shot.onDemandStatus, also in the driver log). Expect: no blank or stock patches once idle, no seams between Sentinel-2 and the aerials, finer detail as the camera drops, failed 0.",
+      "sun": { "elevationDeg": 35, "phase": "morning", "lat": 25.9967, "lon": -97.1544, "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
+      "logOnDemand": true,
+      "poses": [
+        { "name": "olm-a-50km-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 50000, "heading": 0, "pitch": -90, "waitOnDemandIdleSeconds": 180 },
+        { "name": "olm-a-20km-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 20000, "heading": 0, "pitch": -90, "waitOnDemandIdleSeconds": 180 },
+        { "name": "olm-a-5km-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 5000, "heading": 0, "pitch": -90, "waitOnDemandIdleSeconds": 180 },
+        { "name": "olm-a-1km-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 1000, "heading": 0, "pitch": -90, "waitOnDemandIdleSeconds": 180 },
+        { "name": "olm-a-1km-oblique", "lat": 25.9967, "lon": -97.1544, "alt": 1000, "heading": 270, "pitch": -35, "waitOnDemandIdleSeconds": 120 }
+      ]
+    },
+    {
+      "name": "ondemand-europe",
+      "description": "On-demand Sentinel-2 far from every local pack: Lake Geneva and the Alps (46.5 N 6.7 E) from 50 km to 2 km nadir and one oblique view towards the Alps. Waits up to 180 s per pose for the baking and records the counters with each shot. Expect: Sentinel-2 imagery (not the stock texture) everywhere once idle, lake shores and the Alps right, failed 0. In December the sun stands under 20 deg here at noon.",
+      "sun": { "elevationDeg": 15, "phase": "morning", "lat": 46.5, "lon": 6.7, "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
+      "logOnDemand": true,
+      "poses": [
+        { "name": "geneva-50km-nadir", "lat": 46.5, "lon": 6.7, "alt": 50000, "heading": 0, "pitch": -90, "waitOnDemandIdleSeconds": 180 },
+        { "name": "geneva-10km-nadir", "lat": 46.5, "lon": 6.7, "alt": 10000, "heading": 0, "pitch": -90, "waitOnDemandIdleSeconds": 180 },
+        { "name": "geneva-2km-nadir", "lat": 46.5, "lon": 6.7, "alt": 2000, "heading": 0, "pitch": -90, "waitOnDemandIdleSeconds": 180 },
+        { "name": "alps-5km-oblique", "lat": 46.5, "lon": 6.7, "alt": 5000, "heading": 135, "pitch": -20, "waitOnDemandIdleSeconds": 120 }
+      ]
+    },
+    {
+      "name": "ondemand-delete-cache",
+      "description": "Delete-cache path (design 10 §5, the window's 'Delete all caches' button): warm Starbase at 5 km, then run delete:all through the same code path as the button (driver hook OnDemandRuntime.DriverCommand), shoot straight after, then wait for the rebake and shoot again. Expect: shot 01 and 03 match, 02 shows parents or stock where pages are baking again; the driver log has 'delete:all -> started', a 'deleted all: N MB' line in the status and baked counts rising again after it.",
+      "sun": { "elevationDeg": 35, "phase": "morning", "lat": 25.9967, "lon": -97.1544, "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
+      "logOnDemand": true,
+      "poses": [
+        { "name": "warm-5km-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 5000, "heading": 0, "pitch": -90, "waitOnDemandIdleSeconds": 180 },
+        { "name": "deleted-5km-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 5000, "heading": 0, "pitch": -90, "earthStream": "delete:all" },
+        { "name": "rebaked-5km-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 5000, "heading": 0, "pitch": -90, "waitOnDemandIdleSeconds": 240 }
+      ]
     }
   ]
 }

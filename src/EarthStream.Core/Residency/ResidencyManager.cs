@@ -63,6 +63,13 @@ public sealed record ResidencySettings
 
     /// <summary>Warnings (missing pinned levels, failed pages). Called on the main thread.</summary>
     public Action<string>? Log { get; init; }
+
+    /// <summary>
+    /// Safety net for <see cref="PageLoadStatus.Deferred"/> pages: one still wanted this many frames after it was
+    /// deferred is asked for again even if no ready event came. Normally <see cref="ResidencyManager.NotifyReady"/>
+    /// brings it back first; this only bounds the cost of a lost event. 0 = never retry without an event.
+    /// </summary>
+    public int DeferredRetryFrames { get; init; } = 600;
 }
 
 /// <summary>A page to copy into pool slot <see cref="Slot"/> this frame. Release <see cref="Page"/> after copying.</summary>
@@ -89,6 +96,8 @@ public sealed class FrameUpdate
     /// <summary>Prefetch requests not issued this frame because the prefetch lane was full.</summary>
     public int PrefetchLaneFull { get; internal set; }
     public int Failed { get; internal set; }
+    /// <summary>Loads answered <see cref="PageLoadStatus.Deferred"/> this frame (not ready yet; asked again when ready).</summary>
+    public int DeferredLoads { get; internal set; }
     /// <summary>Loaded pages held back because no slot could be freed (every slot pinned, referenced or just uploaded).</summary>
     public int Deferred { get; internal set; }
     /// <summary>
@@ -102,7 +111,7 @@ public sealed class FrameUpdate
         Frame = frame;
         Uploads.Clear();
         Evictions.Clear();
-        NewRequests = Cancelled = Missing = Failed = Deferred = OverCapacity = PrefetchDisplaced = PrefetchLaneFull = 0;
+        NewRequests = Cancelled = Missing = Failed = Deferred = DeferredLoads = OverCapacity = PrefetchDisplaced = PrefetchLaneFull = 0;
     }
 }
 
@@ -145,6 +154,9 @@ public sealed class ResidencyManager : IResidencyView, IDisposable
     private readonly HashSet<ulong> _pinned = new();          // every key that should be pinned
     private readonly HashSet<ulong> _pinnedPending = new();   // pinned keys not yet resident
     private readonly HashSet<ulong> _missing = new();         // known absent or unreadable: never re-request
+    private readonly Dictionary<ulong, long> _deferred = new(); // answered Deferred: key -> frame; wait for NotifyReady
+    private readonly Dictionary<ulong, long> _issuedFrame = new(); // outstanding key -> frame it was first requested
+    private readonly List<(PageKey Key, long Frame)> _recentReady = new(); // NotifyReady calls, for loads still in flight
     private readonly Dictionary<ulong, long> _outstanding = new(); // key -> last frame it was wanted
     private readonly Dictionary<ulong, PagePriority> _outstandingPriority = new(); // key -> priority last requested with
     private readonly HashSet<ulong> _prefetchLane = new();     // outstanding keys whose last priority was not yet due
@@ -313,6 +325,59 @@ public sealed class ResidencyManager : IResidencyView, IDisposable
 
     public bool IsKnownMissing(PageKey key) => _missing.Contains(key.Value);
 
+    /// <summary>True while <paramref name="key"/> waits for a ready event after a <see cref="PageLoadStatus.Deferred"/> load.</summary>
+    public bool IsDeferred(PageKey key) => _deferred.ContainsKey(key.Value);
+
+    /// <summary>Pages waiting for a ready event.</summary>
+    public int DeferredCount => _deferred.Count;
+
+    /// <summary>
+    /// Main thread: the source can now produce <paramref name="key"/> (an on-demand bake finished, or found there is no
+    /// data). The key and every deferred page below it (whose composite or fill waited on it) become request
+    /// candidates again. A load of such a page that is still in flight and comes back Deferred is not parked either:
+    /// it raced the bake, so it is asked for again next frame.
+    /// </summary>
+    public void NotifyReady(PageKey key)
+    {
+        _recentReady.Add((key, Frame));
+        if (_deferred.Count == 0) return;
+        _scratchKeys.Clear();
+        foreach (ulong k in _deferred.Keys)
+            if (key.IsAncestorOrSelfOf(PageKey.FromTrustedValue(k))) _scratchKeys.Add(k);
+        foreach (ulong k in _scratchKeys) _deferred.Remove(k);
+    }
+
+    /// <summary>
+    /// Main thread: forgets everything streamed so far, so every page is loaded again from the sources: frees every
+    /// resident page (pinned ones go back to pending), drops loaded-but-unplaced pages, cancels outstanding loads and
+    /// clears the negative cache and the deferred set. Used after an on-demand cache was deleted. The page table falls
+    /// back to stock until the pages return. Evictions are not reported in <see cref="FrameUpdate.Evictions"/>.
+    /// </summary>
+    public void Flush()
+    {
+        foreach (var p in _ready) p.Release();
+        _ready.Clear();
+        _readyKeys.Clear();
+        foreach (ulong k in _outstanding.Keys) _loader.Cancel(PageKey.FromTrustedValue(k));
+        _outstanding.Clear();
+        _outstandingPriority.Clear();
+        _prefetchLane.Clear();
+        _requestedAt.Clear();
+        _issuedFrame.Clear();
+        _missing.Clear();
+        _deferred.Clear();
+        _recentReady.Clear();
+        _scratchKeys.Clear();
+        for (int s = 0; s < Pool.SlotCount; s++)
+            if (Pool.KeyInSlot(s) is { } k) _scratchKeys.Add(k.Value);
+        foreach (ulong k in _scratchKeys)
+        {
+            Pool.Free(PageKey.FromTrustedValue(k));
+            if (_pinned.Contains(k)) _pinnedPending.Add(k);
+        }
+        _scratchKeys.Clear();
+    }
+
     public bool TryGetResident(PageKey key, out int slot, out long uploadFrame) => Pool.TryGetResident(key, out slot, out uploadFrame);
 
     /// <summary>Protects a resident page from eviction (e.g. while something else depends on it).</summary>
@@ -330,6 +395,7 @@ public sealed class ResidencyManager : IResidencyView, IDisposable
         CancelStale();
         PlaceReadyPages(wanted);
         DrainLoads(wanted);
+        PruneRecentReady();
         return _update;
     }
 
@@ -344,7 +410,7 @@ public sealed class ResidencyManager : IResidencyView, IDisposable
         _overCapacity.Clear();
         foreach (ulong k in _pinnedPending)
         {
-            if (_readyKeys.Contains(k)) continue;
+            if (_readyKeys.Contains(k) || StillDeferred(k)) continue;
             var key = PageKey.FromTrustedValue(k);
             _candidates.Add((key, PagePriority.Pinned(key.Level)));
         }
@@ -355,7 +421,7 @@ public sealed class ResidencyManager : IResidencyView, IDisposable
             if (_pinned.Contains(key.Value)) continue; // pinned pages have their own slots and their own requests
             if (resident) { _ranked.Add(new Ranked(key, priority, RankedState.Resident)); continue; }
             if (_readyKeys.Contains(key.Value)) { _ranked.Add(new Ranked(key, priority, RankedState.Ready)); continue; }
-            if (_missing.Contains(key.Value)) continue;
+            if (_missing.Contains(key.Value) || StillDeferred(key.Value)) continue;
             if (!_source.HasPage(key))
             {
                 _missing.Add(key.Value);
@@ -396,6 +462,42 @@ public sealed class ResidencyManager : IResidencyView, IDisposable
         });
     }
 
+    /// <summary>True if the key waits for a ready event; past <see cref="ResidencySettings.DeferredRetryFrames"/> it is released.</summary>
+    private bool StillDeferred(ulong key)
+    {
+        if (!_deferred.TryGetValue(key, out long since)) return false;
+        int retry = _settings.DeferredRetryFrames;
+        if (retry > 0 && Frame - since >= retry)
+        {
+            _deferred.Remove(key);
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>True if a ready event for the key or one of its ancestors came at or after <paramref name="sinceFrame"/>.</summary>
+    private bool ReadySince(PageKey key, long sinceFrame)
+    {
+        for (int i = _recentReady.Count - 1; i >= 0; i--)
+        {
+            var (k, f) = _recentReady[i];
+            if (f < sinceFrame) break; // appended in frame order
+            if (k.IsAncestorOrSelfOf(key)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Drops ready events older than every outstanding request (they cannot matter any more).</summary>
+    private void PruneRecentReady()
+    {
+        if (_recentReady.Count == 0) return;
+        long oldest = Frame;
+        foreach (long f in _issuedFrame.Values) if (f < oldest) oldest = f;
+        int drop = 0;
+        while (drop < _recentReady.Count && _recentReady[drop].Frame < oldest) drop++;
+        if (drop > 0) _recentReady.RemoveRange(0, drop);
+    }
+
     private void IssueRequests()
     {
         foreach (var (key, priority) in _candidates)
@@ -418,7 +520,11 @@ public sealed class ResidencyManager : IResidencyView, IDisposable
             _outstandingPriority[key.Value] = priority;
             if (prefetch) _prefetchLane.Add(key.Value);
             else _prefetchLane.Remove(key.Value);
-            if (!known) _requestedAt.TryAdd(key.Value, _wallClock());
+            if (!known)
+            {
+                _requestedAt.TryAdd(key.Value, _wallClock());
+                _issuedFrame.TryAdd(key.Value, Frame);
+            }
             if (result == RequestResult.Queued) _update.NewRequests++;
         }
     }
@@ -456,6 +562,7 @@ public sealed class ResidencyManager : IResidencyView, IDisposable
         _outstandingPriority.Remove(key);
         _prefetchLane.Remove(key);
         _requestedAt.Remove(key);
+        _issuedFrame.Remove(key);
     }
 
     private void CancelStale()
@@ -514,8 +621,17 @@ public sealed class ResidencyManager : IResidencyView, IDisposable
             _outstanding.Remove(page.Key.Value);
             _outstandingPriority.Remove(page.Key.Value);
             _prefetchLane.Remove(page.Key.Value);
+            _issuedFrame.Remove(page.Key.Value, out long issued);
             switch (page.Status)
             {
+                case PageLoadStatus.Deferred:
+                    // Not an error and not missing: keep the parent showing and wait for the ready event. The latency
+                    // estimate is for loads, so the wait for a bake does not feed it.
+                    _requestedAt.Remove(page.Key.Value);
+                    _update.DeferredLoads++;
+                    if (!ReadySince(page.Key, issued)) _deferred[page.Key.Value] = Frame;
+                    page.Release();
+                    break;
                 case PageLoadStatus.Missing:
                     _requestedAt.Remove(page.Key.Value);
                     MarkMissing(page.Key);
@@ -620,6 +736,8 @@ public sealed class ResidencyManager : IResidencyView, IDisposable
         _outstandingPriority.Clear();
         _prefetchLane.Clear();
         _requestedAt.Clear();
+        _issuedFrame.Clear();
+        _deferred.Clear();
         if (_ownsLoader) _loader.Dispose();
     }
 }

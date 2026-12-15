@@ -62,6 +62,41 @@ public class ScenarioRunnerTests
     }
 
     [Fact]
+    public void OnDemandCommandRunsAtThePoseAndTheShotWaitsForIdle()
+    {
+        var host = new FakeGameHost();
+        host.EarthStreamAnswers["idle"] = new Queue<string>(["false", "false", "true"]);
+        var poses = new List<Pose>
+        {
+            new("del", 25.9967, -97.1544, 5000, 0, -90, AltitudeReference.Terrain, "delete:all"),
+            new("wait", 25.9967, -97.1544, 5000, 0, -90, AltitudeReference.Terrain, null, 600),
+        };
+        var scenario = MakeScenario() with { Poses = poses, LogOnDemand = true };
+        Run(new ScenarioRunner(scenario, host, OutDir, keepOpen: false), host);
+
+        Assert.Equal("ok", host.Written!.Status);
+        Assert.Equal("delete:all", host.EarthStreamCommands[0]);
+        Assert.Equal("delete:all -> started", host.Written.Shots[0].EarthStreamCommand);
+        Assert.Null(host.Written.Shots[0].OnDemandIdle);          // no wait asked
+        Assert.True(host.Written.Shots[1].OnDemandIdle);
+        Assert.True(host.EarthStreamCommands.Count(c => c == "idle") >= 5); // two busy answers, then three idle in a row
+        Assert.All(host.Written.Shots, s => Assert.Equal("on-demand on (fake)", s.OnDemandStatus));
+    }
+
+    [Fact]
+    public void OnDemandWaitGivesUpAfterItsTimeAndStillShoots()
+    {
+        var host = new FakeGameHost();
+        host.EarthStreamAnswers["idle"] = new Queue<string>(["false"]);
+        var poses = new List<Pose> { new("wait", 25.9967, -97.1544, 5000, 0, -90, AltitudeReference.Terrain, null, 0.5) };
+        Run(new ScenarioRunner(MakeScenario() with { Poses = poses }, host, OutDir, keepOpen: false), host, 20000);
+
+        Assert.Equal("ok", host.Written!.Status);
+        Assert.False(host.Written.Shots[0].OnDemandIdle);
+        Assert.Contains(host.Messages, m => m.Contains("still busy"));
+    }
+
+    [Fact]
     public void EachPoseIsSwitchedToFreeCameraOnceThenHeld()
     {
         var host = new FakeGameHost();

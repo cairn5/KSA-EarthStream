@@ -150,3 +150,11 @@ It logs to `D:\KSAData\raw\fetch_phase1.log` and records status per file in `D:\
 - 14 Dec ~11:10: sea colour fix baked to D:\KSAData\work\pyramid_h1_sea (3.8 GB; Landsat, NOAA, NAIP): sea-bed fill darkens with depth (e-fold 3 m), aerial open sea kept only 200-500 m off the waterline. Preview previews\baker\sea_colour_before_after.jpg: teal rectangle and sand sea gone; a pale streak remains within 1 km of the beach. NOT swapped in: the game was running. Swap when it is closed: robocopy D:\KSAData\work\pyramid_h1_sea D:\KSAData\pyramid_h1 /E
 
 - 14 Dec ~11:40: sea colour imagery swapped into D:\KSAData\pyramid_h1 (game closed). docs/HANDOFF.md written. Usage watch cron deleted (no agents running).
+
+## 15 Dec ~00:50: overnight build of all remaining step 2 (design 10), Oliver AFK
+
+- Oliver, in chat (14 Dec late): "let's build all of part 2. that is, all of 10.x remaining. i'll be AFK, so please run the game as you require. ideally, tomorrow morning i'd like to be able to run the game and see terrain loading in automatically. including deleting the cache (allow separate options to delete the worldcover, as well as the aerials separately). make a very simple imgui box in-game which lets the user see the current LODs, delete the cache etc."
+- Read as: game runs and test-profile deploys approved for tonight (lead session runs them), and a main-profile deploy at the end so he can fly in the morning (backup first). Approval ends in the morning.
+- Done before: 10.1-10.4 (8acce18, 0260b56).
+- Order: 10.5+10.6 with the in-game window, and 10.7b (aerials, ladder colour, S2 tone) in parallel; integrate and test in game; 10.7 prefetch client; 10.8 elevation; 10.9 if usage allows. Weekly usage 70% at start; stop new agents at 95%.
+- Oliver: wrap up at 85% weekly usage. Session cron dd7163da checks every 15 min and winds down at 85%.

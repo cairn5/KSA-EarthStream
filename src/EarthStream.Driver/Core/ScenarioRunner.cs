@@ -89,6 +89,10 @@ public sealed class ScenarioRunner
     private readonly HashSet<string> _flightShotsTaken = new(StringComparer.OrdinalIgnoreCase);
     private bool _inFlightShot;
     private int? _shotWarmFrames;
+    private int _idleStreak;          // consecutive on-demand "idle" answers while waiting before a shot
+    private int _nextIdleCheckFrame;
+    private const int IdleCheckFrames = 30;
+    private const int IdleChecksNeeded = 3;
     private readonly Queue<FlightShot> _impactShots = new();
     private VehicleSpawn _spawn = VehicleSpawn.Default;
     private int _spawnIndex = -1;
@@ -377,6 +381,12 @@ public sealed class ScenarioRunner
         _result.Shots.Add(_shot);
         Log(DriverLogLevel.Info, Invariant(
             $"pose {index + 1}/{_poses.Count} '{pose.Name}': {pose.Latitude:F5},{pose.Longitude:F5} alt {pose.Altitude:F1} m {_shot.AltitudeReference} (terrain {_altitude.TerrainHeightM:F1} m, camera datum alt {_altitude.DatumAltitudeM:F1} m), heading {pose.Heading:F0}, pitch {pose.Pitch:F1}"));
+        if (pose.EarthStreamCommand is { } command)
+        {
+            string answer = _host.EarthStreamCommand(command);
+            _shot.EarthStreamCommand = $"{command} -> {answer}";
+            Note($"pose '{pose.Name}': EarthStream '{command}' -> {answer}", DriverLogLevel.Info);
+        }
         Enter(Phase.PlacePose);
     }
 
@@ -394,8 +404,39 @@ public sealed class ScenarioRunner
 
     private void TickSettle()
     {
-        if (_phaseFrames >= Timing.SettleFrames)
+        if (_phaseFrames < Timing.SettleFrames)
+            return;
+        double wait = _inFlightShot ? 0 : CurrentPose.WaitOnDemandIdleSeconds;
+        if (wait <= 0)
+        {
             Enter(Phase.RequestShot);
+            return;
+        }
+
+        // Wait for EarthStream's on-demand baking to go quiet: idle on several checks in a row, since each baked page
+        // lets the camera ask for the next finer one a frame later.
+        if (_phaseFrames == Timing.SettleFrames)
+        {
+            _idleStreak = 0;
+            _nextIdleCheckFrame = _phaseFrames;
+            Log(DriverLogLevel.Info, Invariant($"waiting up to {wait:F0} s for the on-demand baking to go idle"));
+        }
+        if (_phaseFrames < _nextIdleCheckFrame)
+            return;
+        _nextIdleCheckFrame = _phaseFrames + IdleCheckFrames;
+        string answer = _host.EarthStreamCommand("idle");
+        _idleStreak = answer == "true" ? _idleStreak + 1 : 0;
+        bool idle = _idleStreak >= IdleChecksNeeded;
+        if (!idle && PhaseSeconds < wait)
+            return;
+        ShotRecord shot = _shot!;
+        shot.OnDemandWaitSeconds = Math.Round(PhaseSeconds, 1);
+        shot.OnDemandIdle = idle;
+        if (idle)
+            Log(DriverLogLevel.Info, Invariant($"on-demand baking idle after {PhaseSeconds:F0} s"));
+        else
+            Note(Invariant($"pose '{CurrentPose.Name}': on-demand baking still busy after {wait:F0} s (last answer '{answer}'); {_host.EarthStreamCommand("status")}"));
+        Enter(Phase.RequestShot);
     }
 
     private void TickRequestShot()
@@ -412,6 +453,11 @@ public sealed class ScenarioRunner
         shot.CameraOffsetM = _inFlightShot ? double.NaN : _host.CameraOffsetM(_scenario.Body, CurrentPose, _altitude.DatumAltitudeM);
         shot.SimTimeSeconds = _host.SimTimeSeconds;
         shot.WallSeconds = _host.WallSeconds;
+        if (!_inFlightShot && (CurrentPose.EarthStreamCommand != null || CurrentPose.WaitOnDemandIdleSeconds > 0 || _scenario.LogOnDemand))
+        {
+            shot.OnDemandStatus = _host.EarthStreamCommand("status");
+            Log(DriverLogLevel.Info, $"on-demand at '{CurrentPose.Name}': {shot.OnDemandStatus}");
+        }
         if (_host.GetSunGeometry(_scenario.Body, CurrentPose.Latitude, CurrentPose.Longitude) is { } g)
             shot.SunElevationDeg = SunMath.ElevationDeg(g);
 

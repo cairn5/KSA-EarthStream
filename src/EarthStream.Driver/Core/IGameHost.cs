@@ -103,6 +103,12 @@ public interface IGameHost
     /// <summary>Complete telemetry lines the predictor wrote since the last call (empty without a telemetry file). Must never throw.</summary>
     IReadOnlyList<string> ReadPredictorTelemetry();
 
+    /// <summary>
+    /// Runs an EarthStream on-demand command ("status", "idle", "delete:&lt;group&gt;|all", "offline:true|false") through the
+    /// mod's own driver hook and returns its answer, or a reason it could not. Must never throw.
+    /// </summary>
+    string EarthStreamCommand(string command);
+
     void Log(DriverLogLevel level, string message);
 }
 

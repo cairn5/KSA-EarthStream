@@ -259,8 +259,9 @@ public sealed class EarthStreamMod
     }
 
     /// <summary>
-    /// StarMap's load context normally finds EarthStream.Core.dll next to EarthStream.dll; if a loader version does
-    /// not, this resolves our own dependencies from the mod folder and nothing else.
+    /// StarMap's load context normally finds EarthStream.Core.dll (and EarthStream.Predict.dll, EarthStream.Bake.dll) next
+    /// to EarthStream.dll; if a loader version does not, this resolves our own EarthStream.* dependencies from the mod
+    /// folder and nothing else.
     /// </summary>
     private static void InstallDependencyFallback(string modDir)
     {

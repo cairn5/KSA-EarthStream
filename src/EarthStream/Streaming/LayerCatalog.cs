@@ -4,6 +4,12 @@ using EarthStream.Core.Streaming;
 namespace EarthStream.Streaming;
 
 /// <summary>
+/// An albedo layer that is not a pack folder (an on-demand layer, design 10): registered beside the pack layers at
+/// start-up and composited with them by priority.
+/// </summary>
+public sealed record ExtraAlbedoLayer(string Name, IPageSource Source, int Priority, int MinLevel, int MaxLevel);
+
+/// <summary>
 /// Every layer found under the pyramid root (format.md §3: one folder per layer, each with a layer.json), grouped
 /// by kind. A folder that does not open is reported and skipped; the rest still stream.
 /// </summary>
@@ -68,16 +74,42 @@ public sealed class LayerCatalog : IDisposable
     }
 
     /// <summary>
+    /// The albedo pack layers not left out by <paramref name="skip"/>, plus <paramref name="extra"/> layers, as one
+    /// filled source: highest priority first (equal priorities: pack layers before extra ones, then by name). Null if
+    /// nothing is left.
+    /// </summary>
+    public CoverageFillSource? CreateAlbedoSource(int baseMaxLevel, IReadOnlyList<ExtraAlbedoLayer> extra, Func<PackLayer, bool>? skip = null)
+    {
+        var layers = OfKind("albedo").Where(l => skip == null || !skip(l))
+            .Select(l => (Source: (IPageSource)l, l.Info.Priority, Order: 0, l.Info.Name))
+            .Concat(extra.Select(e => (Source: e.Source, e.Priority, Order: 1, e.Name)))
+            .OrderByDescending(l => l.Priority).ThenBy(l => l.Order).ThenBy(l => l.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(l => l.Source)
+            .ToArray();
+        return layers.Length == 0 ? null : new CoverageFillSource(new LayerStack(layers), baseMaxLevel);
+    }
+
+    /// <summary>
     /// The base-class max level B (format.md §4): the highest maxLevel of the albedo layers that start at
     /// <paramref name="clipMinLevel"/>, provided some other albedo layer (a detail layer) goes finer. -1 if there is no
     /// such split, in which case the IO-side fill behaves as before and the shader skips the base lookup.
     /// </summary>
-    public int AutoBaseMaxLevel(int clipMinLevel)
+    public int AutoBaseMaxLevel(int clipMinLevel) =>
+        AutoBaseMaxLevel(OfKind("albedo").Select(l => (l.Info.MinLevel, l.Info.MaxLevel)), clipMinLevel);
+
+    /// <summary>
+    /// Base-class max level B from level ranges: the highest maxLevel of the layers that start at
+    /// <paramref name="clipMinLevel"/> (the base class: Landsat, or the on-demand Sentinel-2 layer), provided some layer
+    /// goes finer than B (the detail class: aerials). A detail layer may start at or below B (the on-demand aerials start
+    /// at L11, inside Sentinel-2's L5..L12): its pages up to B are composited with the base on the IO side as before, and
+    /// only its pages finer than B keep their own alpha for the shader's base composite. -1 if there is no split.
+    /// </summary>
+    public static int AutoBaseMaxLevel(IEnumerable<(int MinLevel, int MaxLevel)> albedo, int clipMinLevel)
     {
-        PackLayer[] albedo = OfKind("albedo").ToArray();
-        int b = albedo.Where(l => l.Info.MinLevel <= clipMinLevel).Select(l => l.Info.MaxLevel).DefaultIfEmpty(-1).Max();
+        var ranges = albedo.ToArray();
+        int b = ranges.Where(l => l.MinLevel <= clipMinLevel).Select(l => l.MaxLevel).DefaultIfEmpty(-1).Max();
         if (b < 0) return -1;
-        bool detail = albedo.Any(l => l.Info.MinLevel > b);
+        bool detail = ranges.Any(l => l.MaxLevel > b);
         return detail ? b : -1;
     }
 

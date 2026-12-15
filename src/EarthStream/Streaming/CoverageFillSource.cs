@@ -61,6 +61,14 @@ public sealed class CoverageFillSource : IPageSource
 
     public PageLoadStatus Load(PageKey key, Span<byte> rgba) => LoadFilled(key, rgba, 0);
 
+    /// <summary>Forgets the filled ancestor pages kept between loads (after a source's pages changed).</summary>
+    public void ClearCache() => _cache.Clear();
+
+    /// <remarks>
+    /// Deferred: a page whose fill ancestor is <see cref="PageLoadStatus.Deferred"/> is Deferred too, so an unfilled
+    /// page is never shown and kept as final. The ready event for the ancestor brings the page back
+    /// (<c>ResidencyManager.NotifyReady</c> releases deferred descendants).
+    /// </remarks>
     private PageLoadStatus LoadFilled(PageKey key, Span<byte> rgba, int depth)
     {
         PageLoadStatus status = _stack.Load(key, rgba);
@@ -73,6 +81,7 @@ public sealed class CoverageFillSource : IPageSource
         byte[] scratch = ArrayPool<byte>.Shared.Rent(PageLayout.PageBytes);
         try
         {
+            long generation = _cache.Generation;
             if (!_cache.TryCopy(ancestor.Value, scratch))
             {
                 // A failed or missing ancestor just leaves the page as it was: the shader shows stock there.
@@ -85,9 +94,11 @@ public sealed class CoverageFillSource : IPageSource
                 {
                     return status;
                 }
+                if (fill == PageLoadStatus.Deferred)
+                    return PageLoadStatus.Deferred;
                 if (fill != PageLoadStatus.Loaded)
                     return status;
-                _cache.Store(ancestor.Value, scratch);
+                _cache.Store(ancestor.Value, scratch, generation);
             }
             UpsampleUnder(rgba, key, scratch, ancestor);
             Interlocked.Increment(ref _filled);
@@ -218,10 +229,25 @@ public sealed class CoverageFillSource : IPageSource
             }
         }
 
-        public void Store(ulong key, ReadOnlySpan<byte> page)
+        private long _generation;
+
+        /// <summary>Bumped by <see cref="Clear"/>; a fill computed before a clear is not stored after it.</summary>
+        public long Generation { get { lock (_gate) return _generation; } }
+
+        public void Clear()
         {
             lock (_gate)
             {
+                Array.Fill(_pages, null);
+                _generation++;
+            }
+        }
+
+        public void Store(ulong key, ReadOnlySpan<byte> page, long generation)
+        {
+            lock (_gate)
+            {
+                if (generation != _generation) return; // computed from pages that were flushed since
                 int victim = 0;
                 for (int i = 0; i < _pages.Length; i++)
                 {

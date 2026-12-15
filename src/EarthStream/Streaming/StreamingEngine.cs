@@ -157,5 +157,14 @@ public sealed class StreamingEngine : IDisposable
         return update;
     }
 
+    /// <summary>The finest level this frame's wanted set holds at face position (u, v), or -1 (main thread, after a tick).</summary>
+    public int WantedLevelAt(int face, double u, double v)
+    {
+        for (int level = Math.Min(_selection.MaxLevel, PageLayout.MaxLevel); level >= 0; level--)
+            if (_wanted.Contains(PageKey.FromFaceUv(face, u, v, level)))
+                return level;
+        return -1;
+    }
+
     public void Dispose() => _residency.Dispose();
 }

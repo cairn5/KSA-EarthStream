@@ -14,6 +14,12 @@
         "resolved": "0.3.6",
         "contentHash": "wYcs0x7Dtxn0xI3I3mXnUFLAxHFfj+iR8nfz8CIIXRXIPjvxxsfsGLmcvxzwmQR/HiPUW5XLyiWm3ga9MFaV2Q=="
       },
+      "earthstream.bake": {
+        "type": "Project",
+        "dependencies": {
+          "EarthStream.Core": "[1.0.0, )"
+        }
+      },
       "earthstream.core": {
         "type": "Project"
       },

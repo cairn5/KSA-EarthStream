@@ -113,6 +113,29 @@ The optional `sun` block warps time forward until the sun reaches that elevation
   `fallback-midnight`, `kept-time`, `not-converged`, `warp-timeout`, `impossible` or `no-sun`.
   A one-line summary also goes into the notes.
 
+### On-demand imagery scenarios (`ondemand-starbase`, `ondemand-europe`, `ondemand-delete-cache`)
+
+Design 10: Sentinel-2 (and aerials where published) fetched and baked as the camera needs them.
+Deploy with the imagery on (`onDemand = true` is the default; it needs the network the first time,
+after that the cache at `<dataRoot>\cache`):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\deploy-test.ps1 -ModDir .\mod, .\driver-mod -SafeMode false
+powershell -ExecutionPolicy Bypass -File scripts\run-windowed.ps1 -Scenario ondemand-starbase -TimeoutSec 1500
+```
+
+Pose keys for these runs:
+- `waitOnDemandIdleSeconds`: after the settle frames, wait up to this long until the on-demand
+  baking is idle (three idle answers in a row, 30 frames apart). The shot records
+  `onDemandIdle` and `onDemandWaitSeconds`; a timeout is a note, not a failure.
+- `earthStream`: a command run through the mod's driver hook (`OnDemandRuntime.DriverCommand`)
+  before the camera moves: `delete:worldcover`, `delete:aerials`, `delete:all` (the window's
+  delete buttons' code path), `offline:true|false`. The answer goes into `earthStreamCommand`.
+- Scenario key `logOnDemand`: record the on-demand status line (the window's counters) with every
+  shot (`onDemandStatus`, also in the driver log).
+
+Give these runs a long `-TimeoutSec` the first time: every pose may wait for bakes.
+
 ### Flight scenarios (`prefetch-drop`, `prefetch-drop-control`, `prefetch-entry-chase`)
 
 The test profile boots into an empty Sandbox with no vehicle, so the flight makes its own. These
