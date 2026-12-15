@@ -97,6 +97,11 @@ onDemand = true
 onDemandReplacesLocal = true
 # Fetch and bake aerial photos where published (NOAA, NAIP). Skipped with a log line if this build has no aerial layer.
 onDemandAerials = true
+# Which 10 m Sentinel-2 source bakes L9..L12: "worldcover" = ESA WorldCover 2021 composite (default), or
+# "earthindex" = Earth Genome's Earth Index Imagery V7 (cloud-free medoid, Aug 2025 - Aug 2026, CC-BY 4.0; fresher,
+# but very bright ground such as desert sand is clipped in its files). Each choice has its own cache folder
+# (ondemand_s2 / ondemand_s2ei); L5..L8 and the water cut are the same.
+s2Source = "worldcover"
 # Cache folder for baked pages and fetched source blocks. "" = <dataRoot>\cache. Only one EarthStream process may use
 # it at a time (a lock file): a second game or the prefetch tool on the same folder leaves on-demand off.
 cacheRoot = ""
@@ -228,3 +233,7 @@ onDemandHeights = false
 # altitude that follows), so the ground never moves under a craft at rest; it switches once the craft has left.
 onDemandHeightsGuardM = 2000
 onDemandHeightsGuardAltitudeM = 1000
+# With onDemandHeights: USGS 3DEP 1 m lidar heights (bare earth, public domain) at L11..L15 over GLO-30 in the
+# contiguous US, where published, found through The National Map. Blends into GLO-30 over 250 m at the lidar's edge;
+# the Starbase hand-baked heights still win inside their coverage. Off by default.
+onDemandHeights3dep = false

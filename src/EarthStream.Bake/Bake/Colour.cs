@@ -70,6 +70,14 @@ public sealed record ReflectanceTone(double Gain, double BlackR, double BlackG, 
     /// </summary>
     public static ReflectanceTone Sentinel2Mosaic { get; } = Sentinel2 with { BandGainR = 0.937, BandGainG = 0.943, BandGainB = 0.932 };
 
+    /// <summary>
+    /// <see cref="Sentinel2"/> for Earth Index Imagery V7 (section 10.9), whose TCI is read as reflectance (0.3 = 255):
+    /// first scaled per band by the median WorldCover / Earth Index ratio over the six s2tone.py places
+    /// (<c>tools/baker/eitone.py</c>, 0.9 km land cells): (1.025, 0.942, 0.933). Per place it ranges from 0.62 (Paris,
+    /// red) to 1.77 (Alps, blue): a 2025-26 seasonal medoid against a 2021 median, as wide a spread as the mosaic's.
+    /// </summary>
+    public static ReflectanceTone EarthIndexV7 { get; } = Sentinel2 with { BandGainR = 1.025, BandGainG = 0.942, BandGainB = 0.933 };
+
     /// <summary>Per-band reflectance factor applied before everything else (a source's calibration to another); 1 = none.</summary>
     public double BandGainR { get; init; } = 1.0;
     public double BandGainG { get; init; } = 1.0;

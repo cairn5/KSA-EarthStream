@@ -14,6 +14,9 @@ public sealed record ModSettings
     public int FetchConcurrency { get; init; } = 6;
     public int BakeThreads { get; init; } = 4;
 
+    /// <summary>mod.toml <c>s2Source</c> (section 10.9): which Sentinel-2 10 m layer to fill. Unknown values keep WorldCover, as the mod does.</summary>
+    public EarthStream.Bake.Layers.S2Source S2Source { get; init; } = EarthStream.Bake.Layers.S2Source.WorldCover;
+
     /// <summary>The mod's rule: an empty <c>cacheRoot</c> means <c>&lt;dataRoot&gt;\cache</c>.</summary>
     public string CacheRootPath => string.IsNullOrWhiteSpace(CacheRoot) ? Path.Combine(DataRoot, "cache") : CacheRoot;
 
@@ -37,6 +40,11 @@ public sealed record ModSettings
                 case "blockCacheMaxGB" when TryDouble(value, out double b): s = s with { BlockCacheMaxGB = b }; break;
                 case "fetchConcurrency" when TryDouble(value, out double c): s = s with { FetchConcurrency = (int)Math.Clamp(c, 1, 32) }; break;
                 case "bakeThreads" when TryDouble(value, out double d): s = s with { BakeThreads = (int)Math.Clamp(d, 1, 8) }; break;
+                case "s2Source":
+                    string src = Unquote(value).Trim().ToLowerInvariant();
+                    if (src is "earthindex" or "earthindexv7" or "earth-index") s = s with { S2Source = EarthStream.Bake.Layers.S2Source.EarthIndex };
+                    else if (src is "worldcover" or "worldcover2021") s = s with { S2Source = EarthStream.Bake.Layers.S2Source.WorldCover };
+                    break;
             }
         }
         return s;

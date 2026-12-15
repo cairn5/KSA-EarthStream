@@ -53,19 +53,28 @@ internal static class OnDemandHeights
     private static EarthStreamConfig _config = new();
     private static DynamicHeightLayer? _layer;
     private static Glo30Layer? _glo;
+    /// <summary>Section 10.9: USGS 3DEP 1 m over GLO-30 in the US (onDemandHeights3dep); null when off.</summary>
+    private static DynamicHeightLayer? _depLayer;
+    private static Usgs3depLayer? _dep;
     private static BakeScheduler? _scheduler;
     private static OnDemandCache? _cache;
     private static volatile bool _failed;
     private static long _frame;
-    private static readonly HashSet<PageKey> Pending = new();
+    /// <summary>Baked pages waiting to be published, by layer name.</summary>
+    private static readonly HashSet<(string Layer, PageKey Key)> Pending = new();
     private static readonly List<PageReady> Ready = new();
     private static long _published, _held, _readyEvents;
     private static FieldInfo? _updateState;
 
     public static string Status { get; private set; } = "off";
 
-    /// <summary>The on-demand layer for the height layer set, or null (the step 1 set).</summary>
+    /// <summary>The on-demand GLO-30 layer for the height layer set, or null (the step 1 set).</summary>
     public static DynamicHeightLayer? Layer => _layer;
+
+    /// <summary>Every on-demand height layer for the set: GLO-30, and 3DEP when <c>onDemandHeights3dep</c> (empty when off).</summary>
+    public static IReadOnlyList<DynamicHeightLayer> Layers => _layer == null ? [] : _depLayer == null ? [_layer] : [_layer, _depLayer];
+
+    private static IEnumerable<DynamicHeightLayer> Dynamics => Layers;
 
     /// <summary>At install, once the heights are going to load. Creates the (empty) layer only when every switch is on.</summary>
     public static void Configure(EarthStreamConfig config)
@@ -83,6 +92,11 @@ internal static class OnDemandHeights
             return;
         }
         _layer = new DynamicHeightLayer(Glo30Layer.LayerName, Glo30Layer.DefaultMinLevel, Glo30Layer.DefaultMaxLevel, Glo30Layer.DefaultPriority, _ => null);
+        if (config.OnDemandHeights3dep)
+        {
+            _depLayer = new DynamicHeightLayer(Usgs3depLayer.LayerName, Usgs3depLayer.DefaultMinLevel, Usgs3depLayer.DefaultMaxLevel, Usgs3depLayer.DefaultPriority, _ => null);
+            Log.Info($"Heights: USGS 3DEP 1 m on demand (contiguous US) L{_depLayer.MinLevel}..L{_depLayer.MaxLevel} priority {_depLayer.Priority}, over GLO-30, under the hand-baked layers.");
+        }
         Status = "waiting for the on-demand cache";
         Log.Info($"Heights: elevation on demand (GLO-30) L{_layer.MinLevel}..L{_layer.MaxLevel} priority {_layer.Priority} under the hand-baked layers; "
                  + $"guard {_config.OnDemandHeightsGuardM:0} m round craft at rest or below {_config.OnDemandHeightsGuardAltitudeM:0} m.");
@@ -108,8 +122,8 @@ internal static class OnDemandHeights
             foreach (PageReady r in Ready)
             {
                 _readyEvents++;
-                if (r.HasData && r.Layer == Glo30Layer.LayerName)
-                    Pending.Add(r.Key);
+                if (r.HasData && Dynamics.Any(d => d.Name == r.Layer))
+                    Pending.Add((r.Layer, r.Key));
             }
             if (_frame % WantsEveryFrames == 0)
                 UpdateWants(body, cameraCcf);
@@ -129,9 +143,15 @@ internal static class OnDemandHeights
         if (_scheduler is not { } s || _glo is not { } g)
             return $"elevation on demand {Status}";
         BakeCounters c = s.CountersFor(g.Name);
+        string dep = "";
+        if (_dep is { } d && _depLayer is { } dl)
+        {
+            BakeCounters e = s.CountersFor(d.Name);
+            dep = string.Create(CultureInfo.InvariantCulture, $"; 3DEP published {dl.PublishedCount}, queued {e.Queued} in flight {e.InFlight} baked {e.Baked} nodata {e.NoData} failed {e.Failed}");
+        }
         return string.Create(CultureInfo.InvariantCulture,
             $"elevation on demand {Status}: published {_layer?.PublishedCount ?? 0} ({_published} this session), pending {Pending.Count}, held {_held}, "
-            + $"queued {c.Queued} in flight {c.InFlight} baked {c.Baked} nodata {c.NoData} failed {c.Failed}, "
+            + $"queued {c.Queued} in flight {c.InFlight} baked {c.Baked} nodata {c.NoData} failed {c.Failed}{dep}, "
             + $"fetched {(_cache?.BytesFetched(Glo30Layer.Group) ?? 0) / 1048576.0:F1} MB");
     }
 
@@ -156,8 +176,10 @@ internal static class OnDemandHeights
         if (cache == null || !OnDemandRuntime.Active)
             return false;
         var glo = new Glo30Layer();
+        var dep = _depLayer != null ? new Usgs3depLayer() : null;
+        IOnDemandLayer[] bakeLayers = dep != null ? [glo, dep] : [glo];
         // WorldCover (the water rule's land map) goes through the imagery's group, so its blocks are fetched once.
-        var scheduler = new BakeScheduler([glo], cache.Pages,
+        var scheduler = new BakeScheduler(bakeLayers, cache.Pages,
             (group, url) => cache.OpenSource(url.StartsWith(WaterRule.MapUrlRoot, StringComparison.OrdinalIgnoreCase) || url.Contains("esa-worldcover", StringComparison.OrdinalIgnoreCase)
                 ? "worldcover" : group, url),
             new BakeSchedulerOptions { Workers = Workers, Log = m => Log.Warning("Heights: elevation on demand: " + m) });
@@ -171,6 +193,20 @@ internal static class OnDemandHeights
             PackFormat.DecodeBlob(page.Blob, page.IsConstant, rgba);
             return rgba;
         };
+        if (dep != null && _depLayer != null)
+        {
+            int depVersion = dep.BakeVersion;
+            _depLayer.Loader = key =>
+            {
+                if (pages.TryGet(Usgs3depLayer.LayerName, key, depVersion, out CachedPage page) != PageCacheStatus.Hit)
+                    return null;
+                var rgba = new byte[PageLayout.PageBytes];
+                PackFormat.DecodeBlob(page.Blob, page.IsConstant, rgba);
+                return rgba;
+            };
+            Log.Info($"Heights: 3DEP on demand attached. {dep.Attribution}.");
+        }
+        _dep = dep;
         _glo = glo;
         _cache = cache;
         _scheduler = scheduler;
@@ -209,7 +245,8 @@ internal static class OnDemandHeights
         double altitude = Math.Max(0, cameraCcf.Length() - radius);
         var cameraDir = new Vec3d(cameraCcf.X, cameraCcf.Y, cameraCcf.Z).Normalized();
         var wants = new Dictionary<ulong, float>();
-        for (int level = layer.MinLevel; level <= layer.MaxLevel; level++)
+        int finest = Dynamics.Max(d => d.MaxLevel);
+        for (int level = layer.MinLevel; level <= finest; level++)
         {
             double texel = CubeMap.TexelSizeAtFaceCentre(level, radius);
             if (level > layer.MinLevel && texel < altitude / AltitudePerTexel)
@@ -221,14 +258,20 @@ internal static class OnDemandHeights
         {
             if (vehicle.HasPhysicsBubble && HeightRuntime.TryGroundDirection(vehicle, body, out double3 p))
             {
-                double page = CubeMap.TexelSizeAtFaceCentre(layer.MaxLevel, radius) * PageLayout.PayloadSize;
-                AddDisc(wants, new Vec3d(p.X, p.Y, p.Z).Normalized(), layer.MaxLevel, page, page, radius, 2f);
+                foreach (DynamicHeightLayer d in Dynamics)
+                {
+                    double page = CubeMap.TexelSizeAtFaceCentre(d.MaxLevel, radius) * PageLayout.PayloadSize;
+                    AddDisc(wants, new Vec3d(p.X, p.Y, p.Z).Normalized(), d.MaxLevel, page, page, radius, 2f);
+                }
             }
         }
         if (PredictorRuntime.LastSet?.ImpactDirection is { } impact)
         {
-            double page = CubeMap.TexelSizeAtFaceCentre(layer.MaxLevel, radius) * PageLayout.PayloadSize;
-            AddDisc(wants, impact.Normalized(), layer.MaxLevel, page, page, radius, 1.5f);
+            foreach (DynamicHeightLayer d in Dynamics)
+            {
+                double page = CubeMap.TexelSizeAtFaceCentre(d.MaxLevel, radius) * PageLayout.PayloadSize;
+                AddDisc(wants, impact.Normalized(), d.MaxLevel, page, page, radius, 1.5f);
+            }
         }
 
         var list = new List<(PageKey, PagePriority)>(wants.Count);
@@ -236,14 +279,18 @@ internal static class OnDemandHeights
         foreach (var (k, error) in wants)
         {
             var key = PageKey.FromValue(k);
-            if (layer.IsPublished(key))
-                continue;
-            if (pages.Contains(Glo30Layer.LayerName, key))
+            bool bake = false;
+            foreach (DynamicHeightLayer d in Dynamics)
             {
-                Pending.Add(key);   // baked earlier (this session or before): publish, no bake
-                continue;
+                if (key.Level < d.MinLevel || key.Level > d.MaxLevel || d.IsPublished(key))
+                    continue;
+                if (pages.Contains(d.Name, key))
+                    Pending.Add((d.Name, key));   // baked earlier (this session or before): publish, no bake
+                else
+                    bake = true;
             }
-            list.Add((key, PagePriority.Now(key.Level, error)));
+            if (bake)
+                list.Add((key, PagePriority.Now(key.Level, error)));
         }
         int face = CubeMap.DirectionToFaceUv(cameraDir, out double u, out double v);
         _scheduler!.SetCameraWants(list, (face, u, v));
@@ -273,7 +320,6 @@ internal static class OnDemandHeights
 
     private static void PublishBatch(HeightField field, Celestial body)
     {
-        DynamicHeightLayer layer = _layer!;
         double radius = body.MeanRadius;
         double guard = _config.OnDemandHeightsGuardM / radius;
         var guards = new List<Vec3d>();
@@ -286,16 +332,16 @@ internal static class OnDemandHeights
             if (IsAtRestOrLow(vehicle))
             {
                 // Its terrain tiles are left alone either way: shielded, its ground cannot change.
-                if (!Shielded(field, dir, layer.Priority, radius))
+                if (!Shielded(field, dir, Dynamics.Max(d => d.Priority), radius))
                     guards.Add(dir);
             }
             else if (vehicle.HasPhysicsBubble)
                 others.Add((vehicle, dir));
         }
 
-        var publish = new List<PageKey>();
+        var publish = new List<(string Layer, PageKey Key)>();
         int held = 0;
-        foreach (PageKey key in Pending.OrderBy(k => k.Level))
+        foreach (var (layerName, key) in Pending.OrderBy(k => k.Key.Level))
         {
             if (publish.Count >= MaxPublishPerBatch)
                 break;
@@ -312,14 +358,16 @@ internal static class OnDemandHeights
             if (near)
                 held++;
             else
-                publish.Add(key);
+                publish.Add((layerName, key));
         }
         _held = held;
         if (publish.Count == 0)
             return;
-        foreach (PageKey key in publish)
-            Pending.Remove(key);
-        IReadOnlyList<PageKey> added = layer.Publish(publish);
+        foreach (var p in publish)
+            Pending.Remove(p);
+        var added = new List<PageKey>();
+        foreach (DynamicHeightLayer d in Dynamics)
+            added.AddRange(d.Publish(publish.Where(p => p.Layer == d.Name).Select(p => p.Key)));
         if (added.Count == 0)
             return;
         _published += added.Count;

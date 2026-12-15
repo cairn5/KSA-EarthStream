@@ -216,6 +216,12 @@ public sealed record EarthStreamConfig
     public double OnDemandHeightsGuardAltitudeM { get; init; } = 1000;
 
     /// <summary>
+    /// Section 10.9: USGS 3DEP 1 m lidar DEMs (bare earth) as a finer height layer over GLO-30 in the contiguous US,
+    /// L10..L15, found through the TNM Access API. Needs <see cref="OnDemandHeights"/>. Off by default.
+    /// </summary>
+    public bool OnDemandHeights3dep { get; init; }
+
+    /// <summary>
     /// Trajectory prediction and prefetch (M5b, research 07): while the controlled vehicle can reach the ground, a
     /// worker predicts its path and impact and the pages there are streamed ahead of arrival.
     /// </summary>
@@ -254,6 +260,12 @@ public sealed record EarthStreamConfig
 
     /// <summary>Fetch and bake aerial photos on demand where published (when the build has the aerial layer).</summary>
     public bool OnDemandAerials { get; init; } = true;
+
+    /// <summary>
+    /// The 10 m Sentinel-2 source of the on-demand layer at L9..L12 (section 10.9): "worldcover" (ESA WorldCover 2021,
+    /// default) or "earthindex" (Earth Genome's Earth Index V7, Aug 2025 to Aug 2026). Each has its own cache layer.
+    /// </summary>
+    public Sentinel2Source S2Source { get; init; } = Sentinel2Source.WorldCover;
 
     /// <summary>Cache root for baked pages and fetched blocks; empty = DataRoot\cache.</summary>
     public string CacheRoot { get; init; } = "";
@@ -493,6 +505,9 @@ public sealed record EarthStreamConfig
                 case "onDemandAerials":
                     config = config with { OnDemandAerials = ReadBool(key, value, config.OnDemandAerials, warnings) };
                     break;
+                case "s2Source":   // section 10.9
+                    config = config with { S2Source = ReadEnum(key, value, config.S2Source, warnings, ParseS2Source) };
+                    break;
                 case "cacheRoot":
                     // Empty is allowed here: it means <dataRoot>\cache.
                     config = config with { CacheRoot = value is TomlString cr ? cr.Value.Trim() : ReadString(key, value, config.CacheRoot, warnings) };
@@ -564,6 +579,9 @@ public sealed record EarthStreamConfig
                 case "onDemandHeights":   // section 10.8
                     config = config with { OnDemandHeights = ReadBool(key, value, config.OnDemandHeights, warnings) };
                     break;
+                case "onDemandHeights3dep":   // section 10.9
+                    config = config with { OnDemandHeights3dep = ReadBool(key, value, config.OnDemandHeights3dep, warnings) };
+                    break;
                 case "onDemandHeightsGuardM":
                     config = config with { OnDemandHeightsGuardM = Math.Round(Math.Clamp(ReadFloat(key, value, (float)config.OnDemandHeightsGuardM, warnings), 0f, 50000f), 3) };
                     break;
@@ -592,6 +610,13 @@ public sealed record EarthStreamConfig
     {
         "partmodel" or "part" or "parts" => BuildingsRenderer.PartModel,
         "staticobject" or "static" or "staticobjects" => BuildingsRenderer.StaticObject,
+        _ => null,
+    };
+
+    public static Sentinel2Source? ParseS2Source(string text) => text.Trim().ToLowerInvariant() switch
+    {
+        "worldcover" or "worldcover2021" => Sentinel2Source.WorldCover,
+        "earthindex" or "earthindexv7" or "earth-index" => Sentinel2Source.EarthIndex,
         _ => null,
     };
 
@@ -793,4 +818,12 @@ public enum BuildingsRenderer
     PartModel,
     /// <summary>StaticObjectModel (StaticObject shaders): lit like the launch pads, no cascaded shadows.</summary>
     StaticObject,
+}
+
+/// <summary>mod.toml <c>s2Source</c> (section 10.9): the 10 m Sentinel-2 source of the on-demand layer. Mirrors
+/// <c>EarthStream.Bake.Layers.S2Source</c> (this file also builds into ShaderCheck, which has no Bake reference).</summary>
+public enum Sentinel2Source
+{
+    WorldCover,
+    EarthIndex,
 }

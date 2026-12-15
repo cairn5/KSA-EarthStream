@@ -48,8 +48,12 @@ public sealed class AerialLayer : IOnDemandLayer
     public int MinLevel => 11;
     public int MaxLevel => 18;
     public int Priority => 100;
-    /// <summary>1: first version. 2: the coarse overview rule.</summary>
-    public int BakeVersion => 2;
+    /// <summary>
+    /// 1: first version. 2: the coarse overview rule. Over a layer other than <see cref="Sentinel2Layer.LayerName"/>
+    /// (Earth Index, section 10.9) the ladder gain differs, so the version is offset by 1000 and the cached pages of
+    /// the other choice are rebaked rather than mixed.
+    /// </summary>
+    public int BakeVersion => BelowLayer == Sentinel2Layer.LayerName ? 2 : 1002;
 
     public string Attribution => string.Join("; ", Catalogue.Sources.Select(s => s.Attribution).Distinct());
 

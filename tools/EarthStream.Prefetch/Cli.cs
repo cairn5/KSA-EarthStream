@@ -68,8 +68,13 @@ public static class Cli
         }
     }
 
-    private static IReadOnlyList<IOnDemandLayer> MakeLayers(Hooks hooks) =>
-        hooks.Layers?.Invoke() ?? [new Sentinel2Layer(), new AerialLayer()];
+    /// <summary>The game's layers: Sentinel-2 with the mod.toml's s2Source (section 10.9), and the aerials matched to it.</summary>
+    private static IReadOnlyList<IOnDemandLayer> MakeLayers(Hooks hooks, ModSettings settings)
+    {
+        if (hooks.Layers?.Invoke() is { } fake) return fake;
+        var s2 = new Sentinel2Layer(settings.S2Source);
+        return [s2, new AerialLayer(belowLayer: s2.Name)];
+    }
 
     private static CacheLayer[] CacheLayers(IEnumerable<IOnDemandLayer> layers) =>
         layers.Select(l => new CacheLayer(l.Name, l.CacheGroup, l.BakeVersion)).ToArray();
@@ -83,7 +88,7 @@ public static class Cli
     private static int Delete(PrefetchArgs a, string root, ModSettings settings, double capGb, TextWriter output, Hooks hooks)
     {
         // The same calls as the in-game buttons (OnDemandRuntime.RequestDelete): DeleteGroup per group, DeleteAll for all.
-        var layers = MakeLayers(hooks);
+        var layers = MakeLayers(hooks, settings);
         using var cache = OnDemandCache.Open(new OnDemandCacheOptions
         {
             Root = root,
@@ -106,7 +111,7 @@ public static class Cli
     {
         var ci = CultureInfo.InvariantCulture;
         long capBytes = (long)(capGb * 1073741824.0);
-        var all = MakeLayers(hooks);
+        var all = MakeLayers(hooks, settings);
 
         // Layers in the plan: Sentinel-2 first (the aerial bake matches against it).
         var chosen = all.Where(l => a.Layers.Contains(l.Name == AerialLayer.LayerName ? LayerChoice.Aerial : LayerChoice.S2)

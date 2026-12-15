@@ -232,7 +232,7 @@ internal static class HeightRuntime
             if (height.Count == 0)
                 throw new InvalidDataException($"no height layer under {root}");
             // 10.8: with no on-demand layer this is the step 1 set exactly.
-            HeightLayerSet layers = OnDemandHeights.Layer is { } onDemand ? HeightLayerSet.Open(height, [onDemand]) : HeightLayerSet.Open(height);
+            HeightLayerSet layers = OnDemandHeights.Layers is { Count: > 0 } onDemand ? HeightLayerSet.Open(height, onDemand) : HeightLayerSet.Open(height);
             var store = new HeightPageStore(layers);
             try
             {

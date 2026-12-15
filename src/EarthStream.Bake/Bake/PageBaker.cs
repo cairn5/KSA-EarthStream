@@ -13,6 +13,15 @@ namespace EarthStream.Bake.Baking;
 /// <param name="HadData">The window held at least one valid pixel.</param>
 public sealed record RasterBakeInfo(string Name, bool Missing, BakePlan? Plan, bool HadData);
 
+/// <summary>One raster of a page, resampled on its own.</summary>
+/// <param name="Request">The raster.</param>
+/// <param name="Image">Premultiplied linear RGBA, 256 x 256 x 4; null when missing or without data on the page.</param>
+/// <param name="Info">Missing, plan, data.</param>
+/// <param name="Mapping">The page's control grid in the raster's mip-0 pixels; null when the file is missing.</param>
+/// <param name="Width">Mip-0 width of the raster (0 when missing).</param>
+/// <param name="Height">Mip-0 height of the raster (0 when missing).</param>
+public sealed record RasterResample(RasterRequest Request, float[]? Image, RasterBakeInfo Info, RasterMapping? Mapping, int Width, int Height);
+
 /// <summary>The result of baking one page.</summary>
 /// <param name="Key">The page.</param>
 /// <param name="Source">The source's catalogue name.</param>
@@ -74,20 +83,30 @@ public sealed class PageBaker : IDisposable
     /// </summary>
     public async Task<(float[]? Sum, IReadOnlyList<RasterBakeInfo> Rasters)> ResampleAsync(PageKey key, IImagerySource source, CancellationToken ct = default)
     {
-        var requests = source.RastersFor(key);
-        var page = PageMapping.ForPage(key);
-        var tasks = requests.Select(r => ResampleRasterAsync(page, r, source.Info.MaxSub, ct)).ToList();
-        var results = await Task.WhenAll(tasks).ConfigureAwait(false);
+        var results = await ResampleEachAsync(key, source, ct).ConfigureAwait(false);
         float[]? acc = null;
-        var infos = new List<RasterBakeInfo>(results.Length);
-        foreach (var (img, info) in results)
+        var infos = new List<RasterBakeInfo>(results.Count);
+        foreach (var r in results)
         {
-            infos.Add(info);
-            if (img == null) continue;
+            infos.Add(r.Info);
+            if (r.Image is not { } img) continue;
             acc ??= new float[img.Length];
             for (int i = 0; i < img.Length; i++) acc[i] += img[i];
         }
         return (acc, infos);
+    }
+
+    /// <summary>
+    /// Every raster of the page on its own (the parts <see cref="ResampleAsync"/> sums), with the control-grid mapping
+    /// into the raster's mip-0 pixels and the raster's size, for sources that weight their rasters per texel
+    /// (Earth Index's overlapping tiles, section 10.9).
+    /// </summary>
+    public async Task<IReadOnlyList<RasterResample>> ResampleEachAsync(PageKey key, IImagerySource source, CancellationToken ct = default)
+    {
+        var requests = source.RastersFor(key);
+        var page = PageMapping.ForPage(key);
+        var tasks = requests.Select(r => ResampleRasterAsync(page, r, source.Info.MaxSub, ct)).ToList();
+        return await Task.WhenAll(tasks).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -258,24 +277,24 @@ public sealed class PageBaker : IDisposable
 
     private sealed record OpenRaster(RasterRequest Request, CogFile[] Files, Georef Georef, RasterTransform Transform);
 
-    private async Task<(float[]? Image, RasterBakeInfo Info)> ResampleRasterAsync(PageMapping page, RasterRequest req, int maxSub, CancellationToken ct)
+    private async Task<RasterResample> ResampleRasterAsync(PageMapping page, RasterRequest req, int maxSub, CancellationToken ct)
     {
         var raster = await OpenRasterAsync(req, ct).ConfigureAwait(false);
-        if (raster == null) return (null, new RasterBakeInfo(req.Name, true, null, false));
+        if (raster == null) return new RasterResample(req, null, new RasterBakeInfo(req.Name, true, null, false), null, 0, 0);
 
         var mapping = MapToRaster(page, raster);
         var full = raster.Files[0].FullResolution;
         var levels = raster.Files[0].Levels.Select(l => (l.Width, l.Height)).ToList();
         var plan = Resampler.Plan(mapping, maxSub, full.Width, full.Height, levels);
-        if (plan is not { } p) return (null, new RasterBakeInfo(req.Name, false, null, false));
+        if (plan is not { } p) return new RasterResample(req, null, new RasterBakeInfo(req.Name, false, null, false), mapping, full.Width, full.Height);
         if ((long)p.WindowWidth * p.WindowHeight > MaxWindowPixels)
             throw new InvalidOperationException($"{req.Name}: window {p.WindowWidth} x {p.WindowHeight} at level {p.Level} for {page.Key} is larger than {MaxWindowPixels} pixels");
 
         var (window, any) = await ReadWindowAsync(raster, p, ct).ConfigureAwait(false);
-        if (!any) return (null, new RasterBakeInfo(req.Name, false, p, false));
+        if (!any) return new RasterResample(req, null, new RasterBakeInfo(req.Name, false, p, false), mapping, full.Width, full.Height);
         var lv = raster.Files[0].Levels[p.Level];
         var img = Resampler.Reproject(mapping, p, window, (double)lv.Width / full.Width, (double)lv.Height / full.Height);
-        return (img, new RasterBakeInfo(req.Name, false, p, true));
+        return new RasterResample(req, img, new RasterBakeInfo(req.Name, false, p, true), mapping, full.Width, full.Height);
     }
 
     /// <summary>Control grid to source mip-0 pixels: page lat/lon -> Georef (datum shift, projection) -> inverse affine.</summary>

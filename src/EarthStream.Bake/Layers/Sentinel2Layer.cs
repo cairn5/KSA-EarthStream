@@ -20,12 +20,27 @@ namespace EarthStream.Bake.Layers;
 /// </summary>
 public sealed class Sentinel2Layer : IOnDemandLayer
 {
+    /// <summary>The layer with the default 10 m source (WorldCover 2021).</summary>
     public const string LayerName = "ondemand_s2";
+
+    /// <summary>The layer with Earth Index V7 at L9..L12 (section 10.9): its own cache folder, so the two never mix.</summary>
+    public const string EarthIndexLayerName = "ondemand_s2ei";
 
     private readonly SourceCatalogue _catalogue;
     private readonly ConditionalWeakTable<IBakeContext, PageBaker> _bakers = new();
 
-    public Sentinel2Layer(SourceCatalogue? catalogue = null) => _catalogue = catalogue ?? DefaultCatalogue;
+    public Sentinel2Layer(SourceCatalogue? catalogue = null) : this(S2Source.WorldCover, catalogue) { }
+
+    /// <param name="source">Which 10 m source bakes L9..L12; the 120 m mosaic, the tone and the water rule are the same.</param>
+    /// <param name="catalogue">Override of the source catalogue (tests); null = the one for <paramref name="source"/>.</param>
+    public Sentinel2Layer(S2Source source, SourceCatalogue? catalogue = null)
+    {
+        Source10m = source;
+        _catalogue = catalogue ?? (source == S2Source.EarthIndex ? CatalogueWithEarthIndex(8) : DefaultCatalogue);
+    }
+
+    /// <summary>The 10 m source of this layer.</summary>
+    public S2Source Source10m { get; }
 
     /// <summary>The mosaic and WorldCover with the Sentinel-2 tones.</summary>
     public static SourceCatalogue DefaultCatalogue { get; } = Catalogue(8);
@@ -36,9 +51,15 @@ public sealed class Sentinel2Layer : IOnDemandLayer
         new WorldCoverSource(WorldCoverSource.DefaultInfo with { Tone = ReflectanceTone.Sentinel2, MinLevel = mosaicMaxLevel + 1 }),
     ]);
 
+    /// <summary>The mosaic up to <paramref name="mosaicMaxLevel"/> (as <see cref="Catalogue"/>), Earth Index V7 above it.</summary>
+    public static SourceCatalogue CatalogueWithEarthIndex(int mosaicMaxLevel, EarthIndexCatalogue? tiles = null) => new([
+        new Sentinel2MosaicSource(Sentinel2MosaicSource.DefaultInfo with { Tone = ReflectanceTone.Sentinel2Mosaic, MaxLevel = mosaicMaxLevel }),
+        new EarthIndexSource(EarthIndexSource.DefaultInfo with { Tone = ReflectanceTone.EarthIndexV7, MinLevel = mosaicMaxLevel + 1 }, tiles),
+    ]);
+
     public WaterRule Water { get; } = new();
 
-    public string Name => LayerName;
+    public string Name => Source10m == S2Source.EarthIndex ? EarthIndexLayerName : LayerName;
     public string CacheGroup => "worldcover";
     public int MinLevel => 5;
     public int MaxLevel => 12;
@@ -47,11 +68,13 @@ public sealed class Sentinel2Layer : IOnDemandLayer
     /// <summary>
     /// 1: section 10.4 (Landsat tone, no water). 2: Sentinel-2 tone, mosaic gain, water rule v1.
     /// 3: the coarse overview rule (<see cref="Resampler.ChooseFilterCoarse"/>).
+    /// The Earth Index layer has its own name (cache folder) and counts from 1.
     /// </summary>
-    public int BakeVersion => 3;
+    public int BakeVersion => Source10m == S2Source.EarthIndex ? 1 : 3;
 
-    public string Attribution =>
-        "Contains modified Copernicus Sentinel data (2020, 2021): Sentinel-2 L2A 120 m mosaic (Sentinel Hub, CC-BY 4.0); ESA WorldCover 2021 S2 RGBNIR composite and 10 m land cover map (ESA WorldCover consortium, CC-BY 4.0)";
+    public string Attribution => Source10m == S2Source.EarthIndex
+        ? "Contains modified Copernicus Sentinel data (2020, 2025-2026): Sentinel-2 L2A 120 m mosaic (Sentinel Hub, CC-BY 4.0); Earth Index Imagery V7 by Earth Genome (CC-BY 4.0); ESA WorldCover 2021 10 m land cover map (ESA WorldCover consortium, CC-BY 4.0)"
+        : "Contains modified Copernicus Sentinel data (2020, 2021): Sentinel-2 L2A 120 m mosaic (Sentinel Hub, CC-BY 4.0); ESA WorldCover 2021 S2 RGBNIR composite and 10 m land cover map (ESA WorldCover consortium, CC-BY 4.0)";
 
     public bool MayCover(PageKey key) => key.Level >= MinLevel && key.Level <= MaxLevel && _catalogue.ForLevel(key.Level) != null;
 
@@ -62,11 +85,32 @@ public sealed class Sentinel2Layer : IOnDemandLayer
         var factor = await Water.PageFactorAsync(key, context.Open, ct).ConfigureAwait(false);
         if (factor == null) return null; // open water everywhere: the stock map and KSA's ocean show
         var baker = _bakers.GetValue(context, c => new PageBaker(c.Open));
-        var (acc, _) = await baker.ResampleAsync(key, source, ct).ConfigureAwait(false);
+        float[]? acc;
+        if (source is EarthIndexSource ei)
+        {
+            // Overlapping tiles are weighted per texel, not averaged (EarthIndexBlend).
+            var parts = await baker.ResampleEachAsync(key, ei, ct).ConfigureAwait(false);
+            var byUrl = ei.Catalogue.TilesFor(PageFootprint.LatLonBounds(key)).ToDictionary(t => t.Url, StringComparer.Ordinal);
+            acc = EarthIndexBlend.Combine(key, parts, byUrl);
+        }
+        else
+        {
+            (acc, _) = await baker.ResampleAsync(key, source, ct).ConfigureAwait(false);
+        }
         if (acc == null) return null;
         var rgba = PageBaker.Encode(acc, source.Info.Tone, factor);
         if (rgba == null) return null;
         var (blob, constant) = PageBaker.Blob(rgba);
         return new BakedPage(key, rgba, blob, constant);
     }
+}
+
+/// <summary>The 10 m Sentinel-2 source of the on-demand layer (mod.toml <c>s2Source</c>).</summary>
+public enum S2Source
+{
+    /// <summary>ESA WorldCover 2021 S2 RGBNIR composite (default).</summary>
+    WorldCover,
+
+    /// <summary>Earth Genome's Earth Index Imagery V7, Aug 2025 to Aug 2026 (section 10.9).</summary>
+    EarthIndex,
 }

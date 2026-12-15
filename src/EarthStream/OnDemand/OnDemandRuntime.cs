@@ -147,7 +147,11 @@ internal static class OnDemandRuntime
     /// <summary>Sentinel-2 always; the aerial layer when <c>onDemandAerials</c> and this build has it (found by name).</summary>
     private static List<IOnDemandLayer> CreateLayers(EarthStreamConfig config)
     {
-        var layers = new List<IOnDemandLayer> { new Sentinel2Layer() };
+        // s2Source (section 10.9): WorldCover 2021 (default, cache layer ondemand_s2) or Earth Index V7 (ondemand_s2ei).
+        var s2 = new Sentinel2Layer(config.S2Source == Sentinel2Source.EarthIndex ? S2Source.EarthIndex : S2Source.WorldCover);
+        if (config.S2Source != Sentinel2Source.WorldCover)
+            Log.Info($"On-demand: s2Source = {config.S2Source}: Sentinel-2 10 m from Earth Index V7 at L9..L12 (cache layer {s2.Name}).");
+        var layers = new List<IOnDemandLayer> { s2 };
         if (!config.OnDemandAerials)
         {
             Log.Info("On-demand: onDemandAerials = false, no aerial layer.");
@@ -169,7 +173,9 @@ internal static class OnDemandRuntime
                 Log.Warning($"On-demand: {AerialTypeName} has no constructor without required arguments; aerials stay off.");
                 return layers;
             }
-            object?[] args = ctor.GetParameters().Select(p => p.HasDefaultValue ? p.DefaultValue : null).ToArray();
+            // The aerials are matched to the Sentinel-2 layer below them (belowLayer), whichever 10 m source it uses.
+            object?[] args = ctor.GetParameters()
+                .Select(p => p.Name == "belowLayer" && p.ParameterType == typeof(string) ? s2.Name : p.HasDefaultValue ? p.DefaultValue : null).ToArray();
             layers.Add((IOnDemandLayer)ctor.Invoke(args));
         }
         catch (Exception ex)

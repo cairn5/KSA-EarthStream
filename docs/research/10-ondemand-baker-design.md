@@ -36,7 +36,7 @@ Rejected, with reasons:
 - **EOX Sentinel-2 cloudless:** 2018 onwards is CC-BY-NC-SA (non-commercial, share-alike). No anonymous bucket [D, V].
 - **Copernicus Data Space quarterly mosaics:** need credentials [D]. Not usable from a client.
 - **Per-scene Sentinel-2 L2A (Element84 earth-search):** current (scenes from 1 Dec 2026 seen [V]), but needs scene search, cloud masking and a many-scene median per area. That is a baker's job, not a client's.
-- **Earth Genome Earth Index V7** (CC-BY 4.0, Aug 2025 to Aug 2026, cloud-masked, UTM per MGRS tile [V]): fresher than WorldCover (2021). Kept as the first upgrade (section 10.9). The tiles overlap and are in UTM, and the licence rests on a third-party page that should be read in full first.
+- **Earth Genome Earth Index V7** (CC-BY 4.0, Aug 2025 to Aug 2026, cloud-masked, UTM per MGRS tile [V]): fresher than WorldCover (2021). **Built in 10.9 as an option** (`s2Source = "earthindex"`, off by default). Licence read in full (the source.coop README, 15 Dec 2026): CC-BY 4.0, "only requires attribution", derived from Copernicus Sentinel-2 data; no other terms. Layout [V]: `https://data.source.coop/earthgenome/earthindeximagery-v7/{MGRS}_2025-08-16_2026-08-16/TCI.tif`, 17,849 tiles (listed into `EarthIndexCatalogueData.g.cs` by `tools/baker/earthindex_catalogue.py`), 10980 px of 10 m, EPSG 326xx/327xx, 512 px blocks, DEFLATE without predictor, overviews /2 /4 /8, nodata 0. **TCI is linear, not sRGB:** TCI = clamp((DN - 1000) / 3000 x 255), reflectance 0.3 = 255 (checked on 14RPP against B04: binned means within 1/255). It clips above reflectance 0.3 (8.6 % of red pixels at Starbase, 45 % on the Nile at /8). Tiles overlap by 9.8 km east and south, and overlapping tiles are independent medoids (14RPP against 14RPQ mean |d| 18/255), so they are cross-faded per texel by ground position (`EarthIndexBlend`). Its own gain against WorldCover, (1.025, 0.942, 0.933), the median of six places by `tools/baker/eitone.py` (spread 0.62..1.77).
 
 Known weakness: WorldCover is a 2021 median. New structures (Starbase since 2021) are missing at 10 m; hand-baked layers cover the places where that matters.
 
@@ -57,7 +57,9 @@ WorldCover also publishes its 10 m land-cover map, where class 80 is permanent w
 | Use | Source |
 |---|---|
 | Everywhere on land | **Copernicus DEM GLO-30** on AWS [V]: 1° tiles, EPSG:4326, float32, DEFLATE with predictor 3, 1024 px blocks, overviews 2/4/8, point-registered (bounds shifted half a pixel). Ocean tiles do not exist (absent = sea). |
-| Later, US | USGS 3DEP 1 m [V]: UTM per project, float32, **LZW** with predictor 3, nodata -999999. Not seamless across projects; the newer S1M product is to check. |
+| US, option (10.9) | USGS 3DEP 1 m [V]: UTM per project (NAD83, EPSG 269xx), float32, **LZW** with predictor 3 (newer, 512 px COGs) or none (older, 256 px tiles), nodata -999999 or -3.4e38, 10 km tiles with 6 m overlap. Found through the TNM Access API (bbox query, about 1 s; download URL, bbox, publication date). The seamless S1M product (Albers, 10 km tiles) was checked and not used: partial coverage (none at Starbase or Houston). Built as `onDemandHeights3dep` (off), L11..L15, priority 60. |
+
+**Vertical datum (10.9).** 3DEP heights are NAVD88; GLO-30 is EGM2008; the Starbase hand bake sets KSA 0 m = NAVD88 + 0.02 m. D = H_NAVD88 - H_EGM2008 is +0.11 m at Starbase and -0.26..+1.36 m over CONUS (Seattle +1.23, Denver +0.71, Miami -0.03; pyproj GEOID18 and EGM2008, `tools/baker/geoid_table.py`, 0.5 degree table). Rule: KSA = NAVD88 + 0.02 - (D - D_Starbase), so 3DEP matches the hand bake exactly at Starbase and sits a constant 0.13 m (D_Starbase + 0.02) above the same surface in GLO-30's convention elsewhere.
 
 Licence note: the Copernicus DEM licence allows free use with attribution [D]. Whether *redistributing* baked heights is allowed was not confirmed. On-demand fetching by each client avoids the question; shipping baked height pages does not.
 
@@ -252,13 +254,13 @@ A small console tool, `tools/EarthStream.Prefetch`, using the same library and c
 | 10.7 | Out-of-game prefetch client | Offline run against the live sources (asks first if large) |
 | 10.7b | Aerials on demand: source catalogue, C# datum shift, NOAA and NAIP bake, ladder colour matching and feathering | C# against today's Python pages; datum against `datum.py`; seam tests; in game at Starbase (ask Oliver) |
 | 10.8 | Elevation on demand (GLO-30) into the height layer | Against the Python GLO-30 path |
-| 10.9 | More sources: Earth Index V7, NAIP, 3DEP | Per source |
+| 10.9 | More sources: Earth Index V7, NAIP, 3DEP (all off by default) | Offline: MGRS against 25 real tiles, synthetic overlap and zone blends, recorded live pages baked again bit for bit, NAVD88 offset, previews |
 
 Sections 10.1 to 10.4 are offline and need no game. 10.5 is the first that needs an in-game run.
 
 ## 10. Open questions for Oliver
 
-1. WorldCover 2021 (older, simplest) first, or go straight to Earth Index V7 (2025-26, needs UTM, overlapping tiles)? This design says WorldCover first.
+1. WorldCover 2021 (older, simplest) first, or go straight to Earth Index V7 (2025-26, needs UTM, overlapping tiles)? This design says WorldCover first. (10.9: both exist; WorldCover is the default, Earth Index is `s2Source = "earthindex"`.)
 2. Cache defaults: 20 GB pages, 2 GB blocks. Fine?
 3. The local 53 GB 120 m mosaic on D: is no longer needed for the bake (the client fetches the same mosaic). Keep it as an offline reference, or delete it to free D: (now 30 GB free)?
 4. Network fetching on by default for players, or opt-in on first start?
