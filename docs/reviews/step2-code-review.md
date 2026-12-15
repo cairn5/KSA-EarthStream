@@ -396,3 +396,27 @@ Oliver's flight build stays on `onDemandHeights = false` (shipped default), whic
 **Known shortcuts:** no STAC use (the bucket list is baked in, refreshed by the script); no Earth Index in the prefetch tool's `--layers` beyond what `s2Source` in `mod.toml` selects; no 3DEP in the prefetch tool; no S1M; lakes above 0.6 m stay land at their surface; no EarthStream-window line for either source.
 
 **Checks run:** `dotnet build EarthStream.slnx -p:DeployToMods=false` 0 warnings, 0 errors; Bake 145/145 (11 new; the four recorded pages bake again bit for bit), Core 163/163, Driver 111/111 and Predict 74/74 (`dotnet test`); ShaderCheck selftest passed (with a new check of the two keys; `mod.toml` parses with zero warnings). **pytest was not run**: pytest is not installed in any Python on this machine now (3.13, 3.14, miniconda); the three new scripts byte-compile, and no existing Python module was changed. Previews in `D:\KSAData\previews\sources10_9\` (looked at): Earth Index against WorldCover at Starbase, in the 14RPP/14RPQ overlap (no seam), across the 6 E zone line and at Geneva; 3DEP against the hand bake at OLM-A L13 (land median difference 0.000 m, median |d| 0.010 m over 158k texels) and GLO-30, and at the Rio Grande lidar edge with its coverage ramp. Network: roughly 90-100 MB in all (estimate, not metered; under the 120 MB allowed). The game was not run, nothing was deployed, nothing committed.
+
+### Stutter fix (15 Dec, after the overnight build)
+
+**Commits:** b063273, 67a0e21, 802dd76.
+
+**Files:** `src/EarthStream/FrameProbe.cs` (new), `src/EarthStream.Core/Residency/PageSelector.cs`, `src/EarthStream/Streaming/StreamingEngine.cs`, `src/EarthStream/Gpu/VtRuntime.cs`, `src/EarthStream.Bake/Cache/PageCache.cs` (`IsNoDataAtOrAbove`), `src/EarthStream/OnDemand/OnDemandPageSource.cs` (`MayHaveData`), `src/EarthStream.Bake/Layers/AerialLayer.cs` (`MayCover` memo), hooks timed in Heights/Buildings/Clutter, `frameProbe` key, scenario `stutter-low`.
+
+**What was wrong:** at 300 m the camera page selection took ~48 ms on the main thread every frame (19 fps). Measured with `frameProbe = true`: GC pauses 1-3 ms, uploads < 0.1 ms, fetch and bake already off the main thread.
+1. The selection walked every node inside the horizon down to L18, then cut to the 640-page budget. Now best-first by PathMin, stopping at the budget: identical set and threshold (test against the old walk, 720 cases). 48 -> 22 ms.
+2. No-data pages don't count toward the budget, so the walk still descended under them. `MayHaveData` is now false under a no-data marker; the walk is capped at 32x the budget in pops. 22 -> 19.6 ms.
+3. The remaining cost was ~3,900 coverage calls at ~5 us in `AerialLayer.MayCover` (68-point trig footprint). Memoised per key. 19.6 -> ~2.1 ms.
+
+**Result:** stutter-low (300 m, Starbase warm, LC-39A cold): 75-82 fps, EarthStream main thread ~2.3 ms a frame, 1-3 frames over 25 ms per 5 s.
+
+**Review targets:**
+- Best-first equivalence argument: child PathMin <= parent PathMin; the (MaxPages+1)th popped data node's PathMin is the cut.
+- `IsNoDataAtOrAbove` assumes a no-data page has no data anywhere below it. True for "no source covers the page" and "all open water" (water grid shared by all levels). Possibly false for `EncodeDisplay` returning null on a page whose alpha rounds to 0 everywhere, while a child's feathered edge reaches 1/255 (a faint edge lost).
+- The work cap (32x budget) can make the selection coarser than the budget allows if a source's `MayHaveData` is true where `HasPage` is false over large areas.
+
+**Probable bug sites:**
+- `AerialLayer._mayCover`: a ConcurrentDictionary cleared at 2^18 entries. A clear while bake threads read is safe, but the memory is unbounded between clears (fine at 2^18 x ~40 B).
+- `PageSelector.Last*` diagnostics are `[ThreadStatic]`: read from the main thread only.
+
+**Known shortcuts:** `frameProbe` stays in the code (off by default). The remaining ~1 ms of geometry per frame (`GetBounds` per pop) is not optimised.
