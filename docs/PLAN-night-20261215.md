@@ -1,6 +1,6 @@
 # Plan for the night of 15 Dec 2026
 
-Starts when Oliver says go; nothing is scheduled.
+Starts at 23:30 UTC on 15 Dec (Oliver).
 
 Asked for by Oliver after his flight of 21:08-21:23 (main profile, build 8bafa2f): load the ground along the orbit track and out towards the horizon, ahead and behind; the same for night lights; look at water and coasts again; possibly start on steps 4 (props) and 5 (launch sites).
 
@@ -147,6 +147,7 @@ London comes last by this list, although it is a test city: its photos need our 
 
 ## Rules for the night
 
+- Order: 0, A, A2, A3, B, C, C2, C3, D, then the list at the end of these rules. If a piece is stuck, write down why and take the next.
 - Test profile only; nothing goes to the main profile. No flight while a game is running that the run did not start.
 - Each piece: build, full offline check, flight, commit, push to `feature/streaming-engine`. No pull request, no merge.
 - The rule stands: slow loading is fine, hitches are not.
