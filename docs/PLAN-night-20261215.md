@@ -1,5 +1,7 @@
 # Plan for the night of 15 Dec 2026
 
+Starts when Oliver says go; nothing is scheduled.
+
 Asked for by Oliver after his flight of 21:08-21:23 (main profile, build 8bafa2f): load the ground along the orbit track and out towards the horizon, ahead and behind; the same for night lights; look at water and coasts again; possibly start on steps 4 (props) and 5 (launch sites).
 
 ## What the entry showed
@@ -68,6 +70,20 @@ Today: a new page fades in over 8 frames (about 0.1 s at 60 fps, so it reads as 
 **Cost to check:** the blend samples two levels where it used to sample one, over much of the screen. Compare frame time with and without at 300 m, 10 km and 100 km.
 
 **Done when:** in a picture series from 100 km down to 1 km no straight page edge or ring can be seen, no page changes visibly between two pictures 0.1 s apart, and frame time grows by at most 0.3 ms.
+
+## A3. Real terrain anywhere, tested at the Grand Canyon
+
+Oliver, 15 Dec: "are we just grabbing images, or terrain / mesh? I want a test to be the Grand Canyon."
+
+Today: images come from anywhere on Earth. Real ground shape comes only from the hand-baked Starbase heights; everywhere else the game's own 2.4 km height map is the ground. Heights on demand exist but are off: Copernicus GLO-30 (30 m, worldwide, `onDemandHeights`) flew once on the test profile at Starbase; USGS lidar (1 m, where published in the lower 48 states, `onDemandHeights3dep`) has never run in the game.
+
+1. Scenario `grand-canyon`, test profile, both switches on: Mather Point on the South Rim (36.06 N, 112.11 W) from 100 km, 20 km and 3 km, at the rim, and down at the river by Phantom Ranch. First with the stock heights, for a before and after.
+2. Check: rim about 2,170 m and river about 750 m, so a drop of some 1,400 m; walls without steps, spikes or holes; the photo lying on the right slopes; trees and buildings standing on the new ground; the physics ground matching the drawn one.
+3. Check the arrival from afar: the shape must not jump while the craft comes closer. Heights belong in the corridor of A, coarse ones first.
+4. Measure frame time and hitches with heights on.
+5. Find out which parts of the canyon have 1 m lidar.
+
+It stays off by default, and off in the main profile, until Oliver has said yes: new ground can leave craft in saves hanging or buried.
 
 ## B. Night lights along the track
 
