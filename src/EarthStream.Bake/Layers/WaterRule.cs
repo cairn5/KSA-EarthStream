@@ -74,7 +74,7 @@ public sealed class WaterRule
     }
 
     /// <summary>The factor on a lat/lon grid around a box (gutter included), with what it was made from.</summary>
-    public sealed record Grid(int Col0, int Row0, int Width, int Height, float[] Factor, bool[] Land, bool[] Data)
+    public sealed record Grid(int Col0, int Row0, int Width, int Height, float[] Factor)
     {
         /// <summary>Factor at a lat/lon (bilinear between cell centres).</summary>
         public float Sample(double lat, double lon)
@@ -106,24 +106,125 @@ public sealed class WaterRule
         return outp.Any(v => v > 0f) ? outp : null;
     }
 
-    /// <summary>The grid for a lat/lon box: the box plus the largest distance that matters, in whole cells.</summary>
+    /// <summary>Ground metres beyond a cell that its factor depends on (fade, openness rays and stride, data feather).</summary>
+    private static double ReachM => Math.Max(FadeEndM + OpenReachM + (2 * OpenStride + 2) * (GroundFields.MetresPerDegree / CellsPerDegree), DataFeatherM + 3 * (GroundFields.MetresPerDegree / CellsPerDegree));
+
+    /// <summary>Cells per side of a cached chunk of the factor field: 1 x 1 degree (performance pass, 15 Dec).</summary>
+    public const int ChunkCells = CellsPerDegree;
+
+    /// <summary>Most bytes of mixed (not all-0 or all-1) chunks kept in memory; 2.25 MB each.</summary>
+    public long ChunkCacheBytes { get; init; } = 96L * 1024 * 1024;
+
+    /// <summary>One 1 x 1 degree chunk of the factor: an array, or one value everywhere (all land, all open sea).</summary>
+    private sealed record Chunk(float[]? Factor, float Uniform)
+    {
+        public float At(int i) => Factor?[i] ?? Uniform;
+    }
+
+    private readonly ConcurrentDictionary<(int Row, int Col), Lazy<Task<Chunk>>> _chunks = new();
+    private readonly Queue<(int, int)> _chunkOrder = new();
+    private long _chunkBytes;
+
+    /// <summary>Chunks computed so far (a cache miss each), for tests and logs.</summary>
+    public long ChunksComputed => Interlocked.Read(ref _chunksComputed);
+    private long _chunksComputed;
+
+    /// <summary>
+    /// The grid for a lat/lon box: the factor on the cells under the box plus one, assembled from cached 1 x 1 degree
+    /// chunks. Each chunk is computed once, from a window of the chunk plus the largest distance that matters, so its
+    /// values are those any window holding that reach would give (the field is a function of ground position only),
+    /// and every page inside the chunk reuses it instead of casting rays over its own 40 km window.
+    /// </summary>
     public async Task<Grid> GridAsync(LatLonBox box, Func<string, IRangeSource> open, CancellationToken ct)
     {
-        double cell = GroundFields.MetresPerDegree / CellsPerDegree;
-        double reach = Math.Max(FadeEndM + OpenReachM + (2 * OpenStride + 2) * cell, DataFeatherM + 3 * cell);
-        double dLat = reach / GroundFields.MetresPerDegree;
-        double latMin = Math.Max(box.LatMin - dLat, -90.0), latMax = Math.Min(box.LatMax + dLat, 90.0);
-        double cosMin = Math.Max(Math.Cos(Math.Max(Math.Abs(latMin), Math.Abs(latMax)) * Math.PI / 180.0), 0.01);
-        double dLon = reach / (GroundFields.MetresPerDegree * cosMin);
-        double lonMin = box.LonMin - dLon, lonMax = box.LonMax + dLon;
-        if (lonMax - lonMin >= 360.0) { lonMin = -180.0; lonMax = 180.0; }
-        int col0 = (int)Math.Floor((lonMin + 180.0) * CellsPerDegree), col1 = (int)Math.Ceiling((lonMax + 180.0) * CellsPerDegree);
-        int row0 = (int)Math.Floor((90.0 - latMax) * CellsPerDegree), row1 = (int)Math.Ceiling((90.0 - latMin) * CellsPerDegree);
+        int col0 = (int)Math.Floor((box.LonMin + 180.0) * CellsPerDegree - 0.5) - 1;
+        int col1 = (int)Math.Floor((box.LonMax + 180.0) * CellsPerDegree - 0.5) + 2;
+        int row0 = (int)Math.Floor((90.0 - box.LatMax) * CellsPerDegree - 0.5) - 1;
+        int row1 = (int)Math.Floor((90.0 - box.LatMin) * CellsPerDegree - 0.5) + 2;
         row0 = Math.Max(row0, 0);
         row1 = Math.Min(row1, 180 * CellsPerDegree);
         int w = col1 - col0, h = row1 - row0;
-        if ((long)w * h > 6000L * 6000L) throw new InvalidOperationException($"water grid {w} x {h} for {box} is too large");
+        if ((long)w * h > 6000L * 6000L || w <= 0 || h <= 0) throw new InvalidOperationException($"water grid {w} x {h} for {box} is too large");
+        int cr0 = FloorDiv(row0, ChunkCells), cr1 = FloorDiv(row1 - 1, ChunkCells);
+        int cc0 = FloorDiv(col0, ChunkCells), cc1 = FloorDiv(col1 - 1, ChunkCells);
+        var tasks = new Dictionary<(int, int), Task<Chunk>>();
+        for (int cr = cr0; cr <= cr1; cr++)
+            for (int cc = cc0; cc <= cc1; cc++)
+                tasks[(cr, cc)] = ChunkAsync(cr, ((cc % 360) + 360) % 360, open, ct);
+        await Task.WhenAll(tasks.Values).ConfigureAwait(false);
+        var factor = new float[w * h];
+        foreach (var ((cr, cc), t) in tasks)
+        {
+            var chunk = t.Result;
+            int r0 = Math.Max(row0, cr * ChunkCells), r1 = Math.Min(row1, (cr + 1) * ChunkCells);
+            int c0 = Math.Max(col0, cc * ChunkCells), c1 = Math.Min(col1, (cc + 1) * ChunkCells);
+            for (int r = r0; r < r1; r++)
+            {
+                int src = (r - cr * ChunkCells) * ChunkCells, dst = (r - row0) * w;
+                for (int c = c0; c < c1; c++) factor[dst + c - col0] = chunk.At(src + c - cc * ChunkCells);
+            }
+        }
+        return new Grid(col0, row0, w, h, factor);
+    }
 
+    private Task<Chunk> ChunkAsync(int cr, int cc, Func<string, IRangeSource> open, CancellationToken ct)
+    {
+        var lazy = _chunks.GetOrAdd((cr, cc), k => new Lazy<Task<Chunk>>(() => ComputeChunkAsync(k.Row, k.Col, open)));
+        var t = lazy.Value;
+        if (t.IsFaulted || t.IsCanceled) _chunks.TryRemove(new KeyValuePair<(int, int), Lazy<Task<Chunk>>>((cr, cc), lazy));
+        return t.WaitAsync(ct);
+    }
+
+    private async Task<Chunk> ComputeChunkAsync(int cr, int cc, Func<string, IRangeSource> open)
+    {
+        Interlocked.Increment(ref _chunksComputed);
+        double cell = GroundFields.MetresPerDegree / CellsPerDegree;
+        double reach = ReachM;
+        int mr = (int)Math.Ceiling(reach / cell) + 1;
+        int row0 = Math.Max(cr * ChunkCells - mr, 0), row1 = Math.Min((cr + 1) * ChunkCells + mr, 180 * CellsPerDegree);
+        double latA = 90.0 - (double)row0 / CellsPerDegree, latB = 90.0 - (double)row1 / CellsPerDegree;
+        double cosMin = Math.Max(Math.Cos(Math.Max(Math.Abs(latA), Math.Abs(latB)) * Math.PI / 180.0), 0.01);
+        int mc = (int)Math.Ceiling(reach / (cell * cosMin)) + 1;
+        int col0 = cc * ChunkCells - mc, col1 = (cc + 1) * ChunkCells + mc;
+        // Shared by every page that needs it, so not cancelled by any one of them.
+        var window = await WindowFactorAsync(row0, row1, col0, col1, open, CancellationToken.None).ConfigureAwait(false);
+        int w = col1 - col0;
+        int rOff = cr * ChunkCells - row0, cOff = mc;
+        int rows = Math.Min(ChunkCells, row1 - cr * ChunkCells);
+        var f = new float[ChunkCells * ChunkCells];
+        float first = window[rOff * w + cOff];
+        bool uniform = true;
+        for (int r = 0; r < ChunkCells; r++)
+        {
+            int rr = Math.Min(r, rows - 1);
+            for (int c = 0; c < ChunkCells; c++)
+            {
+                float v = window[(rOff + rr) * w + cOff + c];
+                f[r * ChunkCells + c] = v;
+                uniform &= v == first;
+            }
+        }
+        if (uniform) return new Chunk(null, first);
+        lock (_chunkOrder)
+        {
+            _chunkOrder.Enqueue((cr, cc));
+            _chunkBytes += f.Length * sizeof(float);
+            while (_chunkBytes > ChunkCacheBytes && _chunkOrder.Count > 1)
+            {
+                // Every queued entry added one chunk's bytes. A key queued twice (evicted, then computed again) loses
+                // its newer entry early; it is computed once more when next needed.
+                _chunks.TryRemove(_chunkOrder.Dequeue(), out _);
+                _chunkBytes -= f.Length * sizeof(float);
+            }
+        }
+        return new Chunk(f, 0f);
+    }
+
+    /// <summary>The factor on a window of the fixed grid (rows [row0, row1), columns [col0, col1), columns may pass +-180).</summary>
+    private async Task<float[]> WindowFactorAsync(int row0, int row1, int col0, int col1, Func<string, IRangeSource> open, CancellationToken ct)
+    {
+        int w = col1 - col0, h = row1 - row0;
+        if ((long)w * h > 6000L * 6000L) throw new InvalidOperationException($"water window {w} x {h} at row {row0}, column {col0} is too large");
         var land = new bool[w * h];
         var data = new bool[w * h];
         // Land: the map tiles under the window, each read once at its 1/750-degree level.
@@ -173,7 +274,7 @@ public sealed class WaterRule
             if (dNo != null) f *= GroundFields.Smoothstep(0.0, DataFeatherM, dNo[i]);
             factor[i] = f;
         }
-        return new Grid(col0, row0, w, h, factor, land, data);
+        return factor;
     }
 
     /// <summary>

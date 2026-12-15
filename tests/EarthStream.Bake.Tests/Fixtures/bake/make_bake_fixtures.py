@@ -54,8 +54,8 @@ NOAA_PATH = "D:/KSAData/raw/imagery/noaa_14632/2022_684000e_2877000n_orthomosaic
 # (name, source, page key, why)
 PAGES = [
     ("wc_starbase_L12", "worldcover", "f3/L12/1790_1041", "OLM-A; straddles tiles N25W098 and N26W098; mip 0, 2x2 sub-samples"),
-    ("wc_starbase_L10", "worldcover", "f3/L10/448_261", "coast south-east of Starbase; overview level 1, 4x4 sub-samples"),
-    ("wc_jorat_L11", "worldcover", "f4/L11/1987_910", "farmland and forest north of Lake Geneva, 46.55 N (4326 longitude stretch 1.45); mip 0, 3x3"),
+    ("wc_starbase_L10", "worldcover", "f3/L10/448_261", "coast south-east of Starbase; overview level 2, 2x2 sub-samples (on-demand coarse rule)"),
+    ("wc_jorat_L11", "worldcover", "f4/L11/1987_910", "farmland and forest north of Lake Geneva, 46.55 N (4326 longitude stretch 1.45); overview level 1, 2x2"),
     ("s2m_starbase_L8", "s2mosaic", "f3/L8/111_65", "Starbase, zone 14R, three band files"),
     ("s2m_geneva_L8", "s2mosaic", "f4/L8/250_115", "straddles UTM zones 31T and 32T at 6 E"),
 ]

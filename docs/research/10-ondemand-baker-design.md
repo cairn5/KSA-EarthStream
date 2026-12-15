@@ -203,6 +203,8 @@ The Python baker gets a twin of this path for checking (`tools/baker`, a `worldc
 
 Not ported in the first build: per-layer colour fit (`colourfit.py`), coverage feathering (the layer is global, so it has no edge), clutter masks (`tools/clutter`; stock clutter stays as it is outside the hand-baked sites). Each is listed as a known shortcut in the review file.
 
+**Overview choice (as built, after the first in-game run fetched about 1.5 MB per page):** the on-demand bake does not use the offline rule (S = min(ceil f, 4) sub-samples on the level that makes their spacing at most a pixel, which reads a level 2-4x finer than the texel). It takes the coarsest overview whose pixel is at most the texel, m = floor(log2 f), with S = ceil(f / 2^m) (1 or 2) bilinear sub-samples (`Resampler.ChooseFilterCoarse`, twin `choose_filter_coarse`). Previews at L10 and L11 north of Lake Geneva are slightly softer with no visible aliasing. Imagery bytes per page, 3 x 3 pages there, each range counted once: L9 2.96 -> 1.45 MB, L10 3.45 -> 1.43, L11 1.85 -> 0.92, L8 and L12 unchanged (0.54, 1.22; f < 2 there). The 120 m mosaic at L9 would cost 0.30 MB but looks clearly worse (soft, another season, straight-edged artefacts on the lake), so WorldCover stays from L9. WorldCover blocks are 1024 px at every overview, so a block serves many neighbouring pages; per-page cost over a whole area is lower than these 3 x 3 figures.
+
 ## 5. Fetching and caching
 
 - **HTTP.** One shared `HttpClient`, HTTP/1.1 range requests, a concurrency cap (default 6), timeouts, retries with backoff on 5xx and network errors, no retry on 4xx. Generic User-Agent naming the mod, nothing about the player. A missing 1° tile (404) is recorded as "no data" for the session.

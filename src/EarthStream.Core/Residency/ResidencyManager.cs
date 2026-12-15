@@ -331,6 +331,25 @@ public sealed class ResidencyManager : IResidencyView, IDisposable
     /// <summary>Pages waiting for a ready event.</summary>
     public int DeferredCount => _deferred.Count;
 
+    private WantedSet? _lastWanted;
+
+    /// <summary>
+    /// Main thread: the pages that wait for a ready event and were wanted in the last <see cref="Update"/>, with their
+    /// priorities there: what the camera (and the merged predictor pages, due later) is waiting on from the on-demand
+    /// baker. Appends to <paramref name="output"/>; returns how many.
+    /// </summary>
+    public int CollectWaitingOnBakes(List<(PageKey Key, PagePriority Priority)> output)
+    {
+        if (_lastWanted == null || _deferred.Count == 0) return 0;
+        int n = 0;
+        foreach (ulong k in _deferred.Keys)
+        {
+            var key = PageKey.FromTrustedValue(k);
+            if (_lastWanted.TryGetPriority(key, out var p)) { output.Add((key, p)); n++; }
+        }
+        return n;
+    }
+
     /// <summary>
     /// Main thread: the source can now produce <paramref name="key"/> (an on-demand bake finished, or found there is no
     /// data). The key and every deferred page below it (whose composite or fill waited on it) become request
@@ -389,6 +408,7 @@ public sealed class ResidencyManager : IResidencyView, IDisposable
     {
         Frame++;
         _update.Reset(Frame);
+        _lastWanted = wanted;
 
         CollectCandidates(wanted);
         IssueRequests();

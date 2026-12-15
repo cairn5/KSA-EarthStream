@@ -17,7 +17,9 @@ namespace EarthStream.OnDemand;
 /// have covered descendants) and the coverage within them.</para>
 /// <para><b>Load</b>: a cached page decodes as Loaded; a no-data marker or a session failure is Missing (the layers below
 /// show); anything else asks the scheduler for a bake (camera lane, or look-ahead when the load itself is a predictor
-/// request: <see cref="PageLoader.CurrentLoadPriority"/>) and answers Deferred.</para>
+/// request: <see cref="PageLoader.CurrentLoadPriority"/>, with the request's screen error so camera bakes follow the
+/// residency's order) and answers Deferred. The camera lane is then kept in step with the view by
+/// <see cref="OnDemandRuntime.Pump"/> (<see cref="BakeScheduler.SetCameraWants"/>).</para>
 /// <para>Fail-soft: an exception anywhere in here switches the whole on-demand tier off for the session (one log
 /// line, through <paramref name="fail"/>); the source then has no pages and the local and stock imagery stays.</para>
 /// </remarks>
@@ -86,7 +88,7 @@ internal sealed class OnDemandPageSource(IOnDemandLayer layer, PageCache cache, 
 
             PagePriority priority = PageLoader.CurrentLoadPriority;
             bool ahead = priority.DueSeconds > 0 && double.IsFinite(priority.DueSeconds);
-            scheduler.Request(layer.Name, key, ahead ? BakeLane.Lookahead : BakeLane.Camera, ahead ? priority.DueSeconds : 0);
+            scheduler.Request(layer.Name, key, ahead ? BakeLane.Lookahead : BakeLane.Camera, ahead ? priority.DueSeconds : 0, priority.ScreenError);
             Interlocked.Increment(ref _misses);
             return PageLoadStatus.Deferred;
         }

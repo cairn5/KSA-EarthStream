@@ -16,9 +16,9 @@
   "https://sentinel-s2-l2a-mosaic-120.s3.amazonaws.com/2020/7/12/32T/B02.tif": "s2m_2020_7_12_32T_B02.gtif"
  },
  "fetched": {
-  "bytes": 13099220,
-  "requests": 47,
-  "seconds": 27.0
+  "bytes": 15655124,
+  "requests": 34,
+  "seconds": 18.8
  },
  "pages": [
   {
@@ -77,7 +77,7 @@
    "level": 10,
    "x": 448,
    "y": 261,
-   "why": "coast south-east of Starbase; overview level 1, 4x4 sub-samples",
+   "why": "coast south-east of Starbase; overview level 2, 2x2 sub-samples (on-demand coarse rule)",
    "tone": {
     "gain": 3.2,
     "black": [
@@ -93,15 +93,15 @@
    "plans": [
     {
      "raster": "https://esa-worldcover-s2.s3.eu-central-1.amazonaws.com/rgbnir/2021/N25/ESA_WorldCover_10m_2021_v200_N25W098_S2RGBNIR.tif",
-     "sub": 4,
-     "mip": 1,
+     "sub": 2,
+     "mip": 2,
      "kernel": "linear",
      "footprint": 5.518354754906596,
-     "level": 1,
-     "r_lo": 302,
-     "r_hi": 918,
-     "c_lo": 5224,
-     "c_hi": 5937
+     "level": 2,
+     "r_lo": 149,
+     "r_hi": 461,
+     "c_lo": 2610,
+     "c_hi": 2970
     }
    ]
   },
@@ -113,7 +113,7 @@
    "level": 11,
    "x": 1987,
    "y": 910,
-   "why": "farmland and forest north of Lake Geneva, 46.55 N (4326 longitude stretch 1.45); mip 0, 3x3",
+   "why": "farmland and forest north of Lake Geneva, 46.55 N (4326 longitude stretch 1.45); overview level 1, 2x2",
    "tone": {
     "gain": 3.2,
     "black": [
@@ -129,15 +129,15 @@
    "plans": [
     {
      "raster": "https://esa-worldcover-s2.s3.eu-central-1.amazonaws.com/rgbnir/2021/N46/ESA_WorldCover_10m_2021_v200_N46E006_S2RGBNIR.tif",
-     "sub": 3,
-     "mip": 0,
+     "sub": 2,
+     "mip": 1,
      "kernel": "linear",
      "footprint": 2.939600084189815,
-     "level": 0,
-     "r_lo": 5229,
-     "r_hi": 5655,
-     "c_lo": 8199,
-     "c_hi": 9045
+     "level": 1,
+     "r_lo": 2613,
+     "r_hi": 2829,
+     "c_lo": 4098,
+     "c_hi": 4524
     }
    ]
   },
@@ -240,15 +240,15 @@
    "plans": [
     {
      "raster": "noaa_14632",
-     "sub": 3,
-     "mip": 0,
+     "sub": 2,
+     "mip": 1,
      "kernel": "linear",
      "footprint": 2.8768326017008565,
-     "level": 0,
-     "r_lo": 908,
-     "r_hi": 1628,
-     "c_lo": 2241,
-     "c_hi": 2992
+     "level": 1,
+     "r_lo": 452,
+     "r_hi": 816,
+     "c_lo": 1119,
+     "c_hi": 1498
     }
    ],
    "path": "D:/KSAData/raw/imagery/noaa_14632/2022_684000e_2877000n_orthomosaic.tif"

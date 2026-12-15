@@ -7,6 +7,7 @@ using EarthStream.Bake.Schedule;
 using EarthStream.Config;
 using EarthStream.Core;
 using EarthStream.Core.Residency;
+using EarthStream.Core.Streaming;
 using EarthStream.Streaming;
 
 namespace EarthStream.OnDemand;
@@ -46,6 +47,11 @@ internal static class OnDemandRuntime
     private static volatile string? _deleting;
     private static PrefetchSet? _lastLookahead;
     private static readonly List<PageReady> Ready = new();
+    private static readonly List<(PageKey Key, PagePriority Priority)> Waiting = new();
+    private static int _pumpFrame;
+
+    /// <summary>Frames between camera-wants updates to the scheduler (each walks the residency's deferred pages).</summary>
+    private const int CameraWantsEveryFrames = 6;
 
     public static string Status { get; private set; } = "off";
 
@@ -185,7 +191,8 @@ internal static class OnDemandRuntime
 
     /// <summary>
     /// Main thread, every frame the engine runs: ready events to the residency (each brings its deferred page and
-    /// descendants back), a pending flush (after a delete or a failure), and the predictor's newest plan to the
+    /// descendants back), a pending flush (after a delete or a failure), every few frames the pages the camera waits on
+    /// to the camera lane (<see cref="BakeScheduler.SetCameraWants"/>), and the predictor's newest plan to the
     /// look-ahead lane.
     /// </summary>
     public static void Pump(StreamingEngine engine, CoverageFillSource source, in PrefetchInput prefetch)
@@ -205,6 +212,16 @@ internal static class OnDemandRuntime
             scheduler.DrainReady(Ready);
             foreach (PageReady r in Ready) engine.Residency.NotifyReady(r.Key);
             ReadyEvents += Ready.Count;
+
+            // The camera lane follows the view: what the residency waits on now, in its order; the rest is dropped.
+            if (++_pumpFrame >= CameraWantsEveryFrames)
+            {
+                _pumpFrame = 0;
+                Waiting.Clear();
+                engine.Residency.CollectWaitingOnBakes(Waiting);
+                var nadir = Gpu.VtRuntime.Nadir; // last frame's; the chain under the camera bakes first
+                scheduler.SetCameraWants(Waiting, nadir.Face >= 0 ? (nadir.Face, nadir.U, nadir.V) : null);
+            }
 
             if (prefetch.Set is { } set && !ReferenceEquals(set, _lastLookahead))
             {

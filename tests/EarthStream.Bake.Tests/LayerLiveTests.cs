@@ -51,9 +51,11 @@ public static class LayerLiveTests
     [Test]
     public static void LayerRecordFixtures()
     {
-        if (Environment.GetEnvironmentVariable("ES_RECORD") != "1") { Console.WriteLine("      ES_RECORD is not 1: skipped"); return; }
+        string? mode = Environment.GetEnvironmentVariable("ES_RECORD");
+        if (mode is not ("1" or "water")) { Console.WriteLine("      ES_RECORD is not 1 or water: skipped"); return; }
         string outDir = Path.Combine(LayerHarness.RepoRoot(), "tests", "EarthStream.Bake.Tests", "Fixtures", "layers");
         using var fetcher = LayerLive.Fetcher();
+        if (mode == "water") { RecordWater(fetcher, outDir); return; } // ES_RECORD=water: only water_starbase.esrec
         // Sentinel-2 L11 pages under the ladder window of the scenario pages (saved as pages, not as source bytes).
         var s2ctx = new LayerTestContext(fetcher.Open);
         var s2 = new Sentinel2Layer();
@@ -68,17 +70,24 @@ public static class LayerLiveTests
             var page = s2.BakeAsync(pk, s2ctx, default).GetAwaiter().GetResult();
             if (page != null) File.WriteAllBytes(Path.Combine(outDir, $"ondemand_s2_f{pk.Face}_L{pk.Level}_{pk.X}_{pk.Y}.espg"), page.Blob);
         }
-        // The water rule's reads (land cover map tiles and RGBNIR tile probes) for the scenario pages.
-        var rec = new RangeRecorder();
-        var water = new WaterRule();
-        foreach (var k in new[] { Scenario.Olm16, Scenario.Olm16East, Scenario.Olm16Sibling, Scenario.Align16, Scenario.Olm15, Scenario.Olm14, Scenario.Olm12, Scenario.Coast10, Scenario.Coast9 })
-            water.PageFactorAsync(k, u => rec.Wrap(u, fetcher.Open), default).GetAwaiter().GetResult();
-        rec.Save(Path.Combine(outDir, "water_starbase.esrec"));
+        var rec = RecordWater(fetcher, outDir);
         // The Python NOAA page for the alignment test.
         var ak = Scenario.Align16;
         var py = PythonNoaaPage(ak);
         if (py != null) File.WriteAllBytes(Path.Combine(outDir, $"py_noaa2022_f{ak.Face}_L16_{ak.X}_{ak.Y}.espg"), PackFormat.EncodeRgba(py));
         Console.WriteLine($"      {l11.Count} Sentinel-2 L11 pages; water recorded {rec.Bytes / 1e6:F2} MB; fetcher upstream requests {fetcher.UpstreamRequests}");
+    }
+
+    /// <summary>The water rule's reads (land cover map tiles and RGBNIR tile probes) for the scenario pages.</summary>
+    private static RangeRecorder RecordWater(Net.RangeFetcher fetcher, string outDir)
+    {
+        var rec = new RangeRecorder();
+        var water = new WaterRule();
+        foreach (var k in new[] { Scenario.Olm16, Scenario.Olm16East, Scenario.Olm16Sibling, Scenario.Align16, Scenario.Olm15, Scenario.Olm14, Scenario.Olm12, Scenario.Coast10, Scenario.Coast9 })
+            water.PageFactorAsync(k, u => rec.Wrap(u, fetcher.Open), default).GetAwaiter().GetResult();
+        rec.Save(Path.Combine(outDir, "water_starbase.esrec"));
+        Console.WriteLine($"      water recorded {rec.Bytes / 1e6:F2} MB, {water.ChunksComputed} chunks");
+        return rec;
         // The NOAA crop (noaa14632_684000e_2877000n_crop.gtif) is made from the local tile by tools/baker/layer_fixtures.py.
     }
 
@@ -106,6 +115,62 @@ public static class LayerLiveTests
         public Task<BakedPage?> BakeAsync(PageKey key, IBakeContext context, CancellationToken ct) => inner.GetPageAsync(name, key, ct);
     }
 
+    // ---- bytes per page ---------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// ES_BYTES=1: bytes the Sentinel-2 layer reads per page (3 x 3 pages per level, round ES_BYTES_AT="lat,lon", default
+    /// farmland north of Lake Geneva), split into imagery and the water rule's land cover map. "Unique" counts a byte
+    /// range once however many pages read it (the range cache is keyed by exact range, so that is what is fetched with a
+    /// cold cache); "summed" is what the pages would fetch one by one. ES_BYTES_MOSAIC_MAX sets the mosaic's last level.
+    /// </summary>
+    [Test]
+    public static void LayerBytesPerPage()
+    {
+        if (Environment.GetEnvironmentVariable("ES_BYTES") != "1") { Console.WriteLine("      ES_BYTES is not 1: skipped"); return; }
+        var at = (Environment.GetEnvironmentVariable("ES_BYTES_AT") ?? "46.58,6.70").Split(',').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+        int mosaicMax = int.Parse(Environment.GetEnvironmentVariable("ES_BYTES_MOSAIC_MAX") ?? "8");
+        var levels = (Environment.GetEnvironmentVariable("ES_BYTES_LEVELS") ?? "8,9,10,11,12").Split(',').Select(int.Parse);
+        using var fetcher = LayerLive.Fetcher();
+        foreach (int level in levels)
+        {
+            var reads = new System.Collections.Concurrent.ConcurrentBag<(string Url, long Offset, int Length)>();
+            var ctx = new LayerTestContext(u => new CountingSource(fetcher.Open(u), (o, l) => reads.Add((u, o, l))));
+            var layer = new Sentinel2Layer(Sentinel2Layer.Catalogue(mosaicMax));
+            var c = PageAt(level, at[0], at[1]);
+            int pages = 0;
+            var sw = Stopwatch.StartNew();
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++)
+                    if (layer.BakeAsync(new PageKey(c.Face, level, c.X + dx, c.Y + dy), ctx, default).GetAwaiter().GetResult() != null) pages++;
+            var all = reads.ToList();
+            bool IsMap(string u) => u.Contains("_Map.tif", StringComparison.Ordinal);
+            double U(bool map) => all.Where(r => IsMap(r.Url) == map).Distinct().Sum(r => (double)r.Length) / 9 / 1e6;
+            double S(bool map) => all.Where(r => IsMap(r.Url) == map).Sum(r => (double)r.Length) / 9 / 1e6;
+            Console.WriteLine($"      L{level} ({(level <= mosaicMax ? "mosaic" : "WorldCover")}, rule {(Baking.Resampler.UseOfflineRuleForTests ? "offline" : "coarse")}): {pages}/9 pages, imagery {U(false):F2} MB/page unique ({S(false):F2} summed), map {U(true):F2} MB/page, {sw.ElapsedMilliseconds} ms");
+        }
+    }
+
+    private sealed class CountingSource(IRangeSource inner, Action<long, int> onRead) : IRangeSource
+    {
+        public string Id => inner.Id;
+        public long? Length => inner.Length;
+
+        public async ValueTask<ReadOnlyMemory<byte>> ReadAsync(long offset, int length, CancellationToken ct = default)
+        {
+            var m = await inner.ReadAsync(offset, length, ct).ConfigureAwait(false);
+            onRead(offset, m.Length);
+            return m;
+        }
+    }
+
+    [Test]
+    public static void LayerBytesPerPageOfflineRule()
+    {
+        if (Environment.GetEnvironmentVariable("ES_BYTES_OFFLINE") != "1") { Console.WriteLine("      ES_BYTES_OFFLINE is not 1: skipped"); return; }
+        Baking.Resampler.UseOfflineRuleForTests = true;
+        try { LayerBytesPerPage(); } finally { Baking.Resampler.UseOfflineRuleForTests = false; }
+    }
+
     // ---- previews -------------------------------------------------------------------------------------------------
 
     private sealed record PreviewArea(string Name, string Layer, int Level, double Lat, double Lon, int Radius);
@@ -123,6 +188,9 @@ public static class LayerLiveTests
         new("s2_geneva_L10", "s2", 10, 46.45, 6.65, 0),
         new("s2_geneva_L12", "s2", 12, 46.50, 6.63, 0),
         new("s2_canaveral_L10", "s2", 10, 28.47, -80.56, 0),
+        new("s2_jorat_L9", "s2", 9, 46.58, 6.70, 1),
+        new("s2_jorat_L10", "s2", 10, 46.58, 6.70, 1),
+        new("s2_jorat_L11", "s2", 11, 46.58, 6.70, 1),
     ];
 
     [Test]
@@ -133,7 +201,9 @@ public static class LayerLiveTests
         string root = Environment.GetEnvironmentVariable("ES_PREVIEW_DIR") ?? @"D:\KSAData\previews\bake10_7b\raw";
         using var fetcher = LayerLive.Fetcher();
         var ctx = new LayerTestContext(fetcher.Open);
-        var s2 = new Sentinel2Layer();
+        bool offline = Environment.GetEnvironmentVariable("ES_PREVIEW_OFFLINE_RULE") == "1";
+        Baking.Resampler.UseOfflineRuleForTests = offline;
+        var s2 = offline ? new Sentinel2Layer(Sentinel2Layer.Catalogue(8)) : new Sentinel2Layer();
         var aerial = new AerialLayer();
         ctx.Layers[s2.Name] = s2;
         ctx.Layers[aerial.Name] = aerial;

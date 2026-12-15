@@ -1,3 +1,4 @@
+using EarthStream.Bake.Baking;
 using EarthStream.Bake.Layers;
 using EarthStream.Core;
 using static EarthStream.Bake.Tests.LayerLiveTests;
@@ -172,5 +173,44 @@ public static class AerialLayerTests
         var far = PageAt(16, 26.4, -97.3); // inside project 14632, but not the fixture's tile
         Assert.True(StarbaseFixture.Layer(false).BakeAsync(far, ctx, default).GetAwaiter().GetResult() == null);
         Assert.False(StarbaseFixture.Layer(false).MayCover(PageAt(16, 48.0, 2.0)));
+    }
+
+    /// <summary>A NAIP-like source whose file lookup always fails transiently (the STAC search down).</summary>
+    private sealed class FailingSource : IAerialSource
+    {
+        public string Kind => "naip";
+        public string Name => "naipdown";
+        public double PixelMetres => 0.6;
+        public string Attribution => "test";
+        public bool MayCover(LatLonBox box) => true;
+        public Task<IReadOnlyList<AerialFile>> FilesAsync(LatLonBox box, CancellationToken ct) =>
+            throw new SourceUnavailableException("stac://test", false, "NAIP STAC search failed: 502");
+    }
+
+    /// <summary>
+    /// A failing source below NOAA (performance pass, 15 Dec): the page is not failed when NOAA covers every kept texel,
+    /// and is retried (transient) when it does not; with nothing else to show the failure is the page's.
+    /// </summary>
+    [Test]
+    public static void AerialFailingLowerSourceFallsBack()
+    {
+        // The rule itself: transmission left by the sources above, on texels the water rule keeps.
+        int n = P * P;
+        var full = Enumerable.Repeat(1f, n).ToArray();
+        var half = Enumerable.Repeat(0.5f, n).ToArray();
+        var water = Enumerable.Repeat(1f, n).ToArray();
+        Assert.True(AerialLayer.CoveredAbove(1, [(0, full)], water), "an opaque source above covers it");
+        Assert.False(AerialLayer.CoveredAbove(1, [(0, half)], water), "a half-transparent source above does not");
+        Assert.True(AerialLayer.CoveredAbove(0, [(1, half)], new float[n]), "open water everywhere: nothing to cover");
+        Assert.False(AerialLayer.CoveredAbove(0, [(1, full)], water), "only sources above count");
+
+        // On the fixture: NOAA's crop is too small to be opaque anywhere, so the failure surfaces as transient.
+        var ctx = StarbaseFixture.Context();
+        var layer = new AerialLayer(new AerialCatalogue([StarbaseFixture.Noaa(), new FailingSource()], []));
+        var e = Assert.Throws<SourceUnavailableException>(() => layer.BakeAsync(Scenario.Olm16, ctx, default).GetAwaiter().GetResult());
+        Assert.False(e.Permanent, "retried later, not remembered as no data");
+        // Only the failing source: nothing to show yet, the failure is the page's.
+        var alone = new AerialLayer(new AerialCatalogue([new FailingSource()], []));
+        Assert.Throws<SourceUnavailableException>(() => alone.BakeAsync(Scenario.Olm16, ctx, default).GetAwaiter().GetResult());
     }
 }

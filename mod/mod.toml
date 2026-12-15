@@ -107,7 +107,7 @@ blockCacheMaxGB = 2.0
 # Simultaneous HTTP range requests per cache group, 1..32.
 fetchConcurrency = 6
 # Bake worker threads, 1..8 (below normal priority, separate from ioThreads).
-bakeThreads = 2
+bakeThreads = 4
 # true = no network: only pages already in the cache show (also a checkbox in the on-demand window).
 fetchOffline = false
 

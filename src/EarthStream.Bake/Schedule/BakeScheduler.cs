@@ -4,6 +4,7 @@ using EarthStream.Bake.Cache;
 using EarthStream.Bake.Layers;
 using EarthStream.Core;
 using EarthStream.Core.Packs;
+using EarthStream.Core.Streaming;
 
 namespace EarthStream.Bake.Schedule;
 
@@ -65,9 +66,13 @@ public readonly record struct BakeCounters(int Queued, int InFlight, long Baked,
 /// writing into the <see cref="PageCache"/> and reporting each finished page as a <see cref="PageReady"/> event that the
 /// main thread drains (<see cref="DrainReady"/>).
 /// <para>
-/// <b>Order.</b> Lane first (camera, then look-ahead, then external), then level (coarse first, so a parent exists
-/// before its children), then need time, then arrival. A request for a page already waiting moves it up if the new
-/// lane or need time is more urgent; a page already baking is not asked twice.
+/// <b>Order.</b> Lane first (camera, then look-ahead, then external). Camera lane: due time (0.5 s buckets), then screen
+/// error, largest first, then level, coarse first; only the ancestor chain of a camera page is forced ahead of it (the
+/// ancestors carry its error), not every coarse page of the wanted set (performance pass, 15 Dec: coarse-first over the
+/// whole set starved the page under the camera). <see cref="SetCameraWants"/> keeps the lane equal to what the camera
+/// waits on now, puts the chain under the camera's nadir first, and drops the rest. Other lanes: level (coarse first), then need time, then arrival. A request for a
+/// page already waiting moves it up if the new lane, need time or error is more urgent; a page already baking is not
+/// asked twice.
 /// </para>
 /// <para>
 /// <b>Outcomes.</b> A page goes into the cache and raises a ready event; "no data" (the layer returned null, or a
@@ -93,13 +98,16 @@ public sealed class BakeScheduler : IDisposable
 {
     private enum JobState { Queued, Delayed, InFlight }
 
-    private sealed class Job(int layer, PageKey key, BakeLane lane, double need, long sequence)
+    private sealed class Job(int layer, PageKey key, BakeLane lane, double need, float error, long sequence)
     {
         public readonly int Layer = layer;
         public readonly PageKey Key = key;
         public BakeLane Lane = lane;
         public double Need = need;
+        /// <summary>Screen error (pixels per texel) of the camera page this bake serves; larger is more urgent.</summary>
+        public float Error = error;
         public long Sequence = sequence;
+        public readonly long Created = Stopwatch.GetTimestamp();
         public int Attempts;
         public long NotBefore; // Stopwatch ticks, for Delayed
         public JobState State = JobState.Queued;
@@ -113,12 +121,27 @@ public sealed class BakeScheduler : IDisposable
             if (ReferenceEquals(a, b)) return 0;
             int c = a!.Lane.CompareTo(b!.Lane);
             if (c != 0) return c;
+            if (a.Lane == BakeLane.Camera)
+            {
+                // The residency's own order without its coarse-first rule (PagePriority: due time, then screen error,
+                // largest first); ancestors carry their descendants' error, so a chain bakes coarse to fine.
+                c = DueBucket(a.Need).CompareTo(DueBucket(b.Need));
+                if (c != 0) return c;
+                c = b.Error.CompareTo(a.Error);
+                if (c != 0) return c;
+                c = a.Key.Level.CompareTo(b.Key.Level);
+                if (c != 0) return c;
+                c = a.Need.CompareTo(b.Need);
+                return c != 0 ? c : a.Sequence.CompareTo(b.Sequence);
+            }
             c = a.Key.Level.CompareTo(b.Key.Level);
             if (c != 0) return c;
             c = a.Need.CompareTo(b.Need);
             return c != 0 ? c : a.Sequence.CompareTo(b.Sequence);
         }
     }
+
+    private static long DueBucket(double need) => need <= 0 || double.IsNaN(need) ? 0 : (long)Math.Min(Math.Floor(need / 0.5), 1L << 40);
 
     private sealed class Counters
     {
@@ -188,10 +211,120 @@ public sealed class BakeScheduler : IDisposable
     /// bake starts anyway).
     /// </summary>
     /// <param name="needSeconds">Seconds until the page is needed (0 = now); orders bakes within a lane and level.</param>
-    public bool Request(string layer, PageKey key, BakeLane lane, double needSeconds = 0)
+    /// <param name="screenError">
+    /// Camera lane: the page's screen error (PagePriority.ScreenError, pixels per texel). Camera bakes go by due time,
+    /// then screen error, largest first; the page's uncached ancestors in the layer are queued with the same error,
+    /// so they bake first (coarse to fine), and only they.
+    /// </param>
+    public bool Request(string layer, PageKey key, BakeLane lane, double needSeconds = 0, float screenError = 0)
     {
         if (!_layerIndex.TryGetValue(layer, out int i)) return false;
-        lock (_gate) return RequestLocked(i, key, lane, double.IsFinite(needSeconds) ? Math.Max(0, needSeconds) : 0);
+        double need = double.IsFinite(needSeconds) ? Math.Max(0, needSeconds) : 0;
+        float error = float.IsFinite(screenError) ? Math.Max(0, screenError) : 0;
+        if (lane != BakeLane.Camera)
+            lock (_gate) return RequestLocked(i, key, lane, need, error);
+        var chain = UncachedChain(i, key);
+        lock (_gate)
+        {
+            bool ok = RequestLocked(i, key, lane, need, error);
+            if (ok)
+                foreach (var a in chain)
+                    if (a != key) RequestLocked(i, a, lane, need, error);
+            return ok;
+        }
+    }
+
+    /// <summary>The key and its ancestors down to the layer's coarsest level that are neither cached nor known empty (no lock held).</summary>
+    private List<PageKey> UncachedChain(int i, PageKey key)
+    {
+        var l = _layers[i];
+        var list = new List<PageKey>();
+        for (int lv = key.Level; lv >= l.MinLevel; lv--)
+        {
+            var a = key.AncestorAt(lv);
+            if (lv != key.Level && (_cache.Contains(l.Name, a) || _cache.IsNoData(l.Name, a, l.BakeVersion))) continue;
+            list.Add(a);
+        }
+        return list;
+    }
+
+    /// <summary>Camera bakes not in a new <see cref="SetCameraWants"/> list are kept this long (a Load's request may race the list).</summary>
+    public TimeSpan CameraGrace { get; init; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// Main thread, every few frames: the pages the camera wants now and waits on (the residency's deferred pages that
+    /// are still wanted, with their priorities). The camera lane becomes exactly these pages, each clipped to every
+    /// layer's levels (a page finer than a layer's finest asks for its ancestor at that level) plus their uncached
+    /// ancestors in each layer, ordered by due time then screen error (an ancestor gets the largest error of the pages
+    /// below it, so a chain bakes coarse to fine). Waiting camera bakes the camera no longer wants are dropped (after
+    /// <see cref="CameraGrace"/>); a dropped page that is wanted again comes back through the next list. Pages due later
+    /// (the predictor's, DueSeconds &gt; 0) are left to <see cref="SetLookahead"/>. Look-ahead bakes of wanted pages move
+    /// up to the camera lane.
+    /// </summary>
+    /// <param name="wants">The pages and their priorities (ResidencyManager.CollectWaitingOnBakes).</param>
+    /// <param name="focus">
+    /// The point under the camera (face, u, v), or null. Wanted pages that contain it bake before everything else,
+    /// coarse to fine: at the measured ~1.8 MB/s, the ring of about ten pages per level whose screen error beats the
+    /// page under the camera costs about a minute on a cold cache, the chain under the camera about ten seconds.
+    /// </param>
+    public void SetCameraWants(IReadOnlyList<(PageKey Key, PagePriority Priority)> wants, (int Face, double U, double V)? focus = null)
+    {
+        float ErrorOf(PageKey k, PagePriority p)
+        {
+            if (focus is { } f && f.Face == k.Face && PageKey.FromFaceUv(f.Face, f.U, f.V, k.Level) == k) return float.PositiveInfinity;
+            return float.IsFinite(p.ScreenError) ? Math.Max(0, p.ScreenError) : float.MaxValue;
+        }
+        var order = wants.Where(w => !(w.Priority.DueSeconds > 0)).Select(w => (w.Key, Error: ErrorOf(w.Key, w.Priority)))
+            .OrderByDescending(w => w.Error).ThenBy(w => w.Key.Level);
+        var wanted = new Dictionary<(int, ulong), float>();
+        foreach (var (key, error) in order)
+        {
+            for (int i = 0; i < _layers.Length; i++)
+            {
+                var l = _layers[i];
+                if (key.Level < l.MinLevel) continue;
+                var top = key.Level > l.MaxLevel ? key.AncestorAt(l.MaxLevel) : key;
+                for (int lv = top.Level; lv >= l.MinLevel; lv--)
+                {
+                    var a = top.AncestorAt(lv);
+                    if (wanted.TryGetValue((i, a.Value), out float e))
+                    {
+                        // Wants come largest error first, so this page and its chain already carry at least as much.
+                        if (e >= error) break;
+                        wanted[(i, a.Value)] = error;
+                        continue;
+                    }
+                    if (!l.MayCover(a) || _failed.ContainsKey((i, a.Value))) continue;
+                    if (_cache.Contains(l.Name, a) || _cache.IsNoData(l.Name, a, l.BakeVersion)) continue;
+                    wanted[(i, a.Value)] = error;
+                }
+            }
+        }
+        long grace = (long)(CameraGrace.TotalSeconds * Stopwatch.Frequency), now = Stopwatch.GetTimestamp();
+        lock (_gate)
+        {
+            foreach (var job in _jobs.Values.Where(j => j.Lane == BakeLane.Camera && j.State != JobState.InFlight
+                                                         && now - j.Created > grace && !wanted.ContainsKey((j.Layer, j.Key.Value))).ToList())
+            {
+                RemoveWaitingLocked(job);
+                _counters[job.Layer].Dropped++;
+            }
+            foreach (var ((i, k), error) in wanted)
+            {
+                if (_jobs.TryGetValue((i, k), out var job))
+                {
+                    if (job.Lane == BakeLane.Camera && job.Error == error && job.Need == 0) continue;
+                    bool queued = job.State == JobState.Queued;
+                    if (queued) _queue.Remove(job);
+                    job.Lane = BakeLane.Camera;
+                    job.Need = 0;
+                    job.Error = error;
+                    if (queued) _queue.Add(job);
+                    continue;
+                }
+                RequestLocked(i, PageKey.FromValue(k), BakeLane.Camera, 0, error);
+            }
+        }
     }
 
     /// <summary>
@@ -207,7 +340,7 @@ public sealed class BakeScheduler : IDisposable
                 var l = _layers[i];
                 if (!l.MayCover(key) || _cache.Contains(l.Name, key) || _cache.IsNoData(l.Name, key, l.BakeVersion)) continue;
                 lock (_gate)
-                    if (RequestLocked(i, key, BakeLane.External, needSeconds)) n++;
+                    if (RequestLocked(i, key, BakeLane.External, needSeconds, 0)) n++;
             }
         return n;
     }
@@ -239,29 +372,27 @@ public sealed class BakeScheduler : IDisposable
                 _counters[job.Layer].Dropped++;
             }
             foreach (var ((i, k), need) in wanted)
-                RequestLocked(i, PageKey.FromValue(k), BakeLane.Lookahead, need);
+                RequestLocked(i, PageKey.FromValue(k), BakeLane.Lookahead, need, 0);
         }
     }
 
-    private bool RequestLocked(int i, PageKey key, BakeLane lane, double need)
+    private bool RequestLocked(int i, PageKey key, BakeLane lane, double need, float error)
     {
         if (_stopping) return false;
         var layer = _layers[i];
         if (_paused.Contains(layer.CacheGroup) || _failed.ContainsKey((i, key.Value)) || !layer.MayCover(key)) return false;
         if (_jobs.TryGetValue((i, key.Value), out var job))
         {
-            bool better = lane < job.Lane || (lane == job.Lane && need < job.Need);
+            bool better = lane < job.Lane || (lane == job.Lane && (need < job.Need || error > job.Error));
             if (better && job.State == JobState.Queued)
             {
                 _queue.Remove(job);
-                job.Lane = lane;
-                job.Need = need;
+                Upgrade(job, lane, need, error);
                 _queue.Add(job);
             }
             else if (better)
             {
-                job.Lane = lane; // in flight or backing off: keeps its place, carries the lane into a retry
-                job.Need = need;
+                Upgrade(job, lane, need, error); // in flight or backing off: keeps its place, carries the lane into a retry
             }
             return true;
         }
@@ -269,17 +400,24 @@ public sealed class BakeScheduler : IDisposable
         if (_queue.Count + _delayed.Count >= _o.Capacity)
         {
             var worst = _queue.Max;
-            var incoming = new Job(i, key, lane, need, long.MaxValue);
+            var incoming = new Job(i, key, lane, need, error, long.MaxValue);
             if (worst == null || JobOrder.Instance.Compare(incoming, worst) >= 0) return false;
             RemoveWaitingLocked(worst);
             _counters[worst.Layer].Dropped++;
         }
-        job = new Job(i, key, lane, need, _sequence++);
+        job = new Job(i, key, lane, need, error, _sequence++);
         _jobs[(i, key.Value)] = job;
         _queue.Add(job);
         _counters[i].Queued++;
         Monitor.Pulse(_gate);
         return true;
+    }
+
+    private static void Upgrade(Job job, BakeLane lane, double need, float error)
+    {
+        if (lane < job.Lane) { job.Lane = lane; job.Need = need; job.Error = error; return; }
+        job.Need = Math.Min(job.Need, need);
+        job.Error = Math.Max(job.Error, error);
     }
 
     private void RemoveWaitingLocked(Job job)

@@ -35,8 +35,12 @@ public readonly record struct BakePlan(int Sub, int Mip, FilterKernel Kernel, do
 /// <list type="bullet">
 /// <item>f = output texel size in source mip-0 pixels (largest axis, from the control grid);</item>
 /// <item>f &lt;= 1: one Catmull-Rom tap per texel on mip 0;</item>
-/// <item>f &gt; 1: S x S sub-samples per texel, S = min(ceil f, maxSub), bilinear on the level whose pixels make the
-/// sub-sample spacing at most one pixel, averaged.</item>
+/// <item>f &gt; 1, the offline rule (<see cref="ChooseFilter"/>, resample.choose_filter): S x S sub-samples per texel,
+/// S = min(ceil f, maxSub), bilinear on the level whose pixels make the sub-sample spacing at most one pixel, averaged.</item>
+/// <item>f &gt; 1, the on-demand rule (<see cref="ChooseFilterCoarse"/>, twin.choose_filter_coarse, what
+/// <see cref="Plan"/> uses): the coarsest overview whose pixel is at most the texel, m = floor(log2 f), and
+/// S = ceil(f / 2^m) (1 or 2) bilinear sub-samples on it. It reads 4-16x fewer source pixels than the offline rule
+/// (which picks a level 2-4x finer than the texel), at the cost of a little more aliasing.</item>
 /// </list>
 /// Arithmetic is single precision for pixel values and double for coordinates, as numpy does it there.
 /// </summary>
@@ -55,6 +59,18 @@ public static class Resampler
         int sub = Math.Min(maxSub, (int)Math.Ceiling(footprint - 1e-9));
         double spacing = footprint / sub;
         int mip = spacing > 1.0 ? Math.Max(0, (int)Math.Ceiling(Math.Log2(spacing) - 1e-9)) : 0;
+        return (sub, mip, FilterKernel.Bilinear);
+    }
+
+    /// <summary>Tests only (bytes-per-page and preview comparisons): <see cref="Plan"/> uses the offline rule instead.</summary>
+    internal static bool UseOfflineRuleForTests;
+
+    /// <summary>The on-demand rule: (sub, mip, kernel) with mip = floor(log2 f) and sub = ceil(f / 2^mip), at most maxSub.</summary>
+    public static (int Sub, int Mip, FilterKernel Kernel) ChooseFilterCoarse(double footprint, int maxSub)
+    {
+        if (footprint <= 1.0) return (1, 0, FilterKernel.CatmullRom);
+        int mip = Math.Max(0, (int)Math.Floor(Math.Log2(footprint) + 1e-9));
+        int sub = Math.Min(maxSub, Math.Max(1, (int)Math.Ceiling(footprint / Math.Pow(2.0, mip) - 1e-9)));
         return (sub, mip, FilterKernel.Bilinear);
     }
 
@@ -77,7 +93,7 @@ public static class Resampler
     public static BakePlan? Plan(RasterMapping m, int maxSub, int fullWidth, int fullHeight, IReadOnlyList<(int Width, int Height)> levels)
     {
         double fp = m.Footprint();
-        var (sub, mip, kernel) = ChooseFilter(fp, maxSub);
+        var (sub, mip, kernel) = UseOfflineRuleForTests ? ChooseFilter(fp, maxSub) : ChooseFilterCoarse(fp, maxSub);
         int level = LevelForMip(fullWidth, levels.Select(l => l.Width).ToList(), mip);
         var (w, h) = levels[level];
         double sx = (double)w / fullWidth, sy = (double)h / fullHeight;

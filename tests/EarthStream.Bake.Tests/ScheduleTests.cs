@@ -5,6 +5,7 @@ using EarthStream.Bake.Layers;
 using EarthStream.Bake.Schedule;
 using EarthStream.Core;
 using EarthStream.Core.Packs;
+using EarthStream.Core.Streaming;
 
 namespace EarthStream.Bake.Tests;
 
@@ -92,7 +93,7 @@ public static class ScheduleTests
         try
         {
             var cache = new PageCache(root, 1L << 30);
-            var layer = new FakeLayer("s2");
+            var layer = new FakeLayer("s2", minLevel: 9); // no ancestor chain below L9
             var empty = new PageKey(1, 9, 3, 3);
             layer.Empty.Add(empty.Value);
             using var s = new BakeScheduler([layer], cache, null, Fast());
@@ -124,7 +125,7 @@ public static class ScheduleTests
     }
 
     [Test]
-    public static void ScheduleOrderIsLaneThenCoarseFirstThenNeed()
+    public static void ScheduleOrderIsLaneThenErrorThenNeed()
     {
         string root = TempRoot();
         try
@@ -136,22 +137,127 @@ public static class ScheduleTests
             s.Request("s2", blocker, BakeLane.Camera);
             Assert.True(layer.Started.Wait(5000), "the worker is busy with the blocker");
 
-            var ext = new PageKey(0, 6, 0, 0);
-            var lookFine = new PageKey(0, 12, 0, 0);
-            var lookLate = new PageKey(0, 8, 1, 0);
-            var lookSoon = new PageKey(0, 8, 2, 0);
-            var camFine = new PageKey(0, 11, 0, 0);
+            var ext = new PageKey(0, 6, 63, 0);
+            var lookFine = new PageKey(0, 12, 4095, 0);
+            var lookLate = new PageKey(0, 8, 255, 1);
+            var lookSoon = new PageKey(0, 8, 255, 2);
+            var camFine = new PageKey(0, 11, 2047, 2047);
             var camCoarse = new PageKey(0, 7, 0, 0);
             s.RequestExternal([ext]);
             s.SetLookahead([(lookFine, 1.0), (lookLate, 30.0), (lookSoon, 5.0)]);
-            s.Request("s2", camFine, BakeLane.Camera);
-            s.Request("s2", camCoarse, BakeLane.Camera);
+            s.Request("s2", camFine, BakeLane.Camera, 0, 1f);
+            s.Request("s2", camCoarse, BakeLane.Camera, 0, 5f);
             layer.Gate.Set();
             WaitFor(() => s.IsIdle, "idle");
             var order = layer.Baked.ToArray();
             Assert.Equal(blocker, order[0]);
-            Assert.Equal(new[] { camCoarse, camFine, lookSoon, lookLate, lookFine, ext }.Select(k => k.ToString()).Aggregate((a, b) => a + " " + b),
+            // Camera: larger screen error first, each page after its uncached ancestors (coarse to fine; the blocker
+            // is camCoarse's L5 ancestor, already baking). Then look-ahead coarse first, then by need; then external.
+            var camFineChain = Enumerable.Range(5, 7).Select(camFine.AncestorAt);
+            var expected = new[] { camCoarse.AncestorAt(6), camCoarse }.Concat(camFineChain).Concat([lookSoon, lookLate, lookFine, ext]);
+            Assert.Equal(expected.Select(k => k.ToString()).Aggregate((a, b) => a + " " + b),
                 order.Skip(1).Select(k => k.ToString()).Aggregate((a, b) => a + " " + b));
+        }
+        finally { Cleanup(root); }
+    }
+
+    /// <summary>
+    /// Camera bakes go by screen error, largest first, and only a page's own ancestor chain is forced ahead of it
+    /// (coarse to fine), not every coarse page wanted elsewhere (performance pass, 15 Dec).
+    /// </summary>
+    [Test]
+    public static void ScheduleCameraByErrorWithAncestorChainOnly()
+    {
+        string root = TempRoot();
+        try
+        {
+            var cache = new PageCache(root, 1L << 30);
+            var layer = new FakeLayer("s2", minLevel: 9, maxLevel: 12) { Gate = new ManualResetEventSlim(false) };
+            using var s = new BakeScheduler([layer], cache, null, Fast(workers: 1));
+            var blocker = new PageKey(0, 9, 0, 0);
+            s.Request("s2", blocker, BakeLane.Camera, 0, 100f);
+            Assert.True(layer.Started.Wait(5000));
+
+            var far = new PageKey(3, 9, 5, 5);      // a coarse page at the horizon: small error
+            var under = new PageKey(1, 12, 40, 40); // the page under the camera: large error
+            var side = new PageKey(2, 12, 7, 7);    // a page beside it
+            cache.Put("s2", under.AncestorAt(10), 1, [1, 2, 3, 4], true); // one ancestor already cached
+            s.Request("s2", far, BakeLane.Camera, 0, 0.5f);
+            s.Request("s2", side, BakeLane.Camera, 0, 2f);
+            s.Request("s2", under, BakeLane.Camera, 0, 6f);
+            layer.Gate.Set();
+            WaitFor(() => s.IsIdle, "idle");
+            var order = layer.Baked.Skip(1).Select(k => k.ToString()).ToArray();
+            var expected = new[] { under.AncestorAt(9), under.AncestorAt(11), under, side.AncestorAt(9), side.AncestorAt(10), side.AncestorAt(11), side, far }
+                .Select(k => k.ToString()).ToArray();
+            Assert.Equal(string.Join(" ", expected), string.Join(" ", order));
+        }
+        finally { Cleanup(root); }
+    }
+
+    /// <summary>
+    /// <see cref="BakeScheduler.SetCameraWants"/>: the camera lane becomes what the camera waits on now (clipped to the
+    /// layer's levels, with uncached ancestors); waiting camera bakes no longer wanted are dropped; look-ahead bakes of
+    /// wanted pages move up; pages due later are left to the look-ahead lane.
+    /// </summary>
+    [Test]
+    public static void ScheduleCameraWantsTrackTheView()
+    {
+        string root = TempRoot();
+        try
+        {
+            var cache = new PageCache(root, 1L << 30);
+            var layer = new FakeLayer("s2", minLevel: 10, maxLevel: 12) { Gate = new ManualResetEventSlim(false) };
+            using var s = new BakeScheduler([layer], cache, null, Fast(workers: 1)) { CameraGrace = TimeSpan.Zero };
+            s.Request("s2", new PageKey(0, 10, 0, 0), BakeLane.Camera, 0, 100f);
+            Assert.True(layer.Started.Wait(5000));
+
+            var left = new PageKey(1, 12, 8, 8);     // where the camera was
+            var now = new PageKey(2, 14, 64, 64);    // where it is: finer than the layer, so its L12 ancestor
+            var ahead = new PageKey(4, 11, 3, 3);    // looked ahead, then wanted now
+            var later = new PageKey(5, 12, 1, 1);    // wanted, but due later
+            s.Request("s2", left, BakeLane.Camera, 0, 3f);
+            s.SetLookahead([(ahead, 10.0)]);
+            Assert.True(s.IsPending("s2", left) && s.IsPending("s2", left.AncestorAt(10)));
+
+            s.SetCameraWants([(now, PagePriority.Now(14, 4f)), (ahead, PagePriority.Now(11, 1f)), (later, new PagePriority(5, 12, 9f))]);
+            Assert.False(s.IsPending("s2", left), "the camera moved away: dropped");
+            Assert.False(s.IsPending("s2", left.AncestorAt(11)), "its chain too");
+            Assert.True(s.IsPending("s2", now.AncestorAt(12)) && s.IsPending("s2", now.AncestorAt(10)), "clipped to L12, with ancestors");
+            Assert.False(s.IsPending("s2", later), "due later: the look-ahead lane's business");
+            Assert.True(s.CountersFor("s2").Dropped >= 3);
+
+            layer.Gate.Set();
+            WaitFor(() => s.IsIdle, "idle");
+            var order = layer.Baked.Skip(1).ToList();
+            Assert.True(order.IndexOf(now.AncestorAt(12)) < order.IndexOf(ahead), "error 4 before error 1");
+            Assert.True(order.IndexOf(now.AncestorAt(10)) < order.IndexOf(now.AncestorAt(12)), "chain coarse to fine");
+        }
+        finally { Cleanup(root); }
+    }
+
+    /// <summary>With a focus point (the camera's nadir), the wanted chain under it bakes first, coarse to fine.</summary>
+    [Test]
+    public static void ScheduleCameraFocusFirst()
+    {
+        string root = TempRoot();
+        try
+        {
+            var cache = new PageCache(root, 1L << 30);
+            var layer = new FakeLayer("s2", minLevel: 10, maxLevel: 12) { Gate = new ManualResetEventSlim(false) };
+            using var s = new BakeScheduler([layer], cache, null, Fast(workers: 1));
+            s.Request("s2", new PageKey(0, 10, 0, 0), BakeLane.Camera, 0, 100f);
+            Assert.True(layer.Started.Wait(5000));
+            var ring = new PageKey(1, 10, 100, 100);  // large error, not under the camera
+            var under = new PageKey(1, 12, 900, 900); // small error, under the camera
+            double u = (under.X + 0.5) / under.PagesPerEdge, v = (under.Y + 0.5) / under.PagesPerEdge;
+            var wants = new List<(PageKey, PagePriority)> { (ring, PagePriority.Now(10, 9f)), (under, PagePriority.Now(12, 1f)) };
+            for (int lv = 10; lv < 12; lv++) wants.Add((under.AncestorAt(lv), PagePriority.Now(lv, 2f)));
+            s.SetCameraWants(wants, (under.Face, u, v));
+            layer.Gate.Set();
+            WaitFor(() => s.IsIdle, "idle");
+            var order = layer.Baked.Skip(1).Select(k => k.ToString());
+            Assert.Equal(string.Join(" ", new[] { under.AncestorAt(10), under.AncestorAt(11), under, ring }.Select(k => k.ToString())), string.Join(" ", order));
         }
         finally { Cleanup(root); }
     }
@@ -194,9 +300,10 @@ public static class ScheduleTests
         try
         {
             var cache = new PageCache(root, 1L << 30);
-            var layer = new FakeLayer("s2") { Gate = new ManualResetEventSlim(false) };
+            // Coarsest level 9: a camera request at L9 has no ancestor chain to queue.
+            var layer = new FakeLayer("s2", minLevel: 9) { Gate = new ManualResetEventSlim(false) };
             using var s = new BakeScheduler([layer], cache, null, new BakeSchedulerOptions { Workers = 1, Capacity = 3 });
-            s.Request("s2", new PageKey(0, 5, 0, 0), BakeLane.Camera);
+            s.Request("s2", new PageKey(1, 9, 0, 0), BakeLane.Camera);
             Assert.True(layer.Started.Wait(5000));
             for (int i = 0; i < 3; i++) Assert.True(s.Request("s2", new PageKey(0, 12, i, 0), BakeLane.External));
             Assert.False(s.Request("s2", new PageKey(0, 12, 9, 0), BakeLane.External), "full of equally urgent work");

@@ -253,4 +253,27 @@ public static class DeferredTests
             return status;
         }
     }
+
+    /// <summary>
+    /// <see cref="ResidencyManager.CollectWaitingOnBakes"/> (performance pass, 15 Dec): the deferred pages still wanted,
+    /// with their priorities from the last update; a deferred page no longer wanted is left out.
+    /// </summary>
+    [Test]
+    public static void DeferredWaitingOnBakesFollowsWanted()
+    {
+        var src = new DeferringSource();
+        using var rm = NewManager(src);
+        var q = new PageKey(2, 10, 301, 400);
+        var both = Want(P, q);
+        Frames(rm, both, _ => rm.IsDeferred(P) && rm.IsDeferred(q));
+        var list = new List<(PageKey Key, PagePriority Priority)>();
+        Assert.Equal(2, rm.CollectWaitingOnBakes(list));
+        Assert.Equal(4f, list[0].Priority.ScreenError);
+        var only = Want(q);
+        rm.Update(only);
+        list.Clear();
+        Assert.Equal(1, rm.CollectWaitingOnBakes(list));
+        Assert.Equal(q, list[0].Key);
+    }
 }
+

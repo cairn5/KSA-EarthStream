@@ -5,8 +5,10 @@ levels and bakes one page at a time. This module renders the same page key from 
 esbaker's own pieces, so the two can be compared texel by texel:
 
   - the page -> source mapping is `resample.PageMapping` (control grid every 4 texels);
-  - the filter is `resample.choose_filter` and `resample.sample` (Catmull-Rom on mip 0, or S x S
-    bilinear sub-samples on an overview), with the clamps of `resample.reproject`;
+  - the filter is `choose_filter_coarse` below and `resample.sample` (Catmull-Rom on mip 0, or S x S
+    bilinear sub-samples on an overview), with the clamps of `resample.reproject`. Unlike the offline
+    `resample.choose_filter`, it takes the coarsest overview whose pixel is at most the texel
+    (mip = floor(log2 f), S = ceil(f / 2^mip), 1 or 2), because on demand every source byte is fetched;
   - the tone is `colour.reflectance_tone` per channel as `layers.Layer.display_linear` applies it,
     then `colour.linear_to_srgb`, `colour.quantise8` and `engine.fill_transparent` as `engine.render_page`.
 
@@ -263,11 +265,20 @@ class Plan:
     c_hi: int
 
 
+def choose_filter_coarse(footprint: float, max_sub: int):
+    """The on-demand filter (C# Resampler.ChooseFilterCoarse). -> (sub, mip, kernel)."""
+    if footprint <= 1.0:
+        return 1, 0, "cubic"
+    mip = max(0, int(math.floor(math.log2(footprint) + 1e-9)))
+    sub = min(max_sub, max(1, int(math.ceil(footprint / 2.0 ** mip - 1e-9))))
+    return sub, mip, "linear"
+
+
 def plan_raster(page: Page, raster: CogRaster, max_sub: int = 4, mapping=None):
     """-> (mapping, Plan or None when the page misses the raster)."""
     mp = mapping or resample.PageMapping(page, raster)
     fp = mp.footprint()
-    sub, mip, kernel = resample.choose_filter(fp, max_sub)
+    sub, mip, kernel = choose_filter_coarse(fp, max_sub)
     lvl = raster.level_for_mip(mip)
     sx, sy = raster.level_scale(lvl)
     c_lo = math.floor(mp.col.min() * sx) - MARGIN

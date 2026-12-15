@@ -251,7 +251,7 @@ public sealed record EarthStreamConfig
     public int FetchConcurrency { get; init; } = 6;
 
     /// <summary>Bake worker threads (below normal priority, separate from the page IO threads).</summary>
-    public int BakeThreads { get; init; } = 2;
+    public int BakeThreads { get; init; } = 4;
 
     /// <summary>No network: only what is already cached shows (a toggle in the on-demand window too).</summary>
     public bool FetchOffline { get; init; }

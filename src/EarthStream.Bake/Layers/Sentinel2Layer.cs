@@ -6,7 +6,8 @@ namespace EarthStream.Bake.Layers;
 
 /// <summary>
 /// Sentinel-2 for everyone (design 10 §1, section 10.7b): L5..L8 from the Sentinel-2 L2A 120 m mosaic, L9..L12 from
-/// ESA WorldCover 2021's RGBNIR composite, with
+/// ESA WorldCover 2021's RGBNIR composite (the mosaic was tried at L9 to save bytes and looked clearly worse: soft,
+/// another season's colour, and straight-edged artefacts on Lake Geneva), with
 /// <list type="bullet">
 /// <item>one global tone fitted for Sentinel-2 (<see cref="ReflectanceTone.Sentinel2"/>), and for the mosaic the same
 /// tone after a per-band gain that brings it to WorldCover (<see cref="ReflectanceTone.Sentinel2Mosaic"/>);</item>
@@ -27,9 +28,12 @@ public sealed class Sentinel2Layer : IOnDemandLayer
     public Sentinel2Layer(SourceCatalogue? catalogue = null) => _catalogue = catalogue ?? DefaultCatalogue;
 
     /// <summary>The mosaic and WorldCover with the Sentinel-2 tones.</summary>
-    public static SourceCatalogue DefaultCatalogue { get; } = new([
-        new Sentinel2MosaicSource(Sentinel2MosaicSource.DefaultInfo with { Tone = ReflectanceTone.Sentinel2Mosaic }),
-        new WorldCoverSource(WorldCoverSource.DefaultInfo with { Tone = ReflectanceTone.Sentinel2 }),
+    public static SourceCatalogue DefaultCatalogue { get; } = Catalogue(8);
+
+    /// <summary>The mosaic up to <paramref name="mosaicMaxLevel"/>, WorldCover above it, both with the Sentinel-2 tones.</summary>
+    public static SourceCatalogue Catalogue(int mosaicMaxLevel) => new([
+        new Sentinel2MosaicSource(Sentinel2MosaicSource.DefaultInfo with { Tone = ReflectanceTone.Sentinel2Mosaic, MaxLevel = mosaicMaxLevel }),
+        new WorldCoverSource(WorldCoverSource.DefaultInfo with { Tone = ReflectanceTone.Sentinel2, MinLevel = mosaicMaxLevel + 1 }),
     ]);
 
     public WaterRule Water { get; } = new();
@@ -40,8 +44,11 @@ public sealed class Sentinel2Layer : IOnDemandLayer
     public int MaxLevel => 12;
     public int Priority => 50;
 
-    /// <summary>1: section 10.4 (Landsat tone, no water). 2: Sentinel-2 tone, mosaic gain, water rule v1.</summary>
-    public int BakeVersion => 2;
+    /// <summary>
+    /// 1: section 10.4 (Landsat tone, no water). 2: Sentinel-2 tone, mosaic gain, water rule v1.
+    /// 3: the coarse overview rule (<see cref="Resampler.ChooseFilterCoarse"/>).
+    /// </summary>
+    public int BakeVersion => 3;
 
     public string Attribution =>
         "Contains modified Copernicus Sentinel data (2020, 2021): Sentinel-2 L2A 120 m mosaic (Sentinel Hub, CC-BY 4.0); ESA WorldCover 2021 S2 RGBNIR composite and 10 m land cover map (ESA WorldCover consortium, CC-BY 4.0)";

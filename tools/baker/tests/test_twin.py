@@ -115,3 +115,11 @@ def test_compare_tool(tmp_path):
     st = twin_page.diff_stats(twin_page.load_page(pa), twin_page.load_page(pb))
     assert st["max"] == [5, 0, 0, 0] and st["frac_over_2"] == 1 / 65536
     assert twin_page.side_by_side(a, b).shape == (256, 256 * 3 + 8, 4)
+
+
+def test_choose_filter_coarse():
+    """The on-demand rule (C# Resampler.ChooseFilterCoarse): coarsest overview not finer than the texel, 1 or 2 sub-samples."""
+    cases = [(0.7, 1, 0, "cubic"), (1.5, 2, 0, "linear"), (2.0, 1, 1, "linear"), (2.6, 2, 1, "linear"),
+             (4.0, 1, 2, "linear"), (7.9, 2, 2, "linear"), (88.0, 2, 6, "linear")]
+    for fp, sub, mip, kernel in cases:
+        assert twin.choose_filter_coarse(fp, 4) == (sub, mip, kernel), fp

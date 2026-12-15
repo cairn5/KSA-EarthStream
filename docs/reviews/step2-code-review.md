@@ -252,3 +252,52 @@ Verified live on 14 Dec: WorldCover folders are one per degree of latitude (`rgb
 - Works end to end: 525 pages baked, 0 failed, 134 no-data, in about 700 s.
 - Too slow and in the wrong order: 792 MB fetched for 525 pages (about 1.5 MB per page) at about 1.1 MB/s; at 2 km altitude the cache under the camera had only reached L7 (wanted L12), with 800+ bakes queued. Causes: the overview choice reads 2-4x finer than the texel; coarse-first ordering over the whole wanted set, not only the camera's ancestor chain.
 - Shots were mostly cloud: the test profile now has `clouds = false` in settings.toml.
+
+### Performance pass (15 Dec)
+
+Ordering, water cache, NAIP fallback and cold-cache measurements. The overview rule (item 1a/1b of the brief: `Resampler.ChooseFilterCoarse`, mosaic at L9 rejected, Sentinel-2 BakeVersion 3, aerial BakeVersion 2, twin fixtures, `LayerFilterTests`, `LayerBytesPerPage`) was done by another agent in the same working tree and is not repeated here.
+
+**Files:** `src/EarthStream.Bake/Schedule/BakeScheduler.cs` (camera order, ancestor chain, `SetCameraWants`, focus, `CameraGrace`); `src/EarthStream.Core/Residency/ResidencyManager.cs` (`CollectWaitingOnBakes`); `src/EarthStream/OnDemand/OnDemandPageSource.cs` (screen error into the request), `OnDemandRuntime.cs` (camera wants every 6 frames with the nadir as focus); `src/EarthStream.Bake/Layers/WaterRule.cs` (1 x 1 degree chunk cache); `src/EarthStream.Bake/Layers/AerialLayer.cs` (`CoveredAbove`, failing lower source); tests `Bake.Tests/ScheduleTests.cs` (3 new, 3 changed), `AerialLayerTests.cs` (1 new), `Core.Tests/DeferredTests.cs` (1 new), `Bake.Tests/PerfBenchTests.cs` (opt-in benchmark and offline previews), `LayerLiveTests.cs` (`ES_RECORD=water`); fixture `Fixtures/layers/water_starbase.esrec` re-recorded (chunk windows read more of the map: 112 KB to 584 KB).
+
+**What changed:**
+- Camera lane order: due time (0.5 s buckets), then screen error, largest first, then level. A camera request also queues the page's own uncached ancestors in that layer with the same error, so the chain bakes coarse to fine; nothing else is forced coarse-first. Look-ahead and external lanes keep the old order (level, then need).
+- `SetCameraWants` (main thread, every 6 frames, from `ResidencyManager.CollectWaitingOnBakes`: deferred pages still wanted, with their priorities): the camera lane becomes exactly those pages, clipped to each layer's levels, plus uncached ancestors; waiting camera bakes not in the list and older than 1 s are dropped (counted as Dropped); look-ahead bakes of wanted pages move up; pages due later are left to `SetLookahead`. A dropped page that is wanted again comes back through the next list, so dropping is safe while the residency holds the key as deferred.
+- Focus: wanted pages containing the camera's nadir (`VtRuntime.Nadir`, last frame) bake before everything else, coarse to fine. This goes beyond "PagePriority order": by screen error alone about ten pages per level around the camera rank above the page under it, and at the measured link speed that ring is most of a minute (numbers below).
+- Water: the factor field is computed per 1 x 1 degree chunk (750 x 750 cells) from a window of the chunk plus the full reach (fade, 15 km rays, stride, feather), cached (uniform chunks as one value, mixed ones up to 96 MB, FIFO), and pages sample a grid assembled from chunks. The values are those of the old per-page windows (the field depends on ground position only; distances are exact EDT); the cross-level test gives mean |d| 0.0000. Finer pages read no map bytes once their chunk exists.
+- Aerials: a transient failure of one source (NAIP STAC down) no longer fails the page when the sources above it leave under half an 8-bit step of transmission on every texel the water rule keeps; otherwise it is rethrown (transient, retried) rather than baked with a hole. With no source readable the failure is the page's.
+
+**Measurements** (`PerfBenchTests.PerfDescentLive`, ES_LIVE=1: real selector, residency, loader, scheduler, layers, fetchers and page cache in a temp root, 60 Hz wall clock, 640 camera pages, 60° FOV, 1440 px; Geneva 46.25 N 6.15 E; bytes = first read of each exact range per bake):
+
+| run (cold unless noted) | nadir reached L12 | pages/s | MB/page | MB fetched |
+|---|---|---|---|---|
+| before (HEAD), descent 50 to 1 km in 60 s | not after 171 s: stuck at L5 (all 61 bakes were L5) | 0.37 | 2.46 | 150 |
+| after, no focus, same descent | L5 8 s, L8 20 s, L10 39 s, L12 60.6 s (0.6 s after reaching 1 km) | 1.10 | 1.41 | 102 |
+| after, no focus, arrive at 2 km | 54.9 s | 1.32 | 1.37 | 103 |
+| after, no focus, arrive at 2 km, 4 threads, fetch 8 | not by 51 s (cap): same 1.8 MB/s | 1.23 | 1.43 | 90 |
+| after, focus, arrive at 2 km | L5 9.9, L6 12.2, L7 14.5, L8 15.8, L10 25.9 s; cap hit before L11 | | 5.2 (first page per level) | 36 |
+| warm blocks, no network, 2 / 4 / 8 threads, no focus | 11.7 / 6.9 / 4.9 s | 4.8 / 6.9 / 10.6 | | |
+
+Per level after (arrive at 2 km, no focus): L5 2.1 MB/bake (1.3 of it water map), L6-L8 0.6, L9 1.7, L10 2.6, L11 1.2, L12 1.25-1.85. With focus the first page of each level pays whole blocks alone: L5 3.8, L6 2.2, L7 2.3, L8 0.7, L9 7.8 (the page straddles four WorldCover tiles at 46 N 6 E), L10 4.5.
+
+CPU against network: cold runs used 36-72 % of the bake threads; the same bakes from blocks on disk run 3.6x faster with 2 threads. More threads or fetch slots did not help cold (1.77 MB/s with 4 threads and 8 fetches, 1.8 MB/s with 2 and 6). curl from this machine: one 4 MB range 0.74 MB/s, three in parallel 1.05 MB/s together; one later run saw 6.6 MB/s. So a cold start is bandwidth-bound on this link: time to L12 is roughly the bytes ahead of it divided by 1-2 MB/s. Estimated cold arrival with focus: 30-35 s (36 MB to L10, then about 5-10 MB for L11 and L12), against 55 s without focus and never (in practice) before. Starbase was not measured cold: the network budget (about 560 MB used in all, including 150 MB for the before run) ran out.
+
+**Previews:** `D:\KSAData\previews\perf\` (`s2_geneva_L10_3x3.png`, `s2_geneva_L12_3x3.png`, centre pages x2), baked offline from the benchmark's fetched blocks (`PerfPreviewsOffline`). Looked at: no aliasing or moiré at L10 with the coarse overview (runway edges, field boundaries, shoreline clean), seams continuous, L12 unchanged by the rule (f <= 1 there).
+
+**Review targets:** `BakeScheduler.SetCameraWants` (the chain walk's early `break` relies on wants sorted by error, largest first; promotion of queued jobs removes and re-adds them in the sorted set); `RequestLocked`'s "better" rule now also upgrades on a larger error; `JobOrder` for the camera lane; `WaterRule.GridAsync` chunk assembly (column wrap with `cc mod 360`, rows clamped at the poles) and `ComputeChunkAsync` margins; `AerialLayer.CoveredAbove` (sources ordered finest first, NAIP below NOAA).
+
+**Known issues:**
+- Cold arrival with focus is about 30-35 s on this link, not 10-20 s. The rest is bytes: the first page per level reads whole 1024 px blocks (L9 7.8 MB at a tile corner). Options for the lead: let the focus chain skip L9-L11 and go from L8 to the wanted level (ancestors after), allow an overview up to about 1.25x the texel (m = floor(log2(1.25 f)), 4x fewer bytes where f is just below a power of two), or water for L5-L7 from a coarser map level (1.3 MB per L5 page now).
+- The look-ahead lane is still coarse-first over its whole set, so the predictor's landing-site plan can starve its own fine pages the same way.
+- `bakeThreads` default 2 (`Config/EarthStreamConfig.cs`, outside this pass): no gain cold on this link, 1.4x to 2.2x warm with 4 to 8. Suggest 4.
+- Uniform water chunks are never evicted (one float each); mixed ones are evicted first in, first out, not least recently used.
+
+**Probable bug sites:**
+- `OnDemandRuntime.Pump` reads the WantedSet that `StreamingEngine.Tick` reuses: it sees last frame's set only because Pump runs before Tick. If the order changes, the list comes out empty and every camera bake older than 1 s is dropped (self-healing, but it would show as stalls).
+- The 1 s `CameraGrace`: a Load's request racing the list relies on it. With a slow main thread (long frames) a fresh request can still be dropped once and come back 6 frames later.
+- Focus uses `VtRuntime.Nadir` from the previous frame and the composite key's level; a nadir on a cube-face edge chooses one face.
+- Water chunks near the poles still hit the 6000 x 6000 guard (as before, a failed bake); chunk windows across the antimeridian rely on `FillLandAsync`'s wrap.
+- `AerialLayer`: a failing source is skipped only when covered, and the covered path is unit-tested on synthetic alphas only (the NOAA fixture crop is never opaque), not end to end on a page.
+
+**Known shortcuts:** the benchmark's page source composites nothing (a page counts as ready when every covering layer is cached), its camera looks straight down with no frustum (the selector has none either), and there is no predictor input. Bytes per page per level come from first reads of exact ranges, attributed through an AsyncLocal set by a metering layer wrapper, so a block shared by two bakes in flight goes to whichever read it first. No cold Starbase or aerial run.
+
+**Checks run:** `dotnet build EarthStream.slnx -p:DeployToMods=false` 0 warnings; Bake 109/109, Core 159/159, Driver 111/111, Predict 74/74 (the last two with `dotnet test`); ShaderCheck selftest passed; pytest (baker, buildings, roofs) 219 passed. Water fixture re-recorded with `ES_RECORD=water`. Network: about 560 MB.

@@ -48,7 +48,8 @@ public sealed class AerialLayer : IOnDemandLayer
     public int MinLevel => 11;
     public int MaxLevel => 18;
     public int Priority => 100;
-    public int BakeVersion => 1;
+    /// <summary>1: first version. 2: the coarse overview rule.</summary>
+    public int BakeVersion => 2;
 
     public string Attribution => string.Join("; ", Catalogue.Sources.Select(s => s.Attribution).Distinct());
 
@@ -80,14 +81,27 @@ public sealed class AerialLayer : IOnDemandLayer
         var box = PageFootprint.LatLonBounds(key);
         var sources = Catalogue.Sources.Where(s => s.MayCover(box)).ToList();
         if (sources.Count == 0) return null;
-        // Raw pages first: no data from any source means no page, before touching water or the layer below.
-        var raws = new List<(IAerialSource Src, RawPage Raw)>();
-        foreach (var s in sources)
+        // Raw pages first: no data from any source means no page, before touching water or the layer below. A source
+        // that cannot be read now (NAIP's STAC search failing, a transient network error) does not fail the page yet:
+        // if the sources above it cover every texel that is not open water, it could not show anyway (below).
+        var raws = new List<(IAerialSource Src, RawPage Raw, int Index)>();
+        var failed = new List<(int Index, SourceUnavailableException Error)>();
+        for (int si = 0; si < sources.Count; si++)
         {
-            var raw = await RawAsync(s, key, context, ct).ConfigureAwait(false);
-            if (raw != null) raws.Add((s, raw));
+            RawPage? raw;
+            try { raw = await RawAsync(sources[si], key, context, ct).ConfigureAwait(false); }
+            catch (SourceUnavailableException e) when (!e.Permanent && !ct.IsCancellationRequested)
+            {
+                failed.Add((si, e));
+                continue;
+            }
+            if (raw != null) raws.Add((sources[si], raw, si));
         }
-        if (raws.Count == 0) return null;
+        if (raws.Count == 0)
+        {
+            if (failed.Count > 0) throw failed[0].Error; // nothing to show yet: retried later
+            return null;
+        }
         var water = await Water.PageFactorAsync(key, context.Open, ct).ConfigureAwait(false);
         if (water == null) return null;
 
@@ -98,7 +112,8 @@ public sealed class AerialLayer : IOnDemandLayer
         var fields = new List<SourceFields>();
         double texel = CubeMap.TexelSize(key.Level, (key.X + 0.5) / key.PagesPerEdge, (key.Y + 0.5) / key.PagesPerEdge);
         (double[] Lat, double[] Lon)? latlon = null;
-        foreach (var (src, raw) in raws)
+        var alphas = new List<(int Index, float[] Alpha)>();
+        foreach (var (src, raw, si) in raws)
         {
             var field = await FieldAsync(src, key, context, ct).ConfigureAwait(false);
             var (gain, feather) = field.ForPage(key);
@@ -113,7 +128,10 @@ public sealed class AerialLayer : IOnDemandLayer
                 trans[t] *= 1f - a;
             }
             fields.Add(new SourceFields(src.Name, gain, feather, alpha, field));
+            alphas.Add((si, alpha));
         }
+        foreach (var (fi, error) in failed)
+            if (!CoveredAbove(fi, alphas, water)) throw error;
         var outA = new float[n];
         var outRgb = new float[n * 3];
         for (int t = 0; t < n; t++)
@@ -127,6 +145,25 @@ public sealed class AerialLayer : IOnDemandLayer
         if (rgba == null) return null;
         var (blob, constant) = PageBaker.Blob(rgba);
         return new AerialBake(new BakedPage(key, rgba, blob, constant), fields);
+    }
+
+    /// <summary>
+    /// True when the sources above source <paramref name="index"/> (finer, composited on top) leave less than half an
+    /// 8-bit step of transmission on every texel the water rule keeps: a source there could change nothing, so its
+    /// failure need not fail the page (NOAA alone covering a page where the NAIP lookup failed).
+    /// </summary>
+    internal static bool CoveredAbove(int index, IReadOnlyList<(int Index, float[] Alpha)> alphas, float[] water)
+    {
+        const float eps = 0.5f / 255f;
+        for (int t = 0; t < water.Length; t++)
+        {
+            if (water[t] <= 0f) continue;
+            float trans = 1f;
+            foreach (var (i, a) in alphas)
+                if (i < index) trans *= 1f - a[t];
+            if (trans > eps) return false;
+        }
+        return true;
     }
 
     private float[]? OverrideFactor(IAerialSource src, PageKey key, double texel, ref (double[] Lat, double[] Lon)? latlon)
