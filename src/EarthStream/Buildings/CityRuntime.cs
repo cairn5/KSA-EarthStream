@@ -55,6 +55,7 @@ internal static class CityRuntime
         public CityBlockMesh? Built;          // made, not yet in the arena
         public Placed? Coming, Shown;         // being copied; drawn. Both during a rebuild, so nothing blinks
         public bool Empty, Stale;
+        public float? Light;                  // NASA's light here, 0..1
         public long NotBefore;
     }
 
@@ -66,6 +67,7 @@ internal static class CityRuntime
     private static string _textures = "";
     private static bool _failed;
     private static int _frame, _probe;
+    private static double _height;
     private static readonly Dictionary<Key, Block> Blocks = [];
     private static List<Block> _order = [], _turns = []; // by score, for memory; by turn, for building
     private static List<(Vec3d Dir, double KeepM)>? _pads;
@@ -108,6 +110,7 @@ internal static class CityRuntime
         _harmony = new Harmony(HarmonyId);
         _harmony.Patch(bind, prefix: new HarmonyMethod(typeof(CityRuntime), nameof(BindPrefix)));
         _harmony.Patch(update, postfix: new HarmonyMethod(typeof(CityRuntime), nameof(UpdateRenderDataPostfix)));
+        if (config.BuildingLights && Night.NightRuntime.Wanted(config)) Shader.PartGlowHook.Install(_harmony);
         Installed = true;
         Status = "waiting for the game's mesh bind";
     }
@@ -176,6 +179,12 @@ internal static class CityRuntime
             Pump(body);
         }
         if (!Enabled) return;
+        if (main && _config.BuildingLights && Night.NightRuntime.StreetLayer is { } lamps)
+        {
+            // Between sunset and 4 degrees below, as the light on the ground comes.
+            float night = Night.NightRuntime.Enabled && Night.NightRuntime.Sun is { } sun ? (float)Math.Clamp(-Vec3d.Dot(cam.Normalized(), sun) / 0.07, 0, 1) : 0;
+            Night.NearLamps.Frame(body, camera, cam, _height, lamps, night * Math.Min(1, Night.NightRuntime.Gain));
+        }
 
         int drawn = 0;
         doubleQuat ccf2Cce = body.GetCcf2Cce();
@@ -195,7 +204,13 @@ internal static class CityRuntime
             double risen = Stopwatch.GetElapsedTime(b.Since, now).TotalSeconds / RiseSeconds;
             if (risen < 1) frame = frame with { OriginCcf = frame.OriginCcf - frame.Up * (shown.HeightM * Math.Pow(1 - Math.Max(0, risen), 3)) };
             float4x4 model = BuildingRuntime.ModelMatrix(body, camera, ccf2Cce, frame);
-            shown.Mesh.Model.AddInstance(new PartModel.PerInstanceData { ModelMatrix = model, StateBitFlag = Lit(b.Key, shown.Frame.Up) ? 0 : NoGlow }, viewport, frameIndex);
+            bool lit = Lit(b.Key, shown.Frame.Up);
+            if (lit) b.Light ??= Night.NightRuntime.LightAt(b.Centre);
+            uint street = (uint)(255 * Math.Clamp((b.Light ?? 0) * Night.NightRuntime.Gain, 0, 1));
+            shown.Mesh.Model.AddInstance(new PartModel.PerInstanceData
+            {
+                ModelMatrix = model, StateBitFlag = lit ? Shader.PartGlowPatch.StateBit : NoGlow, EmissiveColor = street * 0x01010101u,
+            }, viewport, frameIndex);
             if (shown.Mesh.Roofs is { } roofs && RoofTextures.Handle(b.Key.X, b.Key.Y) is >= 0 and var photo)
             {
                 shown.Mesh.RoofTexture = photo;
@@ -223,6 +238,7 @@ internal static class CityRuntime
     {
         Vec3d up = cam.Normalized();
         double height = Math.Max(0, cam.Length - body.MeanRadius - body.GetTerrainHeightFromDirCcf(new double3(up.X, up.Y, up.Z), accurate: false));
+        _height = height;
         foreach (Block b in Blocks.Values) b.Wanted = false;
         double lat = Math.Asin(Math.Clamp(up.Z, -1, 1)) * 180 / Math.PI, lon = Math.Atan2(up.Y, up.X) * 180 / Math.PI;
         if (height < LandmarkRangeM && Math.Abs(lat) < 84) Want(body, lat, lon, height);

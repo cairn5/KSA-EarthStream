@@ -138,6 +138,20 @@ public static class NightTests
         Assert.True(StreetLightLayer.Paint(key, [new(style with { Surface = RoadLayer.Surface.Dirt }, [(0, 0), (200, 200)])]) == null, "tracks have no lamps");
     }
 
+    [Test]
+    public static void LampsStandWhereTheirLightIsPainted()
+    {
+        var key = new PageKey(4, StreetLightLayer.Level, 4000, 4100);
+        var line = new RoadLayer.Line(new RoadLayer.Style(9, 7.5f, 13, RoadLayer.Surface.Asphalt), [(-300, 100), (560, 160)]);
+        var lamps = new List<StreetLightLayer.Lamp>();
+        Assert.True(StreetLightLayer.Paint(key, [line], lamps) == null, "nothing is painted");
+        byte[] rgba = StreetLightLayer.Paint(key, [line])!;
+        Assert.True(lamps.Count is > 20 and < 50, $"{lamps.Count} lamps in 1.1 km");
+        double mean = Enumerable.Range(0, rgba.Length / 4).Average(i => (double)rgba[i * 4]);
+        foreach (var l in lamps)
+            Assert.True(rgba[(((int)l.Y + PageLayout.Gutter) * PageLayout.PageSize + (int)l.X + PageLayout.Gutter) * 4] > 1.5 * mean, "in the light");
+    }
+
     /// <summary>One road across two pages, as each page sees it.</summary>
     private static byte[] Road(PageKey key, PageKey first, params (double X, double Y)[] points)
     {

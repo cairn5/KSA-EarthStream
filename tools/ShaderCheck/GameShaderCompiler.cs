@@ -23,8 +23,8 @@ internal static class GameShaderCompiler
     }
 
     /// <param name="debugName">The "file name" shaderc sees; relative includes resolve against its folder.</param>
-    public static ShaderCompileResult CompileFragment(string source, string debugName, bool rayQueries) =>
-        Compile(source, debugName, rayQueries, ShaderKind.FragmentShader, []);
+    public static ShaderCompileResult CompileFragment(string source, string debugName, bool rayQueries, params string[] macros) =>
+        Compile(source, debugName, rayQueries, ShaderKind.FragmentShader, [.. macros.Select(m => (m, ""))]);
 
     /// <summary>A compute shader with extra macros (e.g. SNAP_TO_MESH), as ComputePipelineWrapper.BuildPipeline compiles it.</summary>
     public static ShaderCompileResult CompileCompute(string source, string debugName, bool rayQueries, params string[] macros) =>

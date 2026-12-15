@@ -60,10 +60,11 @@ Design: `docs/research/11-ondemand-buildings-design.md`. Notes: `docs/reviews/st
 | Step | State |
 |---|---|
 | Mesh arena, map reader, roads | Built and flown on the test profile. |
-| Buildings | Built and tested offline, **not flown yet**. |
-| Dense plants | Built and tested offline, **not flown yet**. |
-| Night lights | Built and tested offline on NASA's 2016 map, **not flown yet**. |
-| Photo roofs | Built and tested offline, **not flown yet**. |
+| Buildings | Built, flown on the test profile. Open: the first visit to a dense city stutters. |
+| Dense plants | Built, flown on the test profile. Open: trees appear at once instead of fading in. |
+| Night lights | Built on NASA's 2016 map, flown on the test profile. |
+| Photo roofs | Built, flown on the test profile. |
+| Building lights (walls, roof lights, real lamps) | Built, flown at night over London and Houston. Hitches not measured yet (review, section 10). |
 | AI model | After that: first judge from flights whether it is needed. |
 
 **Where to test** (Oliver, 15 Dec): the game's own launch sites (LC-39A, Vandenberg, Starbase, Kourou, Mahia, Baikonur), London for a dense city, Houston for a spread-out one.

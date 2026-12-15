@@ -57,6 +57,41 @@ public static class CityMeshTests
     }
 
     [Test]
+    public static void TallRoofsCarryALightOnEveryCorner()
+    {
+        bool Red(MeshVertex v) => Math.Abs(v.U * CityMesh.TextureWidth - CityMesh.BeaconX) < 3 && Math.Abs(v.V * CityMesh.TextureHeight - CityMesh.BeaconY) < 3;
+        Assert.False(Build(_ => 35, Box(0, 0, 30, 30, 59)).Vertices.Any(Red), "too low");
+        var tower = Build(_ => 35, Box(0, 0, 30, 40, 100));
+        MeshVertex[] red = [.. tower.Vertices.Where(Red)];
+        Assert.Equal(4 * 5 * 4, red.Length);
+        foreach (var (x, y) in new[] { (0, 0), (30, 0), (30, 40), (0, 40) })
+            Assert.Equal(20, red.Count(v => Math.Abs(v.Y - x) < 1.5 && Math.Abs(v.Z - y) < 1.5));
+        Assert.True(red.All(v => v.X is > 99 and < 103), "on the roof");
+        for (int i = 0; i < tower.Indices.Length; i += 3)
+        {
+            var (a, b, c) = (tower.Vertices[tower.Indices[i]], tower.Vertices[tower.Indices[i + 1]], tower.Vertices[tower.Indices[i + 2]]);
+            if (!Red(a)) continue;
+            Vec3d face = Vec3d.Cross(new Vec3d(b.X - a.X, b.Y - a.Y, b.Z - a.Z), new Vec3d(c.X - a.X, c.Y - a.Y, c.Z - a.Z));
+            Assert.True(Vec3d.Dot(face, new Vec3d(a.Nx, a.Ny, a.Nz)) > 0, "faces out");
+        }
+        (double, double)[] round = [.. Enumerable.Range(0, 24).Select(i => (20 * Math.Cos(i * Math.PI / 12), 20 * Math.Sin(i * Math.PI / 12)))];
+        Assert.Equal(4, CityMesh.Corners(round).Count);
+        Assert.Equal(5, CityMesh.Corners([(0, 0), (30, 0), (30, 10), (10, 10), (10, 30), (0, 30)]).Count, "the inner corner has none");
+    }
+
+    [Test]
+    public static void OnlyTheFootOfAWallShowsStreetLight()
+    {
+        // The lowest two storeys of every band hold it.
+        const double foot = 64;
+        double Row(MeshVertex v) => CityMesh.BandRows - v.V * CityMesh.TextureHeight % CityMesh.BandRows;
+        var tower = Build(_ => 35, Box(0, 0, 30, 40, 90));
+        foreach (var v in tower.Vertices.Where(v => v.Nx == 0 && v.X > 27 && v.V * CityMesh.TextureHeight < CityMesh.RoofBand * CityMesh.BandRows))
+            Assert.True(Row(v) >= foot, $"{v.X:F0} m up, row {Row(v):F1}");
+        Assert.True(tower.Vertices.Any(v => v.Nx == 0 && v.X < 1 && Row(v) < 2), "but the foot does");
+    }
+
+    [Test]
     public static void Bc1KeepsAPictureAndItsMips()
     {
         const int n = 64;

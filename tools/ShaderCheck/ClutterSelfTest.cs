@@ -165,6 +165,28 @@ internal static class ClutterSelfTest
         }
     }
 
+    /// <summary>Both part shaders with the buildings' lights, in the variants the game builds.</summary>
+    public static void PartGlow(Options options, Action<bool, string> check)
+    {
+        foreach (PartGlowPatch.Target target in PartGlowPatch.Targets)
+        {
+            string path = Path.GetFullPath(Path.Combine(options.KsaDir, "Content", "Core", target.CoreRelativePath)), stock = File.ReadAllText(path), name = Path.GetFileName(path);
+            SpliceResult splice = PartGlowPatch.Build(target, stock);
+            check(splice.Ok, $"{name}: the part glow anchor is found exactly once" + (splice.Ok ? "" : ": " + string.Join("; ", splice.Errors)));
+            if (!splice.Ok) continue;
+            foreach (string[] macros in new[]
+                     {
+                         new[] { "ENABLE_EMISSIVE", "ENABLE_THIN_FILM" }, ["ENABLE_EMISSIVE", "ENABLE_THIN_FILM", "ENABLE_WETNESS", "ENABLE_FROST"],
+                         ["ENABLE_TEMPERATURE", "ENABLE_THIN_FILM", "ENABLE_WETNESS", "ENABLE_FROST"],
+                     })
+            {
+                ShaderCompileResult was = GameShaderCompiler.CompileFragment(stock, path, false, macros), ours = GameShaderCompiler.CompileFragment(splice.Source!, path, false, macros);
+                check(was.Ok, $"stock {name} +{string.Join("+", macros)} compiles in the harness ({was.Status})");
+                check(ours.Ok, $"spliced {name} +{string.Join("+", macros)} compiles ({ours.SpirvBytes} bytes SPIR-V vs {was.SpirvBytes} stock)" + (ours.Ok ? "" : "\n" + ours.Messages));
+            }
+        }
+    }
+
     private static void HookTargets(Options options, Action<bool, string> check)
     {
         const BindingFlags Declared = BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;

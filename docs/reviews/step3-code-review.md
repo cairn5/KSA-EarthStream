@@ -165,7 +165,7 @@ Trees have crowns of 8 to 18 m, so a full grid covers about 70 to 75 % of the gr
 
 - **The lamps do not change how much light there is.** A lamp page holds the lamp light and its mean within about 250 m; NASA's value is multiplied by light / mean. In the offline pictures the close view keeps 91 % of the map's light in London and 89 % in Houston. A country road that NASA sees as dark stays dark.
 - **Dimmer near the ground** (a tenth of the orbit brightness below 3 km): the game's exposure is fixed, so a brightness that reads from orbit would glare in the street. These numbers are guesses until flown.
-- **Lit windows are white, not warm.** The glow colour the shader offers is all or nothing per texel, so at a distance whole walls would light up.
+- **Lit windows are white, not warm.** (Changed in section 10.) The glow colour the shader offers is all or nothing per texel, so at a distance whole walls would light up.
 - GIBS answers "bad request" to byte ranges, so its tiles are fetched whole and kept under `<cache>\night`. "Delete all caches" deletes them.
 
 ### No fairy lights (15 Dec, after Oliver's note)
@@ -225,7 +225,7 @@ The first version put one round pool every 40 m along each road centre line, and
 
 ### Coming into view
 
-- Buildings: nearest and in view first; rebuilds for photo roofs last; their work goes ahead of queued photo pages (`BakeThreads.Front`). A new block rises out of the ground in 1.2 s. It is not a fade: the game's part shader has nothing to fade with, and patching it would touch every rocket part.
+- Buildings: nearest and in view first; rebuilds for photo roofs last; their work goes ahead of queued photo pages (`BakeThreads.Front`). A new block rises out of the ground in 1.2 s. It is not a fade: the game's part shader has nothing to fade with. (Section 10 does patch it, for light only.)
 - Plants: nothing grows where the canopy map is still on its way, so the game's trees no longer stand there first and then move. They still appear at once. The game's own fade could be used, but needs a patch of `CullInstances.comp` that lets only newly arrived pages fade.
 
 ### Stutter over cities (`tonight-sweep`, 400 m over London and Houston, four passes)
@@ -237,3 +237,29 @@ The first version put one round pool every 40 m along each road centre line, and
 | buildings not saved yet (first visit) | 17 / 0 / 1 / 0 |
 
 The cause was garbage collection: decoding map tiles made 500 to 750 MB/s. **Still open:** the first visit to a dense city.
+
+## 10. Building lights (15 Dec, evening)
+
+| What | How |
+|---|---|
+| street light on walls | the lowest two storeys of outer walls glow in the wall's own colour, as strongly as NASA's map says the district (about 1 km) is lit |
+| real lamps (`NearLamps`) | up to 160 of the game's own point lights within 320 m, below 500 m height, at the places where the ground shows a lamp |
+| red roof lights | on every corner of a roof from 60 m up, at most 8; four round a round tower |
+| windows | warm and cool ones, no longer all white |
+
+- Config `buildingLights`, on by default; needs `nightLights`.
+- **The game's part shaders are patched** (`PartGlowPatch`, `PartGlowHook`), in two files: `MeshNormalIndirect.frag`, the pre-pass that writes the glow of the main view, and `MeshIndirect.frag` for the other views. The new lines run only for instances with state bit 28, which only our buildings set; a rocket part pays for one test of a flag. If the line they follow is gone, or another mod supplies the shader, the game's own shader is used. The first try patched only `MeshIndirect.frag` and changed nothing on screen.
+- The game lights buildings and vessels from up to 1024 point lights, but ground and plants only from the 8 strongest. The lamps go to the first list alone, and leave 512 places free, so they do not push engine light off the ground.
+- The building record moved to `CityBuilding.cs`, so a change of the mesh no longer throws saved buildings away. This change itself does so once, and rebuilds the street light pages once.
+
+### Checks
+
+- ShaderCheck compiles both patched shaders in three variants each. Tests: lights on every corner, street light only at the foot of a wall, lamps stand where their light is painted.
+- Flown on the test profile: London (Canary Wharf, the City, Soho) and Houston (downtown, houses), night.
+
+### Not checked
+
+- **Hitches and frame time.** The `tonight-sweep` run was stopped before it finished.
+- Vessels: how the real lamps look on a rocket, and that parts look the same as before.
+- Lamps cast no shadows, so light passes through walls. The ray-traced cockpit view is not patched.
+- The wall light follows the district, not the nearest lamp.

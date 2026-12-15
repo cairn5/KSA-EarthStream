@@ -69,6 +69,19 @@ public sealed class StreetLightLayer(string? mapRoot = null) : IOnDemandLayer
         return new BakedPage(key, rgba, blob, constant);
     }
 
+    /// <summary>A lamp: where on the page (texels of its payload), and how bright (1 = a motorway's).</summary>
+    public readonly record struct Lamp(double X, double Y, float Light);
+
+    /// <summary>The lamps that stand on a page, the very ones whose light is painted on it.</summary>
+    public async Task<IReadOnlyList<Lamp>> LampsAsync(PageKey key, Func<string, IRangeSource> open, CancellationToken ct)
+    {
+        var lamps = new List<Lamp>();
+        if (!MayCover(key)) return lamps;
+        var tiles = await _tiles.TilesAsync(PageFootprint.LatLonBounds(key), open, ct);
+        Paint(key, RoadLayer.Collect(key, tiles, Reach), lamps);
+        return lamps;
+    }
+
     // Each bake thread keeps its own: at 600 KB a piece, new ones for every page would bring on garbage collections.
     [ThreadStatic] private static float[]? _light, _beside, _half;
 
@@ -87,7 +100,8 @@ public sealed class StreetLightLayer(string? mapRoot = null) : IOnDemandLayer
         };
 
     /// <summary>The page's texels, or null without a lamp in reach.</summary>
-    internal static byte[]? Paint(PageKey key, IReadOnlyList<RoadLayer.Line> lines)
+    /// <param name="lamps">Set: gets the lamps, and nothing is painted.</param>
+    internal static byte[]? Paint(PageKey key, IReadOnlyList<RoadLayer.Line> lines, List<Lamp>? lamps = null)
     {
         const int size = PageLayout.PageSize, cells = (size + 2 * Reach) / Cell;
         double n = key.PagesPerEdge, texel = CubeMap.TexelSize(key.Level, (key.X + 0.5) / n, (key.Y + 0.5) / n);
@@ -102,9 +116,9 @@ public sealed class StreetLightLayer(string? mapRoot = null) : IOnDemandLayer
         // number as the seed, and noise over the whole face.
         foreach (var line in lines.OrderByDescending(l => l.Style.Rank).ThenBy(l => l.Points.Length))
         {
-            if (LampsOf(line.Style) is not { } lamps) continue;
-            bool both = lamps.Side == Side.Both;
-            double step = lamps.SpacingM / texel, next = step / 2, kerb = line.Style.WidthM / 4 / texel; // the arm reaches over the road
+            if (LampsOf(line.Style) is not { } plan) continue;
+            bool both = plan.Side == Side.Both;
+            double step = plan.SpacingM / texel, next = step / 2, kerb = line.Style.WidthM / 4 / texel; // the arm reaches over the road
             double gone = 0, whole = 0;
             for (int i = 1; i < line.Points.Length; i++)
                 whole += Math.Sqrt(Math.Pow(line.Points[i].X - line.Points[i - 1].X, 2) + Math.Pow(line.Points[i].Y - line.Points[i - 1].Y, 2));
@@ -121,13 +135,13 @@ public sealed class StreetLightLayer(string? mapRoot = null) : IOnDemandLayer
                     double x = a.X + ux * at, y = a.Y + uy * at;
                     float street = Neighbourhood(x, y);
                     if (Unit(roll * 2654435761u) < 0.05) continue; // out
-                    float own = lamps.Light * street * (0.7f + 0.6f * (float)Unit(roll * 40503u + 7));
-                    for (int side = lamps.Side == Side.InTurn && lamp % 2 == 1 ? -1 : 1; ; side = -1)
+                    float own = plan.Light * street * (0.7f + 0.6f * (float)Unit(roll * 40503u + 7));
+                    for (int side = plan.Side == Side.InTurn && lamp % 2 == 1 ? -1 : 1; ; side = -1)
                     {
                         double lx = x - uy * kerb * side, ly = y + ux * kerb * side;
                         // A pool does not reach past the end of its road.
-                        double pool = Math.Min(0.42 * step, 0.5 * Math.Min(gone + at, whole - gone - at) + lamps.AcrossM / texel);
-                        if (Stand(lx, ly, step * 0.45)) Lamp(lx, ly, ux, uy, pool, lamps.AcrossM / texel, both ? own / 2 : own);
+                        double pool = Math.Min(0.42 * step, 0.5 * Math.Min(gone + at, whole - gone - at) + plan.AcrossM / texel);
+                        if (Stand(lx, ly, step * 0.45)) Shine(lx, ly, ux, uy, pool, plan.AcrossM / texel, both ? own / 2 : own);
                         if (!both || side < 0) break;
                     }
                 }
@@ -135,7 +149,7 @@ public sealed class StreetLightLayer(string? mapRoot = null) : IOnDemandLayer
                 gone += length;
             }
         }
-        if (!any) return null;
+        if (!any || lamps != null) return null;
 
         Blur(sum, cells, MeanCells);
         light.CopyTo(beside, 0);
@@ -179,8 +193,14 @@ public sealed class StreetLightLayer(string? mapRoot = null) : IOnDemandLayer
             return true;
         }
 
-        void Lamp(double x, double y, double ux, double uy, double along, double across, float strength)
+        void Shine(double x, double y, double ux, double uy, double along, double across, float strength)
         {
+            if (lamps != null)
+            {
+                double px = x - PageLayout.Gutter + 0.5, py = y - PageLayout.Gutter + 0.5;
+                if (px >= 0 && py >= 0 && px < PageLayout.PayloadSize && py < PageLayout.PayloadSize) lamps.Add(new Lamp(px, py, strength));
+                return;
+            }
             int cx = (int)Math.Floor((x + Reach) / Cell), cy = (int)Math.Floor((y + Reach) / Cell);
             if ((uint)cx >= cells || (uint)cy >= cells) return;
             any = true;

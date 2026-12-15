@@ -1,5 +1,5 @@
 """The wall and roof texture of the on-demand buildings (design 11 section 3): mod/Textures/city_diffuse.png, city_pbr.png,
-city_night.png (the glow of lit windows) and city_roof_pbr.png (occlusion, roughness, metal of every photo roof).
+city_night.png (what glows: RGB the colour of lit windows, pure blue = a red roof light, alpha = street light on the wall) and city_roof_pbr.png (occlusion, roughness, metal of every photo roof).
 
 1024 x 2048. Bands 0-6, 256 rows each, are walls, eight storeys of 32 rows with the ground floor at the bottom; they
 repeat sideways. Band 7 holds 32 plain roof colours, 8 x 4 cells. The order must match WallStyle and CityMesh.cs.
@@ -79,6 +79,18 @@ def lit(rng, windows, office):
     return glow
 
 
+def street(rng):
+    """Street light on the lowest two storeys of a band: pools under lamps some 25 m apart, gone above them."""
+    up = (np.arange(BAND)[::-1] + 0.5) / 10                      # metres over the ground; 10 px a metre
+    fall = np.exp(-(up / 3.2) ** 1.4) * np.clip((2 * STOREY - 1 - up * 10) / 16, 0, 1)
+    x, pools = np.arange(W), np.full(W, 0.3)
+    for k in range(4):
+        d = np.abs(x - (k + 0.5 + rng.uniform(-0.25, 0.25)) * W / 4)
+        d = np.minimum(d, W - d) / 10                            # it repeats sideways
+        pools += rng.uniform(0.45, 0.7) * np.exp(-0.5 * (d / rng.uniform(4.5, 7)) ** 2)
+    return np.clip(fall[:, None] * pools[None, :], 0, 1)
+
+
 def main():
     rng = np.random.default_rng(11)
     glass_at = [[] for _ in range(7)]
@@ -113,6 +125,9 @@ def main():
     bands.append((cells, np.full((BAND, W), 0.9)))
 
     diffuse = np.clip(np.concatenate([b[0] for b in bands]), 0, 255).astype(np.uint8)
+    # The roof lights' patch, where four roof cells meet (CityMesh.BeaconX, BeaconY): no roof reaches it.
+    beacon = (slice(H - BAND + ch - 10, H - BAND + ch + 10), slice(cw - 18, cw + 18))
+    diffuse[beacon] = (96, 18, 14)
     rough = np.concatenate([b[1] for b in bands])
     pbr = np.stack([np.full((H, W), 255), np.clip(rough * 255, 0, 255), np.zeros((H, W))], -1).astype(np.uint8)
     night = np.random.default_rng(12) # its own, so that the walls stay as they are
@@ -121,7 +136,18 @@ def main():
     Image.fromarray(diffuse).save(OUT / "city_diffuse.png", optimize=True)
     Image.fromarray(pbr).save(OUT / "city_pbr.png", optimize=True)
     Image.new("RGB", (4, 4), (255, 230, 0)).save(OUT / "city_roof_pbr.png")
-    Image.fromarray((glow * 255).astype(np.uint8)).convert("RGB").save(OUT / "city_night.png", optimize=True)
+    # Homes warm, offices cooler, and no two windows quite alike.
+    tint = np.ones((H, W, 3))
+    for i, windows in enumerate(glass_at):
+        for _, _, y0, y1, x0, x1 in windows:
+            t = night.uniform(0, 1)
+            low, high = ((1, 0.86, 0.70), (0.97, 0.97, 0.95)) if i in (3, 4) else ((1, 0.70, 0.42), (1, 0.88, 0.70))
+            tint[i * BAND + y0:i * BAND + y1, x0:x1] = np.array(low) * (1 - t) + np.array(high) * t
+    out = np.zeros((H, W, 4))
+    out[..., :3] = glow[..., None] * tint
+    out[beacon] = (0, 0, 1, 0)                                   # blue, so that the game's own shader, which reads red, leaves it dark
+    out[:BAND * 7, :, 3] = np.concatenate([street(night) for _ in range(7)])
+    Image.fromarray((out * 255).round().astype(np.uint8), "RGBA").save(OUT / "city_night.png", optimize=True)
 
 
 if __name__ == "__main__":

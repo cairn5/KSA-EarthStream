@@ -329,6 +329,9 @@ public sealed record EarthStreamConfig
     /// </summary>
     public bool NightLights { get; init; } = true;
 
+    /// <summary>Street light on walls, warm windows and red roof lights (a splice in the part shader), and real lights at the nearest lamps.</summary>
+    public bool BuildingLights { get; init; } = true;
+
     /// <summary>Brightness of the night lights, 1 = as tuned.</summary>
     public float NightGain { get; init; } = 1f;
 
@@ -623,6 +626,9 @@ public sealed record EarthStreamConfig
                     break;
                 case "onDemandVegetation":
                     config = config with { OnDemandVegetation = ReadBool(key, value, config.OnDemandVegetation, warnings) };
+                    break;
+                case "buildingLights":
+                    config = config with { BuildingLights = ReadBool(key, value, config.BuildingLights, warnings) };
                     break;
                 case "nightLights":
                     config = config with { NightLights = ReadBool(key, value, config.NightLights, warnings) };

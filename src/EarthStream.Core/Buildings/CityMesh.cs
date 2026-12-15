@@ -10,22 +10,6 @@ public struct MeshVertex
     public const int Size = 32;
 }
 
-/// <summary>How a wall looks: a band of the city texture (tools/buildings/make_city_atlas.py, in this order).</summary>
-public enum WallStyle { PlasterLight, PlasterWarm, Brick, Concrete, Glass, Metal, House }
-
-/// <summary>A mapped building: outline first, then holes, as latitude and longitude; height over its ground.</summary>
-public sealed record CityBuilding(string Id, IReadOnlyList<LatLon>[] Rings, double HeightM, WallStyle Wall, bool Gable)
-{
-    /// <summary>Footprint area, m².</summary>
-    public required double AreaM2 { get; init; }
-
-    /// <summary>Middle of the footprint's box.</summary>
-    public required LatLon Centre { get; init; }
-
-    /// <summary>Drawn from far off (design 11 §3).</summary>
-    public bool Large => AreaM2 >= 400 || HeightM >= 20;
-}
-
 /// <summary>Triangles of one block, in <see cref="Frame"/> (x up, y east, z north).</summary>
 public sealed record CityBlockMesh(MeshVertex[] Vertices, uint[] Indices, SurfaceFrame Frame, double Radius, int Buildings, int Skipped)
 {
@@ -47,6 +31,15 @@ public static class CityMesh
     public const double StoreyM = 3.2;
     private const double PixelsPerM = BandRows / (Storeys * StoreyM);
     private const double PlinthM = 8;
+
+    /// <summary>Buildings this high carry a red light on every corner of the roof.</summary>
+    public const double BeaconFromM = 60;
+    /// <summary>The red patch in the texture: where four roof colour cells meet, which no roof reaches.</summary>
+    public const int BeaconX = TextureWidth / RoofColumns, BeaconY = RoofBand * BandRows + BandRows / RoofRows;
+    private const double BeaconM = 1.4;
+    private const int MostBeacons = 8;
+    /// <summary>Rows at the foot of each wall band that hold the light of the street: only a wall's foot may use them.</summary>
+    private const int FootRows = 2 * BandRows / Storeys;
 
     /// <summary>A tile's roof photo reaches this far past the tile on each side, in tiles: roofs overhang it.</summary>
     public const double RoofMargin = 1.0 / 16;
@@ -142,16 +135,36 @@ public static class CityMesh
         foreach (var ring in rings)
             for (int i = 0; i < ring.Length; i++)
             {
+                // No street runs through a courtyard.
+                bool street = ReferenceEquals(ring, outline);
                 var p = ring[i];
                 var q = ring[(i + 1) % ring.Length];
-                along = mesh.Wall(p, q, low, foot, eaves, (int)b.Wall, rowsPerM, along);
+                along = mesh.Wall(p, q, low, foot, eaves, (int)b.Wall, rowsPerM, along, street);
             }
 
         if (gable) mesh.Gable(outline, eaves, ridge, roof, (int)b.Wall);
         else mesh.FlatRoof(rings, eaves, roof);
+        if (b.HeightM >= BeaconFromM)
+            foreach (var corner in Corners(outline)) mesh.Beacon(corner, eaves, BeaconM);
         return true;
 
         Vec3d Direction((double X, double Y) p) => frame.ToCcf(0, p.X, p.Y).Normalized();
+    }
+
+    /// <summary>The corners that stand out (a turn of 30 degrees or more); a round tower has none, so four places round it.</summary>
+    internal static IReadOnlyList<(double X, double Y)> Corners((double X, double Y)[] outline)
+    {
+        int n = outline.Length;
+        var found = new List<(double X, double Y)>();
+        for (int i = 0; i < n; i++)
+        {
+            var (a, b, c) = (outline[(i + n - 1) % n], outline[i], outline[(i + 1) % n]);
+            double ux = b.X - a.X, uy = b.Y - a.Y, vx = c.X - b.X, vy = c.Y - b.Y;
+            // Anticlockwise: a left turn is a corner that sticks out.
+            if (Math.Atan2(ux * vy - uy * vx, ux * vx + uy * vy) >= Math.PI / 6 && found.All(f => Length(f, b) > 4)) found.Add(b);
+        }
+        if (found.Count < 3) found = [.. Enumerable.Range(0, 4).Select(i => outline[i * n / 4]).Distinct()];
+        return found.Count <= MostBeacons ? found : [.. Enumerable.Range(0, MostBeacons).Select(i => found[i * found.Count / MostBeacons])];
     }
 
     private static double Length((double X, double Y) a, (double X, double Y) b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
@@ -188,20 +201,25 @@ public static class CityMesh
         public Func<(double X, double Y), (double U, double V)>? Photo;
         public double RadiusSquared;
 
-        /// <summary>A wall from the ground to the eaves, in pieces of at most eight storeys. Returns the texture position at its end.</summary>
-        public double Wall((double X, double Y) p, (double X, double Y) q, double low, double floor, double top, int band, double rowsPerM, double along)
+        /// <summary>
+        /// A wall from the ground to the eaves, in pieces of at most eight storeys. Only the lowest, and only towards a street,
+        /// uses the rows with street light. Returns the texture position at its end.
+        /// </summary>
+        public double Wall((double X, double Y) p, (double X, double Y) q, double low, double floor, double top, int band, double rowsPerM, double along, bool street)
         {
             double dx = q.X - p.X, dy = q.Y - p.Y, length = Math.Sqrt(dx * dx + dy * dy);
             if (length < 0.05) return along;
             float ny = (float)(dy / length), nz = (float)(-dx / length); // right of the way it runs
             float u0 = (float)(along * PixelsPerM / TextureWidth), u1 = (float)((along + length) * PixelsPerM / TextureWidth);
-            double bottom = (band + 1) * BandRows - 0.5, piece = BandRows / rowsPerM;
-            for (double from = floor; from < top - 0.01; from += piece)
+            double to;
+            for (double from = floor; from < top - 0.01; from = to)
             {
-                double to = Math.Min(top, from + piece);
+                int skip = from == floor && street ? 0 : FootRows;
+                double bottom = (band + 1) * BandRows - 0.5 - skip;
+                to = Math.Min(top, from + (BandRows - skip) / rowsPerM);
                 // The lowest piece reaches down into the ground and repeats its last row there.
                 if (from == floor && low < floor) Quad(low, floor, bottom, bottom - 0.5);
-                Quad(from, to, bottom, Math.Max(bottom - (to - from) * rowsPerM, bottom - BandRows + 1));
+                Quad(from, to, bottom, Math.Max(bottom - (to - from) * rowsPerM, band * BandRows + 0.5));
             }
             return along + length;
 
@@ -213,6 +231,31 @@ public static class CityMesh
                 Add(x0, q, 0, ny, nz, u1, v0);
                 Add(x1, q, 0, ny, nz, u1, v1);
                 Add(x1, p, 0, ny, nz, u0, v1);
+                Indices.AddRange([o, o + 1, o + 2, o, o + 2, o + 3]);
+            }
+        }
+
+        /// <summary>A small red box on the roof: its sides and its top.</summary>
+        public void Beacon((double X, double Y) at, double height, double size)
+        {
+            double h = size / 2;
+            (double X, double Y)[] c = [(at.X - h, at.Y - h), (at.X + h, at.Y - h), (at.X + h, at.Y + h), (at.X - h, at.Y + h)];
+            // A little of the patch, not a point of it: the shader needs a direction.
+            const float u0 = (BeaconX - 2f) / TextureWidth, u1 = (BeaconX + 2f) / TextureWidth, v0 = (BeaconY + 2f) / TextureHeight, v1 = (BeaconY - 2f) / TextureHeight;
+            for (int i = 0; i < 4; i++)
+            {
+                var (p, q) = (c[i], c[(i + 1) % 4]);
+                Face((height, p), (height, q), (height + size, q), (height + size, p), 0, (float)((q.Y - p.Y) / size), (float)((p.X - q.X) / size));
+            }
+            Face((height + size, c[0]), (height + size, c[1]), (height + size, c[2]), (height + size, c[3]), 1, 0, 0);
+
+            void Face((double Up, (double, double) At) a, (double Up, (double, double) At) b, (double Up, (double, double) At) d, (double Up, (double, double) At) e, float nx, float ny, float nz)
+            {
+                uint o = (uint)Vertices.Count;
+                Add(a.Up, a.At, nx, ny, nz, u0, v0);
+                Add(b.Up, b.At, nx, ny, nz, u1, v0);
+                Add(d.Up, d.At, nx, ny, nz, u1, v1);
+                Add(e.Up, e.At, nx, ny, nz, u0, v1);
                 Indices.AddRange([o, o + 1, o + 2, o, o + 2, o + 3]);
             }
         }

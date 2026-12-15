@@ -181,6 +181,10 @@ vegetationCap = { Tree = 1.0, SmallTree = 1.0, Shrub = 1.0, Grass = -1, Other = 
 nightLights = true
 # Their brightness, 0..10 (1 = as tuned).
 nightGain = 1.0
+# Street light on the foot of walls, warm windows, red lights on the corners of roofs from 60 m up, and real lights at the
+# street lamps nearest the camera (they light buildings and vessels). Adds a few lines to the game's part shader that only
+# our buildings use; false leaves that shader alone and the windows white.
+buildingLights = true
 
 # ---- Buildings (research 06, M7). Visual only: no colliders, nothing in saves. Off in safe mode. ----
 # The merged Starbase set from tools\buildings\merge_buildings.py: OSM footprints, with the fitted LoD2 roofs where

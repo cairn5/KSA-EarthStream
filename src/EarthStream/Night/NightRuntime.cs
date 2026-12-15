@@ -9,6 +9,7 @@ using EarthStream.Clutter;
 using EarthStream.Config;
 using EarthStream.Core;
 using EarthStream.Core.Clutter;
+using EarthStream.Core.Buildings;
 using EarthStream.Core.Night;
 using EarthStream.Core.Streaming;
 using EarthStream.Gpu;
@@ -73,6 +74,27 @@ internal static class NightRuntime
         new(TownLightLayer.LayerName, Bake.Maps.MapTiles.CacheGroup, TownLightLayer.Code),
         new(TownLightLayer.RegionName, Bake.Maps.MapTiles.CacheGroup, TownLightLayer.Code),
     ];
+
+    /// <summary>The lamps' own places (<see cref="NearLamps"/>).</summary>
+    public static StreetLightLayer? StreetLayer => _streets?.Layer as StreetLightLayer;
+
+    private static readonly Dictionary<(int X, int Y), Task<byte[]?>> LightTiles = [];
+
+    /// <summary>NASA's light at a place, 0..1 (its pixels are about 1 km here); null = not known yet, ask again. Main thread.</summary>
+    public static float? LightAt(LatLon at)
+    {
+        if (_tiles is not { } tiles) return null;
+        var (x, y) = NightWindow.Pixel(NightWindow.MaxLevel, at.Lat, at.Lon);
+        var key = ((int)(x / NightWindow.TileSize), (int)(y / NightWindow.TileSize));
+        if (!LightTiles.TryGetValue(key, out Task<byte[]?>? tile))
+        {
+            if (LightTiles.Count >= 8) LightTiles.Clear();
+            LightTiles[key] = tile = BakeThreads.Shared.Run(() => tiles.TileAsync(NightWindow.MaxLevel, key.Item1, key.Item2)).Unwrap();
+        }
+        if (!tile.IsCompleted) return null;
+        if (!tile.IsCompletedSuccessfully) return 0.3f; // not to be had now: a small town's worth
+        return tile.Result is { } grey ? MathF.Pow(grey[(int)y % NightWindow.TileSize * NightWindow.TileSize + (int)x % NightWindow.TileSize] / 255f, 2.2f) : 0;
+    }
 
     public static bool Wanted(EarthStreamConfig config) => config.NightLights && config.OnDemand;
 
@@ -148,7 +170,7 @@ internal static class NightRuntime
         if (_statusFrame++ % 30 != 0) return;
         Status = !Enabled ? "off (window)" : string.Create(CultureInfo.InvariantCulture,
             $"{(dark ? "on" : soon ? "ready for dusk" : "day")}, sun {sunDeg:F1} deg, {Levels.Count(l => l.Shown != null)}/{Levels.Length} map levels, "
-            + $"{Levels.Count(l => l.Load != null || l.Copy != null)} loading, {_tiles!.BytesFetched / 1e6:F1} MB fetched; region {_region!.Pages}, towns {_towns!.Pages} and street lamps {_streets!.Pages} page(s)");
+            + $"{Levels.Count(l => l.Load != null || l.Copy != null)} loading, {_tiles!.BytesFetched / 1e6:F1} MB fetched; region {_region!.Pages}, towns {_towns!.Pages} and street lamps {_streets!.Pages} page(s); {NearLamps.Lit} real lamps, walls {Shader.PartGlowHook.Status}");
     }
 
     private static Vec3d SunDirection(Celestial body)
@@ -317,5 +339,7 @@ internal static class NightRuntime
         }
         _streets = _towns = _region = null;
         _tiles = null;
+        LightTiles.Clear();
+        NearLamps.Clear();
     }
 }

@@ -18,7 +18,7 @@ public static partial class Recipe
     internal static readonly int TownLights = Of([.. Page, .. Map, "Bake/Layers/StreetLightLayer", "Bake/Layers/TownLightLayer"]);
     internal static readonly int Vegetation = Of([.. Page, .. Ground, "Bake/Layers/VegetationLayer", "Bake/Layers/Canopy"]);
     internal static readonly int Heights = Of([.. Page, "Bake/Heights/", "Core/Heights/DryLandRule", "Core/Heights/HeightCodec", "Core/Heights/HeightSampling"]);
-    internal static readonly int Cities = Of([.. Map, "Bake/Maps/CityTiles", "Bake/Maps/CityFile", "Core/Buildings/Polygons", "Core/Buildings/CityMesh", "Core/CubeMap"]);
+    internal static readonly int Cities = Of([.. Map, "Bake/Maps/CityTiles", "Bake/Maps/CityFile", "Core/Buildings/Polygons", "Core/Buildings/CityBuilding", "Core/CubeMap"]);
 
     /// <summary>The version of something with settings of its own: <paramref name="variant"/> tells those apart.</summary>
     internal static int Version(int recipe, int variant) => Mix(recipe, (ulong)(uint)variant);
