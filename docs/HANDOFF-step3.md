@@ -44,7 +44,7 @@ Screens: `D:\KSAData\screens\20261215-14*`.
 
 **Rule: the mod may only ever improve the experience. Slow loading is acceptable; hitches are not.** A page that arrives late shows its coarser parent; a frame that arrives late is a bug.
 
-**Done 15 Dec (uncommitted). Details, causes and numbers: `docs/reviews/step3-code-review.md`.**
+**Done 15 Dec (commit 1239eef, deployed to the main profile the same day). Details, causes and numbers: `docs/reviews/step3-code-review.md`.**
 
 - **Budget:** EarthStream's main-thread time per frame, p50 1 ms, p99 2 ms, maximum 12 ms (room for a GC pause). The sweeps in `hitch-sweep` (55 s) and `hitch-vegetation` (50 s once its pages are cached) fail the run when over. Both need `-Set frameProbe=true`.
 - **Now:** p50 at most 0.35 ms, p99 at most 1.7 ms, maximum 6 ms. Before: up to 32 hitches per sweep, 504 ms the longest.
@@ -109,7 +109,7 @@ Choosing between these is the first decision of step 3, with evidence from the g
 ## Suggested build order (draft design 11 first, as design 10 was)
 
 0. **Hitches first** (section above): spin scenario, measurements, a per-frame budget enforced by the gate, vegetation hitch-free and on by default.
-1. **Design 11** (`docs/research/11-ondemand-buildings-design.md`): buildings (source, tiling, mesh LODs, draw path, budgets), vegetation from images fused with Meta height classes, and night lights at both levels (data, hosting, shader). Agree it with Oliver before code.
+1. **Design 11** (`docs/research/11-ondemand-buildings-design.md`; drafted 15 Dec, waiting for Oliver's answers to its Q1-Q5): buildings (source, tiling, mesh LODs, draw path, budgets), vegetation from images fused with Meta height classes, and night lights at both levels (data, hosting, shader). Agree it with Oliver before code.
 2. **Source:** Overture Maps buildings theme (GeoParquet on S3/Azure; the buildings theme is ODbL as a whole, with Google and Esri rows CC BY 4.0: check the per-source credit lines on docs.overturemaps.org/attribution before release). Needs a reader for GeoParquet by HTTP range (row groups by bbox; Overture partitions spatially). Alternatives: OSM vector tiles, Microsoft Global ML Building Footprints (per-quadkey CSV/GeoJSON), Google Open Buildings (CC BY 4.0 / ODbL). Pick per licence and range-request access; no account.
 3. **Heights:** Overture `height`/`num_floors` where present, else a generic rule by class and footprint area (design 08: "generic heights"). Optional later: 3DEP lidar nDSM in the US (we already read 3DEP 1 m for terrain in 10.9).
 4. **Bake:** footprints -> LoD1 extrusions (flat roofs; simple gables for small residential if cheap), per page (L15-L16 tiles?), into the cache like imagery pages, with the same scheduler lanes (camera, look-ahead, external) and the prefetch tool.
