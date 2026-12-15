@@ -32,8 +32,8 @@ namespace EarthStream.Clutter;
 /// ecotype's policy into the UBO's unused <c>TextureHandles.Padding1/2</c>, but only if every placement pipeline of
 /// this build spliced, so render and collision generation always agree. Otherwise it writes nothing: stock.</item>
 /// <item>The on-demand vegetation window (<see cref="VegetationRuntime"/>) is one more, dynamic region: each new window
-/// is uploaded in <see cref="Reapply"/>'s command buffer together with a new directory, before the UBOs that carry the
-/// new directory handle, and the old images are retired.</item>
+/// is copied a band per frame (<see cref="RecordFrame"/>), then the directory changes in place and only the ecotypes
+/// whose range the change reaches are regenerated, one at a time.</item>
 /// <item>H4 postfix on <c>GroundClutterPlacementData.Dispose</c>: releases the images with the last user.</item>
 /// <item>Postfix on <c>GroundClutterRenderer.BuildFrameResources</c>: remembers the renderer for the run-time toggle,
 /// which re-uploads the UBOs and regenerates clutter with the game's own debug-UI sequence.</item>
@@ -54,9 +54,11 @@ internal static class ClutterRuntime
     private static WeakReference<GroundClutterRenderer>? _renderer;
     private static bool _installed;
     private static volatile bool _pendingApply;
-    private static readonly object VegetationLock = new();
     private static ClutterMask? _pendingVegetation;
-    private static bool _vegetationDirty;
+    private static double _changeDistanceM = double.PositiveInfinity; // of the window change on its way
+    private static readonly Queue<ClutterEcotypeRenderData> RegenerateNext = new();
+    private static readonly Queue<ClutterEcotypePhysicalData> InvalidateNext = new();
+    private static int _regenerateWait;
     private static bool _vegetationWanted;
 
     /// <summary>The variants BuildFrameResources compiles: Generate with and without SNAP_TO_MESH, GenerateCollision.</summary>
@@ -271,13 +273,9 @@ internal static class ClutterRuntime
                 return;
             }
             global::Core.Renderer renderer = Program.GetRenderer() ?? throw new InvalidOperationException("no renderer");
-            (ClutterMask, float)? vegetation;
-            lock (VegetationLock)
-            {
-                vegetation = _pendingVegetation is { } v ? (v, VegetationStrength) : null;
-                _vegetationDirty = false;
-            }
-            _gpu = ClutterGpu.Create(renderer, Program.Instance.TextureSystem, masks, vegetation, stagingPool, commandBuffer);
+            int window = _vegetationWanted ? _config.VegetationWindowPages * EarthStream.Core.PageLayout.PayloadSize : 0;
+            _gpu = ClutterGpu.Create(renderer, Program.Instance.TextureSystem, masks, window, stagingPool, commandBuffer);
+            VegetationRuntime.OnClutterRebuilt(); // a window shown by the last renderer went with it
             Log.Info($"Clutter masks uploaded: {string.Join(", ", _gpu.Regions.Select(r => $"{r.Name} L{r.Level} {r.Width}x{r.Height} (priority {r.Priority})"))}; "
                      + $"{_gpu.Bytes / 1e6:F1} MB, directory handle {_gpu.DirectoryHandle}.");
         }
@@ -299,7 +297,7 @@ internal static class ClutterRuntime
         if (FailSoft.Disabled) { why = "EarthStream off after an error"; return false; }
         if (!PlanetShaderSwap.IsActive) { why = "Planet.frag is stock, so no imagery is drawn"; return false; }
         if (_gpu == null || _gpu.DirectoryHandle < 0) { why = "no masks on the GPU"; return false; }
-        if (_gpu.Regions.Count == 0) { why = "no mask yet (the vegetation window is still empty)"; return false; }
+        if (_gpu.Regions.Count == 0 && !_gpu.HasWindow) { why = "no mask yet (the vegetation window is still empty)"; return false; }
         foreach (string key in RequiredVariants)
         {
             if (!Spliced.TryGetValue(key, out bool ok) || !ok)
@@ -371,6 +369,9 @@ internal static class ClutterRuntime
                 return;
             _gpu?.Dispose();
             _gpu = null;
+            _pendingVegetation = null;
+            RegenerateNext.Clear();
+            InvalidateNext.Clear();
             Spliced.Clear();
             Status = "stock (clutter renderer disposed)";
         }
@@ -419,18 +420,82 @@ internal static class ClutterRuntime
     private static float VegetationStrength =>
         _config?.ClutterLayerStrength.TryGetValue(Bake.Layers.VegetationLayer.LayerName, out float s) == true ? s : 1f;
 
+    /// <summary>A window is on its way to the GPU, so its mask must not be reused and no other can be given.</summary>
+    public static bool VegetationBusy => _pendingVegetation != null || _gpu?.VegetationBusy == true;
+
     /// <summary>
-    /// A new vegetation window (null = none) from <see cref="VegetationRuntime"/>: uploaded, with a new directory, and
-    /// clutter regenerated at the next GUI frame (or at the clutter renderer's next build when it has none yet).
+    /// A new vegetation window from <see cref="VegetationRuntime"/>, not while <see cref="VegetationBusy"/>. The mask's
+    /// data must stay unchanged until then. <paramref name="changeDistanceM"/> is how far from the camera's nadir the
+    /// nearest page is whose content differs from the window shown now: ecotypes with a shorter range keep their cells.
     /// </summary>
-    public static void SetVegetationMask(ClutterMask? mask)
+    public static void SetVegetationMask(ClutterMask mask, double changeDistanceM)
     {
-        lock (VegetationLock)
+        _pendingVegetation = mask;
+        _changeDistanceM = changeDistanceM;
+    }
+
+    public static void RemoveVegetationMask()
+    {
+        _pendingVegetation = null;
+        _changeDistanceM = 0;
+        _gpu?.RemoveVegetation();
+    }
+
+    /// <summary>Frames between two ecotypes' regenerations, so the GPU work of one window change spreads out.</summary>
+    private const int RegenerateEveryFrames = 6;
+
+    /// <summary>Main thread, every imagery frame before the clutter dispatches: moves a window change on by one step.</summary>
+    public static void RecordFrame(CommandBuffer commandBuffer, int frameIndex)
+    {
+        if (_gpu is not { } gpu || !gpu.HasWindow)
+            return;
+        using var probe = FrameProbe.Time(FrameProbe.Section.ClutterApply);
+        if (_pendingVegetation is { } mask && !gpu.VegetationBusy)
         {
-            _pendingVegetation = mask;
-            _vegetationDirty = true;
+            _pendingVegetation = null;
+            gpu.BeginVegetation(mask, VegetationStrength);
         }
-        _pendingApply = true;
+        if (gpu.RecordFrame(commandBuffer, frameIndex))
+            QueueRegeneration(_changeDistanceM);
+        if (--_regenerateWait <= 0 && RegenerateNext.TryDequeue(out ClutterEcotypeRenderData? next))
+        {
+            next.RequestRegeneration();
+            _regenerateWait = RegenerateEveryFrames;
+        }
+    }
+
+    private static void QueueRegeneration(double changeDistanceM)
+    {
+        (List<ClutterEcotypeRenderData> render, List<ClutterEcotypePhysicalData> physical) = BodyEcotypes();
+        foreach (ClutterEcotypeRenderData r in render)
+            if (Enabled && Reach(r) >= changeDistanceM && !RegenerateNext.Contains(r))
+                RegenerateNext.Enqueue(r);
+        // Collision cells stand round the vessels, which can be far from the camera: the distance says nothing there.
+        if (Enabled)
+            foreach (ClutterEcotypePhysicalData p in physical)
+                if (!InvalidateNext.Contains(p)) InvalidateNext.Enqueue(p);
+        Log.Info($"Clutter mask: vegetation window updated, nearest change {changeDistanceM / 1000.0:F1} km away; {RegenerateNext.Count} of {render.Count} ecotype(s) to regenerate.");
+
+        // Cells stay loaded a little past the generation range.
+        static double Reach(ClutterEcotypeRenderData r) => r.RenderDistance * 1.25 + 300.0;
+    }
+
+    private static (List<ClutterEcotypeRenderData> Render, List<ClutterEcotypePhysicalData> Physical) BodyEcotypes()
+    {
+        var render = new List<ClutterEcotypeRenderData>();
+        var physical = new List<ClutterEcotypePhysicalData>();
+        if (_renderer == null || !_renderer.TryGetTarget(out GroundClutterRenderer? gcr) || _config == null)
+            return (render, physical);
+        foreach (var (hash, placements) in gcr.PlanetPlacementData)
+        {
+            if (placements.Length == 0 || placements[0].CelestialId != _config.Body)
+                continue;
+            if (gcr.PlanetEcotypeRenderData.TryGetValue(hash, out ClutterEcotypeRenderData[]? rd))
+                render.AddRange(rd);
+            if (gcr.PlanetPhysicalData.TryGetValue(hash, out ClutterEcotypePhysicalData[]? pd))
+                physical.AddRange(pd);
+        }
+        return (render, physical);
     }
 
     /// <summary>EarthStream switched off after an error: put stock clutter back at the next GUI frame.</summary>
@@ -439,7 +504,13 @@ internal static class ClutterRuntime
     /// <summary>Called from StarMap's after-GUI callback (the same phase as the game's own clutter debug UI).</summary>
     public static void OnGuiFrame()
     {
-        if (!_pendingApply || !_installed)
+        if (!_installed || (!_pendingApply && InvalidateNext.Count == 0))
+            return;
+        using var probe = FrameProbe.Time(FrameProbe.Section.ClutterApply);
+        // Collision cells drop here, outside the render pass setup, one ecotype per frame.
+        if (InvalidateNext.TryDequeue(out ClutterEcotypePhysicalData? stale))
+            stale.InvalidateGeneratedClutter();
+        if (!_pendingApply)
             return;
         _pendingApply = false;
         try
@@ -452,55 +523,22 @@ internal static class ClutterRuntime
         }
     }
 
-    /// <summary>The game's debug-UI sequence (KSAsource.cs:259365-259376): re-upload every ecotype UBO, then regenerate.</summary>
+    /// <summary>
+    /// The game's debug-UI sequence (KSAsource.cs:259365-259376): re-upload every ecotype UBO, then regenerate. Waits for
+    /// the GPU (about 20 ms), so only for the user's switches and the fail-soft, never for the moving window.
+    /// </summary>
     private static void Reapply()
     {
-        if (_renderer == null || !_renderer.TryGetTarget(out GroundClutterRenderer? gcr) || _config == null)
-            return;
         global::Core.Renderer? renderer = Program.GetRenderer();
         if (renderer == null)
             return;
-        var renderData = new List<ClutterEcotypeRenderData>();
-        var physicalData = new List<ClutterEcotypePhysicalData>();
-        foreach (var (hash, placements) in gcr.PlanetPlacementData)
-        {
-            if (placements.Length == 0 || placements[0].CelestialId != _config.Body)
-                continue;
-            if (gcr.PlanetEcotypeRenderData.TryGetValue(hash, out ClutterEcotypeRenderData[]? rd))
-                renderData.AddRange(rd);
-            if (gcr.PlanetPhysicalData.TryGetValue(hash, out ClutterEcotypePhysicalData[]? pd))
-                physicalData.AddRange(pd);
-        }
+        (List<ClutterEcotypeRenderData> renderData, List<ClutterEcotypePhysicalData> physicalData) = BodyEcotypes();
         if (renderData.Count == 0 && physicalData.Count == 0)
             return;
         using (StagingPool stagingPool = renderer.Allocator.CreateStagingPool(renderer.GraphicsAndCompute, 1))
         {
             CommandBuffer commandBuffer = stagingPool.NextCommandBuffer();
             commandBuffer.Begin();
-            // A new vegetation window first: PopulateEcotypeDataBuffer runs H3, which writes the new directory's handle.
-            if (_gpu != null)
-            {
-                ClutterMask? vegetation = null;
-                bool dirty;
-                lock (VegetationLock)
-                {
-                    dirty = _vegetationDirty;
-                    vegetation = _pendingVegetation;
-                    _vegetationDirty = false;
-                }
-                if (dirty)
-                {
-                    try
-                    {
-                        _gpu.SetVegetation(renderer, vegetation is { } v ? (v, VegetationStrength) : null, stagingPool, commandBuffer);
-                    }
-                    catch (Exception ex)
-                    {
-                        // The old window and directory stay; the UBOs below still point at them.
-                        Log.WarnOnce("clutter-vegetation", $"Uploading the vegetation window failed; the previous one stays: {ex.Message}");
-                    }
-                }
-            }
             foreach (ClutterEcotypeRenderData r in renderData)
                 r.PopulateEcotypeDataBuffer(stagingPool, commandBuffer);
             foreach (ClutterEcotypePhysicalData p in physicalData)

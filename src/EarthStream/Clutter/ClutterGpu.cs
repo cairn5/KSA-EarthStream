@@ -13,30 +13,29 @@ namespace EarthStream.Clutter;
 /// <summary>
 /// The masks and the region directory on the GPU: one RG8 image per hand-baked mask, at most one RG8 image for the
 /// on-demand vegetation window (<see cref="VegetationRuntime"/>), and one 16x1 RGBA32F directory, created with the same
-/// SimpleVkTexture route the game's clutter curve LUTs use, uploaded into a command buffer that is submitted and waited
-/// for before any clutter dispatch reads them (the one the game hands to GroundClutterPlacementData.BuildResources, or the
-/// re-apply's own), and registered in the bindless library. Released through the game's retire queue.
-/// <para>The hand-baked masks are uploaded once. The vegetation window is replaced as the camera moves and pages arrive:
-/// <see cref="SetVegetation"/> uploads a new window image and a new directory and retires the old ones, so a frame in
-/// flight never sees a half-written image; the caller then re-uploads the ecotype UBOs, whose Padding1 carries the new
-/// directory handle.</para>
+/// SimpleVkTexture route the game's clutter curve LUTs use, uploaded into the command buffer the game hands to
+/// GroundClutterPlacementData.BuildResources (submitted and waited for before any clutter dispatch), and registered in the bindless library. Released through the game's retire queue.
+/// <para>The hand-baked masks are uploaded once. The vegetation window is replaced as the camera moves and pages arrive,
+/// a band per frame (<see cref="VegetationWindowGpu"/>); the handles stay, so the ecotype UBOs are not touched.</para>
 /// </summary>
 internal sealed class ClutterGpu : IDisposable
 {
     private readonly GpuTextureSystem _textures;
     private readonly List<(SimpleVkTexture Texture, int Handle)> _images = [];
     private readonly List<ClutterRegion> _static = [];
-    private (SimpleVkTexture Texture, int Handle, ClutterRegion Region)? _vegetation;
+    private VegetationWindowGpu? _window;
+    private float _strength = 1f;
+    private bool _removeVegetation;
     private (SimpleVkTexture Texture, int Handle)? _directory;
     private bool _disposed;
 
     public int DirectoryHandle => _directory?.Handle ?? -1;
-    public IReadOnlyList<ClutterRegion> Regions { get; private set; } = [];
+    public List<ClutterRegion> Regions { get; private set; } = [];
     public long Bytes { get; private set; }
-    public long VegetationBytes { get; private set; }
+    public long VegetationBytes => _window?.Bytes ?? 0;
 
     /// <summary>The vegetation window's region, if one is on the GPU.</summary>
-    public ClutterRegion? VegetationRegion => _vegetation?.Region;
+    public ClutterRegion? VegetationRegion { get; private set; }
 
     private ClutterGpu(GpuTextureSystem textures) => _textures = textures;
 
@@ -48,7 +47,7 @@ internal sealed class ClutterGpu : IDisposable
     public static int DirectoryPriority(LoadedMask m) => m.Window ? Math.Max(m.Priority, VegetationRuntime.Priority + 1) : m.Priority;
 
     public static ClutterGpu Create(global::Core.Renderer renderer, GpuTextureSystem textures, IReadOnlyList<LoadedMask> masks,
-        (ClutterMask Mask, float Strength)? vegetation, StagingPool stagingPool, CommandBuffer commandBuffer)
+        int vegetationSize, StagingPool stagingPool, CommandBuffer commandBuffer)
     {
         var gpu = new ClutterGpu(textures);
         try
@@ -62,7 +61,11 @@ internal sealed class ClutterGpu : IDisposable
                 gpu.Bytes += mask.Data.Length;
                 gpu._static.Add(new ClutterRegion(mask.Face, mask.Level, mask.X0, mask.Y0, mask.Width, mask.Height, handle, DirectoryPriority(m), m.Layer, m.Strength));
             }
-            gpu.SetVegetation(renderer, vegetation, stagingPool, commandBuffer);
+            gpu.Regions = gpu.Ordered();
+            byte[] directory = MemoryMarshal.AsBytes(ClutterDirectory.Build(gpu.Regions).AsSpan()).ToArray();
+            gpu._directory = gpu.Upload("EarthStream_ClutterDirectory", renderer, ClutterDirectory.Width, 1, VkFormat.R32G32B32A32SFloat, directory, stagingPool, commandBuffer);
+            if (vegetationSize > 0)
+                gpu._window = new VegetationWindowGpu(renderer, textures, vegetationSize, commandBuffer);
             return gpu;
         }
         catch
@@ -72,49 +75,48 @@ internal sealed class ClutterGpu : IDisposable
         }
     }
 
-    /// <summary>
-    /// Replaces the vegetation window (null removes it) and the directory: both new images are recorded into
-    /// <paramref name="commandBuffer"/>; the old ones go to the retire queue.
-    /// </summary>
-    public void SetVegetation(global::Core.Renderer renderer, (ClutterMask Mask, float Strength)? vegetation, StagingPool stagingPool, CommandBuffer commandBuffer)
+    /// <summary>Starts replacing the vegetation window; <see cref="RecordFrame"/> carries it out. Not while <see cref="VegetationBusy"/>.</summary>
+    public void BeginVegetation(ClutterMask mask, float strength)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        var old = _vegetation;
-        (SimpleVkTexture Texture, int Handle, ClutterRegion Region)? fresh = null;
-        if (vegetation is var (mask, strength))
-        {
-            var (texture, handle) = Upload($"EarthStream_ClutterVegetation_L{mask.Level}", renderer, mask.Width, mask.Height, VkFormat.R8G8UNorm,
-                mask.Data, stagingPool, commandBuffer);
-            fresh = (texture, handle, new ClutterRegion(mask.Face, mask.Level, mask.X0, mask.Y0, mask.Width, mask.Height, handle,
-                VegetationRuntime.Priority, VegetationLayer.LayerName, strength, Vegetation: true));
-        }
-        var regions = new List<ClutterRegion>(_static);
-        if (fresh is { } f)
-            regions.Add(f.Region);
-        // The vegetation window always keeps a slot: drop the lowest static region instead (ClutterMasks.Load already
-        // leaves one free when the window is on).
-        List<ClutterRegion> ordered = ClutterDirectory.Order(regions);
-        if (fresh is { } g && !ordered.Contains(g.Region))
-            ordered = ClutterDirectory.Order(regions.Where(r => r != regions.Where(x => !x.Vegetation).OrderBy(x => x.Priority).First()));
-        float[] directory = ClutterDirectory.Build(ordered);
-        byte[] bytes = MemoryMarshal.AsBytes(directory.AsSpan()).ToArray();
-        (SimpleVkTexture, int) dir;
-        try
-        {
-            dir = Upload("EarthStream_ClutterDirectory", renderer, ClutterDirectory.Width, 1, VkFormat.R32G32B32A32SFloat, bytes, stagingPool, commandBuffer);
-        }
-        catch
-        {
-            if (fresh is { } h) Retire(h.Texture, h.Handle);
-            throw;
-        }
-        var oldDirectory = _directory;
-        _directory = dir;
-        _vegetation = fresh;
-        Regions = ordered;
-        VegetationBytes = fresh is { } v ? (long)v.Region.Width * v.Region.Height * 2 : 0;
-        if (old is { } o) Retire(o.Texture, o.Handle);
-        if (oldDirectory is { } od) Retire(od.Texture, od.Handle);
+        _window!.Begin(mask);
+        _strength = strength;
+    }
+
+    /// <summary>Takes the vegetation window off the directory at the next <see cref="RecordFrame"/>.</summary>
+    public void RemoveVegetation()
+    {
+        _window?.Cancel();
+        _removeVegetation = VegetationRegion != null;
+    }
+
+    public bool HasWindow => _window != null;
+    public bool VegetationBusy => _window?.Busy == true || _removeVegetation;
+
+    /// <summary>Records this frame's share of a window change. True in the frame the placement shaders start to see the change.</summary>
+    public bool RecordFrame(CommandBuffer commandBuffer, int frameIndex)
+    {
+        if (_disposed || _window == null) return false;
+        ClutterRegion? region = null;
+        if (_window.RecordSlice(commandBuffer, frameIndex, out ClutterMask mask, out int handle))
+            region = new ClutterRegion(mask.Face, mask.Level, mask.X0, mask.Y0, mask.Width, mask.Height, handle,
+                VegetationRuntime.Priority, VegetationLayer.LayerName, _strength, Vegetation: true);
+        else if (!_removeVegetation)
+            return false;
+        _removeVegetation = false;
+        VegetationRegion = region;
+        Regions = Ordered();
+        _window.RecordDirectory(commandBuffer, frameIndex, _directory!.Value.Texture, ClutterDirectory.Build(Regions));
+        return true;
+    }
+
+    /// <summary>
+    /// The regions in shader order. The vegetation window always keeps a slot: the lowest static region goes instead
+    /// (ClutterMasks.Load already leaves one free when the window is on).
+    /// </summary>
+    private List<ClutterRegion> Ordered()
+    {
+        if (VegetationRegion is not { } window) return ClutterDirectory.Order(_static);
+        return ClutterDirectory.Order(ClutterDirectory.Order(_static).Take(ClutterDirectory.MaxRegions - 1).Append(window));
     }
 
     private (SimpleVkTexture Texture, int Handle) Upload(string name, global::Core.Renderer renderer, int width, int height, VkFormat format, byte[] data,
@@ -156,8 +158,9 @@ internal sealed class ClutterGpu : IDisposable
         foreach ((SimpleVkTexture texture, int handle) in _images)
             Retire(texture, handle);
         _images.Clear();
-        if (_vegetation is { } v) Retire(v.Texture, v.Handle);
-        _vegetation = null;
+        _window?.Dispose();
+        _window = null;
+        VegetationRegion = null;
         if (_directory is { } d) Retire(d.Texture, d.Handle);
         _directory = null;
     }

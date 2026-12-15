@@ -23,6 +23,13 @@ internal static class OnDemandWindow
     private static double _armedAt;
     private static readonly System.Diagnostics.Stopwatch Clock = System.Diagnostics.Stopwatch.StartNew();
 
+    // Every number that needs the cache's or the scheduler's lock is read on a pool thread, a few times a second: the lock
+    // on the fetchers is held while a new one lists its block cache on disk, which stopped a frame for 37 ms (15 Dec).
+    private const double RefreshSeconds = 0.25;
+    private static volatile Dictionary<string, string[]>? _numbers; // cache layer name, or "" for the totals -> lines
+    private static Task? _refresh;
+    private static double _refreshedAt = double.NegativeInfinity;
+
     /// <summary>Visible (the main window's hotkey brings it back too).</summary>
     public static bool Open { get => _open; set => _open = value; }
 
@@ -54,44 +61,34 @@ internal static class OnDemandWindow
             + $"wants L{(VtRuntime.NadirWantedLevel < 0 ? "-" : VtRuntime.NadirWantedLevel.ToString(CultureInfo.InvariantCulture))}  "
             + $"waiting for bakes {last.WaitingForBake}"));
 
+        bool vegetation = cache.Groups.Contains(VegetationLayer.Group, StringComparer.OrdinalIgnoreCase);
+        if (_refresh is null or { IsCompleted: true } && Clock.Elapsed.TotalSeconds - _refreshedAt >= RefreshSeconds)
+        {
+            _refreshedAt = Clock.Elapsed.TotalSeconds;
+            _refresh = Task.Run(() => ReadNumbers(cache, scheduler, vegetation));
+        }
+
         foreach (OnDemandPageSource source in OnDemandRuntime.Sources)
         {
             IOnDemandLayer layer = source.Layer;
             ImGui.Separator();
-            BakeCounters c = scheduler.CountersFor(layer.Name);
-            PageCacheLayerStats st = cache.Pages.Stats(layer.Name);
-            (int finest, int wanted) = OnDemandRuntime.Lods(layer);
             ImGui.Text(string.Create(CultureInfo.InvariantCulture,
                 $"{Title(layer)}: {(OnDemandRuntime.Active ? "on" : "off")}  L{layer.MinLevel}..L{layer.MaxLevel}  priority {layer.Priority}"));
-            ImGui.Text(string.Create(CultureInfo.InvariantCulture,
-                $"  under the camera: cached L{Level(finest)}, wants L{Level(wanted)}"));
-            ImGui.Text(string.Create(CultureInfo.InvariantCulture,
-                $"  cached {st.Pages} pages, {st.Bytes / 1048576.0:F1} MB on disk, {st.NoData} no-data"));
-            ImGui.Text(string.Create(CultureInfo.InvariantCulture,
-                $"  queued {c.Queued}  in flight {c.InFlight}  baked {c.Baked}  failed {c.Failed}  no-data {c.NoData}  retried {c.Retried}"));
-            ImGui.Text(string.Create(CultureInfo.InvariantCulture,
-                $"  fetched {cache.BytesFetched(layer.CacheGroup) / 1048576.0:F1} MB this session ({layer.CacheGroup}), "
-                + $"block cache {cache.BlockCacheBytes(layer.CacheGroup) / 1048576.0:F0} MB"));
+            DrawNumbers(layer.Name);
         }
 
-        bool vegetation = cache.Groups.Contains(VegetationLayer.Group, StringComparer.OrdinalIgnoreCase);
         if (vegetation)
         {
             ImGui.Separator();
-            PageCacheLayerStats st = cache.Pages.Stats(VegetationLayer.LayerName);
             ImGui.Text($"Tree mask ({VegetationLayer.LayerName}): {VegetationRuntime.Status}");
-            ImGui.Text(string.Create(CultureInfo.InvariantCulture,
-                $"  cached {st.Pages} pages, {st.Bytes / 1048576.0:F1} MB on disk, {st.NoData} no-data; "
-                + $"fetched {cache.BytesFetched(VegetationLayer.Group) / 1048576.0:F1} MB this session, "
-                + $"block cache {cache.BlockCacheBytes(VegetationLayer.Group) / 1048576.0:F0} MB"));
+            DrawNumbers(VegetationLayer.LayerName);
         }
 
         ImGui.Separator();
         bool offline = OnDemandRuntime.Offline;
         if (ImGui.Checkbox("Offline (cached pages only, no network)", ref offline))
             OnDemandRuntime.Offline = offline;
-        ImGui.Text(string.Create(CultureInfo.InvariantCulture,
-            $"cache {cache.Root}: {cache.Pages.TotalBytes / 1048576.0:F0} MB of {cache.Pages.CapBytes / 1073741824.0:F0} GB pages"));
+        DrawNumbers("");
 
         if (OnDemandRuntime.Deleting is { } deleting)
         {
@@ -125,6 +122,54 @@ internal static class OnDemandWindow
             ImGui.Text(source.Layer.Attribution);
         if (VegetationRuntime.Attribution is { } veg)
             ImGui.Text(veg);
+    }
+
+    private static void DrawNumbers(string name)
+    {
+        if (_numbers is { } numbers && numbers.TryGetValue(name, out string[]? lines))
+            foreach (string line in lines)
+                ImGui.Text(line);
+    }
+
+    /// <summary>Pool thread: the lines <see cref="DrawNumbers"/> shows until the next reading.</summary>
+    private static void ReadNumbers(OnDemandCache cache, BakeScheduler scheduler, bool vegetation)
+    {
+        try
+        {
+            CultureInfo inv = CultureInfo.InvariantCulture;
+            var numbers = new Dictionary<string, string[]>(StringComparer.Ordinal);
+            foreach (OnDemandPageSource source in OnDemandRuntime.Sources)
+            {
+                IOnDemandLayer layer = source.Layer;
+                BakeCounters c = scheduler.CountersFor(layer.Name);
+                PageCacheLayerStats st = cache.Pages.Stats(layer.Name);
+                (int finest, int wanted) = OnDemandRuntime.Lods(layer);
+                numbers[layer.Name] =
+                [
+                    string.Create(inv, $"  under the camera: cached L{Level(finest)}, wants L{Level(wanted)}"),
+                    string.Create(inv, $"  cached {st.Pages} pages, {st.Bytes / 1048576.0:F1} MB on disk, {st.NoData} no-data"),
+                    string.Create(inv, $"  queued {c.Queued}  in flight {c.InFlight}  baked {c.Baked}  failed {c.Failed}  no-data {c.NoData}  retried {c.Retried}"),
+                    string.Create(inv, $"  fetched {cache.BytesFetched(layer.CacheGroup) / 1048576.0:F1} MB this session ({layer.CacheGroup}), "
+                        + $"block cache {cache.BlockCacheBytes(layer.CacheGroup) / 1048576.0:F0} MB"),
+                ];
+            }
+            if (vegetation)
+            {
+                PageCacheLayerStats st = cache.Pages.Stats(VegetationLayer.LayerName);
+                numbers[VegetationLayer.LayerName] =
+                [
+                    string.Create(inv, $"  cached {st.Pages} pages, {st.Bytes / 1048576.0:F1} MB on disk, {st.NoData} no-data; "
+                        + $"fetched {cache.BytesFetched(VegetationLayer.Group) / 1048576.0:F1} MB this session, "
+                        + $"block cache {cache.BlockCacheBytes(VegetationLayer.Group) / 1048576.0:F0} MB"),
+                ];
+            }
+            numbers[""] = [string.Create(inv, $"cache {cache.Root}: {cache.Pages.TotalBytes / 1048576.0:F0} MB of {cache.Pages.CapBytes / 1073741824.0:F0} GB pages")];
+            _numbers = numbers;
+        }
+        catch (Exception ex)
+        {
+            Log.WarnOnce("on-demand-window", $"On-demand window: reading the numbers failed, the last ones stay: {ex.Message}");
+        }
     }
 
     private static void DeleteButton(string label, string group)

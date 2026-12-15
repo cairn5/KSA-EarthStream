@@ -232,6 +232,8 @@ internal static class OnDemandRuntime
 
     // ---- per frame (main thread) ----
 
+    private const int MaxReadyPerFrame = 16;
+
     /// <summary>
     /// Main thread, every frame the engine runs: ready events to the residency (each brings its deferred page and
     /// descendants back), a pending flush (after a delete or a failure), every few frames the pages the camera waits on
@@ -252,7 +254,7 @@ internal static class OnDemandRuntime
         try
         {
             Ready.Clear();
-            scheduler.DrainReady(Ready);
+            scheduler.DrainReady(Ready, MaxReadyPerFrame); // each one scans the deferred pages
             foreach (PageReady r in Ready) engine.Residency.NotifyReady(r.Key);
             ReadyEvents += Ready.Count;
 
@@ -263,7 +265,7 @@ internal static class OnDemandRuntime
                 Waiting.Clear();
                 engine.Residency.CollectWaitingOnBakes(Waiting);
                 var nadir = Gpu.VtRuntime.Nadir; // last frame's; the chain under the camera bakes first
-                scheduler.SetCameraWants(Waiting, nadir.Face >= 0 ? (nadir.Face, nadir.U, nadir.V) : null);
+                scheduler.PostCameraWants(Waiting, nadir.Face >= 0 ? (nadir.Face, nadir.U, nadir.V) : null);
             }
 
             if (prefetch.Set is { } set && !ReferenceEquals(set, _lastLookahead))
@@ -273,12 +275,12 @@ internal static class OnDemandRuntime
                 double speed = Math.Max(prefetch.SimSpeed, 1e-3);
                 foreach (PrefetchEntry e in set.Entries)
                     pages.Add((e.Key, Math.Max(0, (e.NeedTime - prefetch.NowSim) / speed)));
-                scheduler.SetLookahead(pages);
+                scheduler.PostLookahead(pages);
             }
             else if (prefetch.Set == null && _lastLookahead != null)
             {
                 _lastLookahead = null;
-                scheduler.SetLookahead([]);
+                scheduler.PostLookahead([]);
             }
         }
         catch (Exception ex)
@@ -393,7 +395,7 @@ internal static class OnDemandRuntime
     /// <summary>
     /// Scenario driver commands: "status" (one line of counters), "idle" ("true" when nothing is waiting or baking, vegetation included, and
     /// no delete is running), "delete:worldcover", "delete:aerials", "delete:vegetation", "delete:all" (the window buttons' path; returns
-    /// "started" or why not), "offline:true|false". Never throws.
+    /// "started" or why not), "offline:true|false", "probe:begin" and "probe:end" (EarthStream's main-thread time per frame in between, as JSON). Never throws.
     /// </summary>
     public static string DriverCommand(string command)
     {
@@ -414,6 +416,12 @@ internal static class OnDemandRuntime
                 Offline = bool.Parse(c["offline:".Length..].Trim());
                 return "ok";
             }
+            if (c.Equals("probe:begin", StringComparison.OrdinalIgnoreCase))
+            {
+                FrameProbe.BeginCapture();
+                return "ok";
+            }
+            if (c.Equals("probe:end", StringComparison.OrdinalIgnoreCase)) return FrameProbe.EndCapture();
             return $"unknown command '{command}'";
         }
         catch (Exception ex)

@@ -125,6 +125,8 @@ public sealed class EarthStreamMod
             return;
         }
         Log.Info("Patches installed: Planet.frag swap and parameter channel.");
+        if (config.FrameProbe)
+            GameWaitProbe.Install(_harmony);
 
         if (config.SafeMode)
         {
@@ -283,6 +285,7 @@ public sealed class EarthStreamMod
     {
         try
         {
+            using var probe = FrameProbe.Time(FrameProbe.Section.Gui);
             DebugWindow.Draw();
             ClutterRuntime.OnGuiFrame();
         }

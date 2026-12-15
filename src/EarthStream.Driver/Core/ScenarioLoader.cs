@@ -295,7 +295,39 @@ public static class ScenarioLoader
         if (waitIdle is < 0 or > 1800)
             throw new ScenarioException($"{path}.waitOnDemandIdleSeconds: {waitIdle} is outside 0..1800");
 
-        return new Pose(name, lat, lon, alt, heading, pitch, reference, command?.Trim(), waitIdle);
+        var pose = new Pose(name, lat, lon, alt, heading, pitch, reference, command?.Trim(), waitIdle);
+        JsonElement sweep = Optional(e, "sweep", path, JsonValueKind.Object);
+        return sweep.ValueKind == JsonValueKind.Object ? pose with { Sweep = ReadSweep(sweep, $"{path}.sweep", pose) } : pose;
+    }
+
+    /// <summary>Absent keys keep the start pose's value.</summary>
+    private static Sweep ReadSweep(JsonElement e, string path, Pose start)
+    {
+        Pose to = start with
+        {
+            Latitude = GetNumber(e, "lat", path) ?? start.Latitude,
+            Longitude = GetNumber(e, "lon", path) ?? start.Longitude,
+            Altitude = GetNumber(e, "alt", path) ?? start.Altitude,
+            Heading = GetNumber(e, "heading", path) ?? start.Heading,
+            Pitch = GetNumber(e, "pitch", path) ?? start.Pitch,
+            EarthStreamCommand = null,
+        };
+        if (to.Latitude is < -90 or > 90 || to.Longitude is < -540 or > 720 || to.Pitch is < -90 or > 90 || !(to.Altitude >= 0.5))
+            throw new ScenarioException($"{path}: lat must be in -90..90, lon in -540..720, pitch in -90..90 and alt at least 0.5 m");
+        double seconds = RequireNumber(e, "seconds", path);
+        if (seconds is <= 0 or > 120)
+            throw new ScenarioException($"{path}.seconds: {seconds} is outside (0, 120]");
+
+        FrameBudget? budget = null;
+        JsonElement b = Optional(e, "budget", path, JsonValueKind.Object);
+        if (b.ValueKind == JsonValueKind.Object)
+        {
+            string bp = $"{path}.budget";
+            budget = new FrameBudget(RequireNumber(b, "p50Ms", bp), RequireNumber(b, "p99Ms", bp), RequireNumber(b, "maxMs", bp));
+            if (!(budget.P50Ms > 0) || !(budget.P99Ms >= budget.P50Ms) || !(budget.MaxMs >= budget.P99Ms))
+                throw new ScenarioException($"{bp}: needs 0 < p50Ms <= p99Ms <= maxMs");
+        }
+        return new Sweep(to, seconds, budget);
     }
 
     private static SunTarget ReadSun(JsonElement e, string path, Pose firstPose)

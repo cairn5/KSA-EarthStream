@@ -68,7 +68,7 @@ public sealed class PageBaker : IDisposable
     /// <summary>Bakes <paramref name="key"/> from <paramref name="source"/>. A transient network failure throws (the caller retries later).</summary>
     public async Task<PageBakeResult> BakeAsync(PageKey key, IImagerySource source, CancellationToken ct = default)
     {
-        var (acc, infos) = await ResampleAsync(key, source, ct).ConfigureAwait(false);
+        var (acc, infos) = await ResampleAsync(key, source, ct);
         if (acc == null) return new PageBakeResult(key, source.Info.Name, null, null, false, infos);
         var rgba = Encode(acc, source.Info.Tone);
         if (rgba == null) return new PageBakeResult(key, source.Info.Name, null, null, false, infos);
@@ -83,7 +83,7 @@ public sealed class PageBaker : IDisposable
     /// </summary>
     public async Task<(float[]? Sum, IReadOnlyList<RasterBakeInfo> Rasters)> ResampleAsync(PageKey key, IImagerySource source, CancellationToken ct = default)
     {
-        var results = await ResampleEachAsync(key, source, ct).ConfigureAwait(false);
+        var results = await ResampleEachAsync(key, source, ct);
         float[]? acc = null;
         var infos = new List<RasterBakeInfo>(results.Count);
         foreach (var r in results)
@@ -106,7 +106,7 @@ public sealed class PageBaker : IDisposable
         var requests = source.RastersFor(key);
         var page = PageMapping.ForPage(key);
         var tasks = requests.Select(r => ResampleRasterAsync(page, r, source.Info.MaxSub, ct)).ToList();
-        return await Task.WhenAll(tasks).ConfigureAwait(false);
+        return await Task.WhenAll(tasks);
     }
 
     /// <summary>
@@ -309,7 +309,7 @@ public sealed class PageBaker : IDisposable
 
     private async Task<RasterResample> ResampleRasterAsync(PageMapping page, RasterRequest req, int maxSub, CancellationToken ct)
     {
-        var raster = await OpenRasterAsync(req, ct).ConfigureAwait(false);
+        var raster = await OpenRasterAsync(req, ct);
         if (raster == null) return new RasterResample(req, null, new RasterBakeInfo(req.Name, true, null, false), null, 0, 0);
 
         var mapping = MapToRaster(page, raster);
@@ -320,7 +320,7 @@ public sealed class PageBaker : IDisposable
         if ((long)p.WindowWidth * p.WindowHeight > MaxWindowPixels)
             throw new InvalidOperationException($"{req.Name}: window {p.WindowWidth} x {p.WindowHeight} at level {p.Level} for {page.Key} is larger than {MaxWindowPixels} pixels");
 
-        var (window, any) = await ReadWindowAsync(raster, p, ct).ConfigureAwait(false);
+        var (window, any) = await ReadWindowAsync(raster, p, ct);
         if (!any) return new RasterResample(req, null, new RasterBakeInfo(req.Name, false, p, false), mapping, full.Width, full.Height);
         var lv = raster.Files[0].Levels[p.Level];
         var img = Resampler.Reproject(mapping, p, window, (double)lv.Width / full.Width, (double)lv.Height / full.Height);
@@ -357,7 +357,7 @@ public sealed class PageBaker : IDisposable
         if (req.Bands.Count != 3) throw new ArgumentException($"{req.Name}: three channels expected");
         if (req.Files.Count != 1 && req.Files.Count != req.Bands.Count) throw new ArgumentException($"{req.Name}: one file, or one file per channel");
         if (req.AlphaBand != null && req.Files.Count != 1) throw new ArgumentException($"{req.Name}: an alpha band needs a single file");
-        var files = await Task.WhenAll(req.Files.Select(f => OpenFileAsync(f, ct))).ConfigureAwait(false);
+        var files = await Task.WhenAll(req.Files.Select(f => OpenFileAsync(f, ct)));
         if (files.Any(f => f == null)) return null;
         var cogs = files.Select(f => f!).ToArray();
         var first = cogs[0];
@@ -390,7 +390,7 @@ public sealed class PageBaker : IDisposable
             // A transient failure is not remembered: the next bake tries again.
             _files.TryRemove(new KeyValuePair<string, Lazy<Task<CogFile?>>>(id, lazy));
         }
-        return await task.WaitAsync(ct).ConfigureAwait(false);
+        return await task.WaitAsync(ct);
     }
 
     private async Task<CogFile?> OpenFileCoreAsync(string id)
@@ -399,7 +399,7 @@ public sealed class PageBaker : IDisposable
         try { src = _open(id); }
         catch (SourceUnavailableException e) when (e.Permanent) { return null; }
         if (src is IDisposable d) _owned.Add(d);
-        try { return await CogFile.OpenAsync(src).ConfigureAwait(false); }
+        try { return await CogFile.OpenAsync(src); }
         catch (SourceUnavailableException e) when (e.Permanent) { return null; }
     }
 
@@ -419,7 +419,7 @@ public sealed class PageBaker : IDisposable
         var req = r.Request;
         var bufTasks = new Task<RasterBuffer>[r.Files.Length];
         for (int i = 0; i < r.Files.Length; i++) bufTasks[i] = r.Files[i].ReadWindowAsync(p.Level, x0, y0, x1 - x0, y1 - y0, ct);
-        var bufs = await Task.WhenAll(bufTasks).ConfigureAwait(false);
+        var bufs = await Task.WhenAll(bufTasks);
 
         var src = new (RasterBuffer Buf, int Band, double? NoData)[3];
         for (int ch = 0; ch < 3; ch++)

@@ -54,8 +54,8 @@ internal static class ClutterSelfTest
 
         EarthStream.Config.EarthStreamConfig shipped = EarthStream.Config.EarthStreamConfig.Parse(
             File.ReadAllText(Path.Combine(options.ModDir, "mod.toml")), warnings = []);
-        check(!shipped.OnDemandVegetation && warnings.Count == 0 && shipped.VegetationCapFor("Grass") < 0 && shipped.VegetationCapFor("Tree") == 1f,
-            "mod.toml ships onDemandVegetation = false, Grass skips the canopy map, Tree keeps a full forest");
+        check(shipped.OnDemandVegetation && warnings.Count == 0 && shipped.VegetationCapFor("Grass") < 0 && shipped.VegetationCapFor("Tree") == 1f,
+            "mod.toml ships onDemandVegetation = true, Grass skips the canopy map, Tree keeps a full forest");
 
         bool packs = true;
         foreach (ClutterPolicy p in new[]

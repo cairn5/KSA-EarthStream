@@ -248,7 +248,7 @@ public sealed class NaipStac : IAerialSource
         for (int i = (int)Math.Floor(b.LatMin / CellDegrees); i <= (int)Math.Floor(b.LatMax / CellDegrees); i++)
             for (int j = (int)Math.Floor(b.LonMin / CellDegrees); j <= (int)Math.Floor(b.LonMax / CellDegrees); j++)
                 tasks.Add(CellAsync(i, j, ct));
-        var all = (await Task.WhenAll(tasks).ConfigureAwait(false)).SelectMany(x => x);
+        var all = (await Task.WhenAll(tasks)).SelectMany(x => x);
         return all.Where(f => f.Box.LatMax >= b.LatMin && f.Box.LatMin <= b.LatMax && f.Box.LonMax >= b.LonMin && f.Box.LonMin <= b.LonMax)
             .GroupBy(f => f.Url).Select(g => g.First()).ToList();
     }
@@ -265,7 +265,7 @@ public sealed class NaipStac : IAerialSource
     {
         string url = SearchUrl(i, j);
         string json;
-        try { json = await _get(url, CancellationToken.None).ConfigureAwait(false); }
+        try { json = await _get(url, CancellationToken.None); }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException)
         {
             throw new SourceUnavailableException(url, false, "NAIP STAC search failed: " + e.Message, e);
@@ -317,9 +317,9 @@ internal static class HttpGet
 
     public static async Task<string> GetStringAsync(string url, CancellationToken ct)
     {
-        using var resp = await Client.GetAsync(url, ct).ConfigureAwait(false);
+        using var resp = await Client.GetAsync(url, ct);
         if (!resp.IsSuccessStatusCode) throw new HttpRequestException($"HTTP {(int)resp.StatusCode} from {url}");
-        return await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        return await resp.Content.ReadAsStringAsync(ct);
     }
 }
 

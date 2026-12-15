@@ -159,6 +159,7 @@ internal static class PredictorRuntime
 
     private static void ApplyVehicleSolversPostfix()
     {
+        using var probe = FrameProbe.Time(FrameProbe.Section.Predictor);
         if (_off || !_installed || FailSoft.Disabled)
             return;
         try

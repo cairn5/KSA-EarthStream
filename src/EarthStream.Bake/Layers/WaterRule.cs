@@ -150,14 +150,14 @@ public sealed class WaterRule
     /// Throws <see cref="SourceUnavailableException"/> (transient) if a map tile or tile probe cannot be read now.
     /// </summary>
     public async Task<float[]?> PageFactorAsync(PageKey key, Func<string, IRangeSource> open, CancellationToken ct)
-        => (await PageFieldsAsync(key, open, ct).ConfigureAwait(false)).Photo;
+        => (await PageFieldsAsync(key, open, ct)).Photo;
 
     /// <summary>
     /// The photo weight and the water fill alpha of every texel of a page, box-filtered as <see cref="PageFactorAsync"/>.
     /// </summary>
     public async Task<PageFields> PageFieldsAsync(PageKey key, Func<string, IRangeSource> open, CancellationToken ct)
     {
-        var grid = await GridAsync(PageFootprint.LatLonBounds(key), open, ct).ConfigureAwait(false);
+        var grid = await GridAsync(PageFootprint.LatLonBounds(key), open, ct);
         if (grid.AllZero) return new PageFields(null, null);
         double ppe = key.PagesPerEdge;
         double texel = CubeMap.TexelSize(key.Level, (key.X + 0.5) / ppe, (key.Y + 0.5) / ppe);
@@ -223,7 +223,7 @@ public sealed class WaterRule
         for (int cr = cr0; cr <= cr1; cr++)
             for (int cc = cc0; cc <= cc1; cc++)
                 tasks[(cr, cc)] = ChunkAsync(cr, ((cc % 360) + 360) % 360, open, ct);
-        await Task.WhenAll(tasks.Values).ConfigureAwait(false);
+        await Task.WhenAll(tasks.Values);
         var factor = new float[w * h];
         var fill = new float[w * h];
         foreach (var ((cr, cc), t) in tasks)
@@ -264,7 +264,7 @@ public sealed class WaterRule
         int mc = (int)Math.Ceiling(reach / (cell * cosMin)) + 1;
         int col0 = cc * ChunkCells - mc, col1 = (cc + 1) * ChunkCells + mc;
         // Shared by every page that needs it, so not cancelled by any one of them.
-        var (window, windowFill) = await WindowFactorAsync(row0, row1, col0, col1, open, CancellationToken.None).ConfigureAwait(false);
+        var (window, windowFill) = await WindowFactorAsync(row0, row1, col0, col1, open, CancellationToken.None);
         int w = col1 - col0;
         int rOff = cr * ChunkCells - row0, cOff = mc;
         int rows = Math.Min(ChunkCells, row1 - cr * ChunkCells);
@@ -325,7 +325,7 @@ public sealed class WaterRule
         for (int la = dLat0; la <= dLat1; la++)
             for (int lo = dLon0; lo <= dLon1; lo++)
                 exist[(la, lo)] = TileExistsAsync(la, lo, open, ct);
-        await Task.WhenAll(reads.Concat(exist.Values)).ConfigureAwait(false);
+        await Task.WhenAll(reads.Concat(exist.Values));
         for (int la = dLat0; la <= dLat1; la++)
             for (int lo = dLon0; lo <= dLon1; lo++)
             {
@@ -378,7 +378,8 @@ public sealed class WaterRule
         int aw = ga1 - ga0 + 1, ah = gb1 - gb0 + 1;
         var coarse = new float[aw * ah];
         var coarseKeep = new float[aw * ah];
-        Parallel.For(0, ah, b =>
+        var few = new ParallelOptions { TaskScheduler = TaskScheduler.Current, MaxDegreeOfParallelism = Math.Max(1, TaskScheduler.Current.MaximumConcurrencyLevel / 2) };
+        Parallel.For(0, ah, few, b =>
         {
             double lat = 90.0 - ((gb0 + b) * s + 0.5) / CellsPerDegree;
             for (int a = 0; a < aw; a++)
@@ -455,7 +456,7 @@ public sealed class WaterRule
 
     private async Task FillLandAsync(int lat3, int lon3, int col0, int row0, int w, int h, bool[] land, Func<string, IRangeSource> open, CancellationToken ct)
     {
-        var map = await OpenMapAsync(MapTileUrl(lat3, lon3), open, ct).ConfigureAwait(false);
+        var map = await OpenMapAsync(MapTileUrl(lat3, lon3), open, ct);
         if (map == null) return; // no tile: all water
         int level = MapLevel(map);
         var lv = map.Levels[level];
@@ -469,7 +470,7 @@ public sealed class WaterRule
         int x0 = Math.Max(col0 - tileCol0, 0), x1 = Math.Min(col0 + w - tileCol0, lv.Width);
         int y0 = Math.Max(row0 - tileRow0, 0), y1 = Math.Min(row0 + h - tileRow0, lv.Height);
         if (x0 >= x1 || y0 >= y1) return;
-        var buf = await map.ReadWindowAsync(level, x0, y0, x1 - x0, y1 - y0, ct).ConfigureAwait(false);
+        var buf = await map.ReadWindowAsync(level, x0, y0, x1 - x0, y1 - y0, ct);
         for (int y = y0; y < y1; y++)
             for (int x = x0; x < x1; x++)
             {
@@ -490,7 +491,7 @@ public sealed class WaterRule
     {
         var lazy = _maps.GetOrAdd(url, u => new Lazy<Task<CogFile?>>(async () =>
         {
-            try { return await CogFile.OpenAsync(open(u)).ConfigureAwait(false); }
+            try { return await CogFile.OpenAsync(open(u)); }
             catch (SourceUnavailableException e) when (e.Permanent) { return null; }
         }));
         var t = lazy.Value;
@@ -505,7 +506,7 @@ public sealed class WaterRule
         {
             try
             {
-                var m = await open(u).ReadAsync(0, 8).ConfigureAwait(false);
+                var m = await open(u).ReadAsync(0, 8);
                 return m.Length > 0;
             }
             catch (SourceUnavailableException e) when (e.Permanent) { return false; }

@@ -301,9 +301,9 @@ public sealed record EarthStreamConfig
     /// <summary>
     /// Tree masks on demand (design 08 §1 vegetation tier): the Meta/WRI canopy height map baked into L13 clutter-mask
     /// pages (cache group "vegetation") round the camera, fed to the clutter mask as one more region under the hand-baked
-    /// site masks. Needs <see cref="ClutterMask"/> and <see cref="OnDemand"/>. Off by default until an in-game run.
+    /// site masks. Needs <see cref="ClutterMask"/> and <see cref="OnDemand"/>.
     /// </summary>
-    public bool OnDemandVegetation { get; init; }
+    public bool OnDemandVegetation { get; init; } = true;
 
     /// <summary>Edge of the vegetation window in L13 pages (about 1.1 km each): 14 = about 15 km, ~23 MB of VRAM.</summary>
     public int VegetationWindowPages { get; init; } = 14;

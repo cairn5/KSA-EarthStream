@@ -20,11 +20,11 @@ namespace EarthStream.Clutter;
 /// </summary>
 /// <remarks>
 /// Bakes run on this class's own <see cref="BakeScheduler"/> (two workers) over the on-demand cache, as the elevation
-/// tier does, so the imagery scheduler's camera and lookahead wants never drop them. Every window change regenerates all
-/// Earth clutter (the game's own sequence), so updates are rationed: the window recentres only when the nadir has moved
+/// tier does, so the imagery scheduler's camera and lookahead wants never drop them. A window change that reaches into an
+/// ecotype's range regenerates that ecotype, so updates are rationed: the window recentres only when the nadir has moved
 /// two pages or changed face, and a new mask is composed when the window's bakes have settled, or after
 /// <see cref="MaxWait"/> while they have not, and never more often than <see cref="MinInterval"/>. Main thread only,
-/// except the compose, which runs on the thread pool.
+/// except the compose, which runs on the bake threads.
 /// </remarks>
 internal static class VegetationRuntime
 {
@@ -44,7 +44,9 @@ internal static class VegetationRuntime
     private static volatile bool _replan;                 // set by a cache delete (pool thread)
     private static VegetationWindowPlan? _plan;           // the window being baked
     private static VegetationWindowPlan? _shown;          // the window last handed to the clutter mask
-    private static Task<(ClutterMask Mask, int Present, VegetationWindowPlan Plan)>? _compose;
+    private static Task<(ClutterMask Mask, HashSet<PageKey> Present, VegetationWindowPlan Plan)>? _compose;
+    private static HashSet<PageKey> _shownPages = [];      // the pages with data in _shown
+    private static byte[]? _pixels;                       // the window's texels, reused (23 MB); owned by the compose, then by the upload
     private static bool _dirty;                           // pages of _plan arrived since the last compose
     private static long _dirtySince;                      // Stopwatch ticks of the first unapplied arrival
     private static long _lastApply;
@@ -81,6 +83,20 @@ internal static class VegetationRuntime
         }
     }
 
+    /// <summary>Records the window's GPU work into the frame, before its clutter dispatches. An error stops only this tier.</summary>
+    public static void Record(Brutal.VulkanApi.CommandBuffer commandBuffer, int frameIndex)
+    {
+        try
+        {
+            ClutterRuntime.RecordFrame(commandBuffer, frameIndex);
+        }
+        catch (Exception ex)
+        {
+            Shutdown($"failed ({ex.GetType().Name})");
+            Log.WarnOnce("vegetation-record", $"Vegetation on demand stopped after an error while updating its window: {ex}");
+        }
+    }
+
     private static void PumpCore()
     {
         if (_scheduler == null && !TryAttach())
@@ -111,11 +127,12 @@ internal static class VegetationRuntime
             if (done.IsCompletedSuccessfully)
             {
                 var (mask, present, plan) = done.Result;
-                PagesPresent = present;
-                if (present > 0 || _shown != null)
+                PagesPresent = present.Count;
+                if (!present.SetEquals(_shownPages) || _shown != plan)
                 {
-                    ClutterRuntime.SetVegetationMask(present > 0 ? mask : null);
-                    _shown = present > 0 ? plan : null;
+                    ClutterRuntime.SetVegetationMask(mask, ChangeDistance(_shownPages, present));
+                    _shown = plan;
+                    _shownPages = present;
                     _lastApply = Stopwatch.GetTimestamp();
                     Updates++;
                 }
@@ -133,7 +150,7 @@ internal static class VegetationRuntime
         if (nadir.Face < 0 || high)
         {
             if (_plan != null)
-                _scheduler.SetCameraWants([]);
+                _scheduler.PostCameraWants([]);
             _plan = null;
             Status = nadir.Face < 0 ? "waiting (camera not over Earth)" : string.Create(CultureInfo.InvariantCulture, $"paused above {config.VegetationMaxAltitudeKm:0.#} km");
             return;
@@ -151,41 +168,69 @@ internal static class VegetationRuntime
         if (_dirty && _compose == null && _plan is { } plan2)
         {
             long now = Stopwatch.GetTimestamp();
-            bool settled = _scheduler.IsIdle;
+            bool settled = _scheduler.TryState(VegetationLayer.LayerName, out bool idle, out _) && idle;
             bool waited = Stopwatch.GetElapsedTime(_dirtySince, now) >= MaxWait;
             bool rested = _lastApply == 0 || Stopwatch.GetElapsedTime(_lastApply, now) >= MinInterval;
-            if ((settled || waited) && rested && ClutterRuntime.Enabled)
+            if ((settled || waited) && rested && ClutterRuntime.Enabled && ClutterRuntime.HasGpu && !ClutterRuntime.VegetationBusy)
             {
                 _dirty = false;
                 PageCache pages = OnDemandRuntime.Cache!.Pages;
-                _compose = Task.Run(() =>
+                byte[] pixels = _pixels ??= new byte[VegetationWindow.ByteCount(plan2)];
+                _compose = BakeThreads.Shared.Run(() =>
                 {
-                    var (mask, present) = VegetationWindow.Compose(pages, plan2);
+                    var (mask, present) = VegetationWindow.Compose(pages, plan2, pixels);
                     return (mask, present, plan2);
                 });
             }
         }
-        var c = _scheduler.CountersFor(VegetationLayer.LayerName);
+        if (++_statusFrame % 30 != 0)
+            return;
+        if (!_scheduler.TryState(VegetationLayer.LayerName, out _, out BakeCounters c))
+            return;
         Status = string.Create(CultureInfo.InvariantCulture,
             $"window {_plan?.Pages}x{_plan?.Pages} L{VegetationLayer.Level} on face {_plan?.Face}, {PagesPresent} page(s) shown, {c.Queued + c.InFlight} baking, "
             + $"{c.Baked} baked, {c.NoData} no data, {c.Failed} failed, {Updates} update(s)");
     }
 
-    /// <summary>The window's pages not yet cached, nearest the nadir first.</summary>
+    private static int _statusFrame;
+
+    /// <summary>The clutter renderer was built anew, without a window: compose it again from the cache.</summary>
+    public static void OnClutterRebuilt()
+    {
+        _shown = null;
+        _shownPages = [];
+        _replan = true;
+    }
+
+    /// <summary>Metres from the nadir to the nearest page that is in only one of the two sets (a page's content never changes).</summary>
+    private static double ChangeDistance(HashSet<PageKey> before, HashSet<PageKey> after)
+    {
+        VtRuntime.NadirPoint nadir = VtRuntime.Nadir;
+        double nearest = double.PositiveInfinity;
+        // 0.6: pages shrink towards the cube's corners, and a change must never look farther than it is.
+        double page = CubeMap.TexelSizeAtFaceCentre(VegetationLayer.Level, CubeMap.EarthRadiusMeters) * PageLayout.PayloadSize * 0.6;
+        int edge = 1 << VegetationLayer.Level;
+        foreach (PageKey key in before.Except(after).Concat(after.Except(before)))
+        {
+            if (key.Face != nadir.Face) continue;
+            double dx = Math.Max(0, Math.Abs(key.X + 0.5 - nadir.U * edge) - 0.5), dy = Math.Max(0, Math.Abs(key.Y + 0.5 - nadir.V * edge) - 0.5);
+            nearest = Math.Min(nearest, Math.Sqrt(dx * dx + dy * dy) * page);
+        }
+        return nearest;
+    }
+
+    /// <summary>The window's pages, nearest the nadir first (the planner drops the cached ones).</summary>
     private static void RequestWindow(VegetationWindowPlan plan, VtRuntime.NadirPoint nadir)
     {
-        PageCache pages = OnDemandRuntime.Cache!.Pages;
         int edge = 1 << plan.Level;
         double cx = nadir.U * edge, cy = nadir.V * edge;
         var list = new List<(PageKey Key, PagePriority Priority)>();
         foreach (PageKey key in plan.Keys())
         {
-            if (pages.Contains(VegetationLayer.LayerName, key) || !_layer!.MayCover(key))
-                continue;
             double d = Math.Max(Math.Abs(key.X + 0.5 - cx), Math.Abs(key.Y + 0.5 - cy));
             list.Add((key, PagePriority.Now(key.Level, (float)(1000.0 / (1.0 + d)))));
         }
-        _scheduler!.SetCameraWants(list, (nadir.Face, nadir.U, nadir.V));
+        _scheduler!.PostCameraWants(list, (nadir.Face, nadir.U, nadir.V));
     }
 
     private static bool TryAttach()
@@ -236,8 +281,9 @@ internal static class VegetationRuntime
         _scheduler = null;
         _plan = null;
         if (_shown != null)
-            ClutterRuntime.SetVegetationMask(null);
+            ClutterRuntime.RemoveVegetationMask();
         _shown = null;
+        _shownPages = [];
         Status = $"off ({why})";
     }
 

@@ -28,6 +28,27 @@ public static class PoseMath
         return surface - oceanLevelM + altitudeM;
     }
 
+    /// <summary>The camera a fraction <paramref name="t"/> (0..1) of the way along a sweep, and its datum altitude.</summary>
+    public static (Pose Pose, double DatumAltitudeM) Along(Pose start, double fromDatumM, Pose to, double toDatumM, double t)
+    {
+        t = Math.Clamp(t, 0, 1);
+        double Mix(double a, double b) => a + (b - a) * t;
+        double datum = fromDatumM > 1 && toDatumM > 1 ? fromDatumM * Math.Pow(toDatumM / fromDatumM, t) : Mix(fromDatumM, toDatumM);
+        double lon = Mix(start.Longitude, to.Longitude);
+        Pose pose = start with
+        {
+            Latitude = Mix(start.Latitude, to.Latitude),
+            Longitude = lon - 360.0 * Math.Floor((lon + 180.0) / 360.0),
+            Heading = Mix(start.Heading, to.Heading),
+            Pitch = Mix(start.Pitch, to.Pitch),
+        };
+        return (pose, datum);
+    }
+
+    /// <summary>The value below which a fraction <paramref name="q"/> of the sorted samples lie (0 when empty).</summary>
+    public static double Percentile(IReadOnlyList<double> sorted, double q) =>
+        sorted.Count == 0 ? 0 : sorted[Math.Min(sorted.Count - 1, (int)(sorted.Count * q))];
+
     /// <summary>Scenario and pose names become folder and file names, so keep them boring.</summary>
     public static bool IsSafeName(string name)
     {

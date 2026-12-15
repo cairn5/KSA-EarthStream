@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 
 namespace EarthStream.Driver.Core;
 
@@ -26,6 +27,7 @@ public sealed class ScenarioRunner
         SunWarping,
         PlacePose,
         Settle,
+        Sweep,
         RequestShot,
         WaitCapture,
         WaitFile,
@@ -91,6 +93,11 @@ public sealed class ScenarioRunner
     private int? _shotWarmFrames;
     private int _idleStreak;          // consecutive on-demand "idle" answers while waiting before a shot
     private int _nextIdleCheckFrame;
+    private readonly List<double> _sweepFrames = [];
+    private readonly List<string> _overBudget = [];
+    private PoseAltitude _sweepEnd;
+    private double _sweepLastWall;
+    private bool _sweepProbed;
     private const int IdleCheckFrames = 30;
     private const int IdleChecksNeeded = 3;
     private readonly Queue<FlightShot> _impactShots = new();
@@ -147,6 +154,7 @@ public sealed class ScenarioRunner
             case Phase.SunWarping: TickSunWarping(); break;
             case Phase.PlacePose: TickPlacePose(); break;
             case Phase.Settle: TickSettle(); break;
+            case Phase.Sweep: TickSweep(); break;
             case Phase.RequestShot: TickRequestShot(); break;
             case Phase.WaitCapture: TickWaitCapture(); break;
             case Phase.WaitFile: TickWaitFile(); break;
@@ -409,7 +417,7 @@ public sealed class ScenarioRunner
         double wait = _inFlightShot ? 0 : CurrentPose.WaitOnDemandIdleSeconds;
         if (wait <= 0)
         {
-            Enter(Phase.RequestShot);
+            AfterSettle();
             return;
         }
 
@@ -436,6 +444,44 @@ public sealed class ScenarioRunner
             Log(DriverLogLevel.Info, Invariant($"on-demand baking idle after {PhaseSeconds:F0} s"));
         else
             Note(Invariant($"pose '{CurrentPose.Name}': on-demand baking still busy after {wait:F0} s (last answer '{answer}'); {_host.EarthStreamCommand("status")}"));
+        AfterSettle();
+    }
+
+    private void AfterSettle() => Enter(!_inFlightShot && CurrentPose.Sweep != null ? Phase.Sweep : Phase.RequestShot);
+
+    private void TickSweep()
+    {
+        Pose start = CurrentPose;
+        Sweep sweep = start.Sweep!;
+        if (_phaseFrames == 1)
+        {
+            _sweepEnd = _host.ResolveAltitude(_scenario.Body, sweep.To);
+            _sweepFrames.Clear();
+            _sweepLastWall = _host.WallSeconds;
+            _sweepProbed = _host.EarthStreamCommand("probe:begin") == "ok";
+            return;
+        }
+        double now = _host.WallSeconds;
+        _sweepFrames.Add((now - _sweepLastWall) * 1000.0);
+        _sweepLastWall = now;
+        (Pose at, double datum) = PoseMath.Along(start, _altitude.DatumAltitudeM, sweep.To, _sweepEnd.DatumAltitudeM, PhaseSeconds / sweep.Seconds);
+        _host.ApplyPose(_scenario.Body, at, datum, first: false, moveVehicle: false);
+        if (PhaseSeconds < sweep.Seconds)
+            return;
+
+        string? probe = _sweepProbed ? _host.EarthStreamCommand("probe:end") : null;
+        SweepReport report = SweepSummary.Build(_sweepFrames, PhaseSeconds, probe, sweep.Budget);
+        _shot!.Sweep = report;
+        Log(DriverLogLevel.Info, Invariant(
+            $"sweep '{start.Name}': {report.Frames} frames in {report.Seconds:F1} s, frame p50 {report.FrameP50Ms:F1} p99 {report.FrameP99Ms:F1} max {report.FrameMaxMs:F1} ms, {report.Hitches} hitch(es); EarthStream {probe ?? "not measured"}"));
+        if (report.OverBudget is { Count: > 0 } over)
+        {
+            string text = $"sweep '{start.Name}' is over budget: {string.Join(", ", over)}";
+            _overBudget.Add(text);
+            Note(text, DriverLogLevel.Error);
+        }
+        _poses[_poseIndex] = at;
+        _altitude = _sweepEnd with { DatumAltitudeM = datum };
         Enter(Phase.RequestShot);
     }
 
@@ -928,6 +974,8 @@ public sealed class ScenarioRunner
 
     private void Finish(bool requestExit = true)
     {
+        if (_result.Error is null && _overBudget.Count > 0)
+            _result.Error = string.Join("; ", _overBudget);
         bool allShots = _result.Shots.Count == _result.ShotsPlanned && _result.Shots.All(s => s.Ok);
         _result.Status = _result.Error is null && allShots ? "ok" : "failed";
         // Keep the step a failed run stopped in: it is the first thing to read after a failure.
@@ -967,6 +1015,7 @@ public sealed class ScenarioRunner
             Phase.SunWarping => $"sun: warp {_sunIterations}",
             Phase.PlacePose => $"{pose}: place camera",
             Phase.Settle => $"{pose}: settle",
+            Phase.Sweep => $"{pose}: sweep",
             Phase.RequestShot => $"{pose}: request screenshot",
             Phase.WaitCapture => $"{pose}: capture",
             Phase.WaitFile => $"{pose}: wait for file",

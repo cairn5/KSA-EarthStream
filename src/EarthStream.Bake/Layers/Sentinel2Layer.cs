@@ -85,7 +85,7 @@ public sealed class Sentinel2Layer : IOnDemandLayer
     {
         var source = _catalogue.ForLevel(key.Level);
         if (source == null || key.Level < MinLevel || key.Level > MaxLevel) return null;
-        var (factor, fill) = await Water.PageFieldsAsync(key, context.Open, ct).ConfigureAwait(false);
+        var (factor, fill) = await Water.PageFieldsAsync(key, context.Open, ct);
         if (factor == null && fill == null) return null; // open water everywhere: the stock map and KSA's ocean show
         if (factor == null) return Finish(key, PageBaker.Encode(null, source.Info.Tone, null, fill, WaterRule.FillReflectance)); // fill only: no imagery read
         var baker = _bakers.GetValue(context, c => new PageBaker(c.Open));
@@ -93,13 +93,13 @@ public sealed class Sentinel2Layer : IOnDemandLayer
         if (source is EarthIndexSource ei)
         {
             // Overlapping tiles are weighted per texel, not averaged (EarthIndexBlend).
-            var parts = await baker.ResampleEachAsync(key, ei, ct).ConfigureAwait(false);
+            var parts = await baker.ResampleEachAsync(key, ei, ct);
             var byUrl = ei.Catalogue.TilesFor(PageFootprint.LatLonBounds(key)).ToDictionary(t => t.Url, StringComparer.Ordinal);
             acc = EarthIndexBlend.Combine(key, parts, byUrl);
         }
         else
         {
-            (acc, _) = await baker.ResampleAsync(key, source, ct).ConfigureAwait(false);
+            (acc, _) = await baker.ResampleAsync(key, source, ct);
         }
         return Finish(key, PageBaker.Encode(acc, source.Info.Tone, factor, fill, WaterRule.FillReflectance));
     }

@@ -90,7 +90,7 @@ internal sealed class TiffParser
         int prefixBytes = DefaultPrefixBytes, int chunkBytes = DefaultChunkBytes)
     {
         var p = new TiffParser(src, prefixBytes, chunkBytes);
-        await p.RunAsync(ct).ConfigureAwait(false);
+        await p.RunAsync(ct);
         return p;
     }
 
@@ -110,7 +110,7 @@ internal sealed class TiffParser
 
     private async Task RunAsync(CancellationToken ct)
     {
-        var head = await GetAsync(0, 16, ct).ConfigureAwait(false);
+        var head = await GetAsync(0, 16, ct);
         if (head.Length < 8) throw Bad("file shorter than a TIFF header");
         if (head[0] == (byte)'I' && head[1] == (byte)'I') LittleEndian = true;
         else if (head[0] == (byte)'M' && head[1] == (byte)'M') LittleEndian = false;
@@ -134,7 +134,7 @@ internal sealed class TiffParser
         while (next != 0)
         {
             if (!seen.Add(next) || Ifds.Count >= MaxIfds) throw Bad($"IFD chain loops or is too long at offset {next}");
-            var ifd = await ReadIfdAsync(next, ct).ConfigureAwait(false);
+            var ifd = await ReadIfdAsync(next, ct);
             Ifds.Add(ifd.Ifd);
             next = ifd.Next;
         }
@@ -144,12 +144,12 @@ internal sealed class TiffParser
     private async Task<(TiffIfd Ifd, long Next)> ReadIfdAsync(long offset, CancellationToken ct)
     {
         int countSize = BigTiff ? 8 : 2, entrySize = BigTiff ? 20 : 12, nextSize = BigTiff ? 8 : 4;
-        var cb = await GetAsync(offset, countSize, ct).ConfigureAwait(false);
+        var cb = await GetAsync(offset, countSize, ct);
         if (cb.Length < countSize) throw Bad($"IFD at {offset} is past the end of the file");
         long n = BigTiff ? (long)U64(cb, 0) : U16(cb, 0);
         if (n <= 0 || n > 10000) throw Bad($"IFD at {offset} has {n} entries");
         int len = (int)(n * entrySize + nextSize);
-        var b = await GetAsync(offset + countSize, len, ct).ConfigureAwait(false);
+        var b = await GetAsync(offset + countSize, len, ct);
         if (b.Length < len) throw Bad($"IFD at {offset} is truncated");
 
         var entries = new Dictionary<ushort, TiffEntry>();
@@ -187,7 +187,7 @@ internal sealed class TiffParser
                 continue;
             }
             if (e.ByteLength > MaxEagerTagBytes) continue;
-            var d = await GetAsync(e.ValueOffset, (int)e.ByteLength, ct).ConfigureAwait(false);
+            var d = await GetAsync(e.ValueOffset, (int)e.ByteLength, ct);
             if (d.Length < e.ByteLength) throw Bad($"tag {e.Tag} values are past the end of the file");
             e.Data = d;
         }
@@ -203,7 +203,7 @@ internal sealed class TiffParser
         if (hit != null) return hit;
         int want = _chunks.Count == 0 ? Math.Max(length, _prefixBytes) : Math.Max(length, _chunkBytes);
         if (_src.Length is long total) want = (int)Math.Max(0, Math.Min(want, total - offset));
-        var mem = await _src.ReadAsync(offset, want, ct).ConfigureAwait(false);
+        var mem = await _src.ReadAsync(offset, want, ct);
         var bytes = mem.ToArray();
         _chunks.Add((offset, bytes));
         return bytes.AsSpan(0, Math.Min(length, bytes.Length)).ToArray();

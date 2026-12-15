@@ -129,6 +129,7 @@ public sealed partial class PageCache
     /// <summary>True if a page file (of any bake version) is indexed. Cheap, no IO.</summary>
     public bool Contains(string layer, PageKey key)
     {
+        // Not for the game's main thread: see TryContains.
         lock (_gate) return _layers.TryGetValue(layer, out var l) && l.Pages.ContainsKey(key.Value);
     }
 
@@ -363,6 +364,25 @@ public sealed partial class PageCache
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
+    }
+
+    /// <summary>
+    /// <see cref="Contains"/> for the game's main thread: false (ask again later) when another thread holds the index. The
+    /// bake threads run at the lowest priority and can lose the processor while they hold it.
+    /// </summary>
+    public bool TryContains(string layer, PageKey key, out bool cached)
+    {
+        cached = false;
+        if (!Monitor.TryEnter(_gate)) return false;
+        try
+        {
+            cached = _layers.TryGetValue(layer, out var l) && l.Pages.ContainsKey(key.Value);
+            return true;
+        }
+        finally
+        {
+            Monitor.Exit(_gate);
+        }
     }
 
     public PageCacheLayerStats Stats(string layer)

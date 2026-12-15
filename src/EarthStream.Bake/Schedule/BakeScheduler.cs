@@ -22,7 +22,7 @@ public enum BakeLane
 /// <summary>Settings for a <see cref="BakeScheduler"/>.</summary>
 public sealed class BakeSchedulerOptions
 {
-    /// <summary>Bake worker threads (below normal priority, separate from the page IO threads).</summary>
+    /// <summary>Bakes in progress at once. Each has a thread that only waits; the work runs on <see cref="Cpu"/>.</summary>
     public int Workers { get; init; } = 2;
 
     /// <summary>Most bakes waiting (queued or backing off). On overflow the least urgent one is dropped.</summary>
@@ -43,6 +43,9 @@ public sealed class BakeSchedulerOptions
     public int MaxDependencyDepth { get; init; } = 6;
 
     public ThreadPriority ThreadPriority { get; init; } = ThreadPriority.BelowNormal;
+
+    /// <summary>The threads the bakes' work runs on. Null = <see cref="BakeThreads.Shared"/>.</summary>
+    public BakeThreads? Cpu { get; init; }
 
     /// <summary>Failures and notes (any thread).</summary>
     public Action<string>? Log { get; init; }
@@ -91,8 +94,8 @@ public readonly record struct BakeCounters(int Queued, int InFlight, long Baked,
 /// <b>Groups.</b> <see cref="PauseGroup"/> cancels and holds every bake touching a cache group (including dependency
 /// bakes run by other groups' jobs), so the group can be deleted from disk; <see cref="ResumeGroup"/> lets it go again.
 /// </para>
-/// <para>Thread-safe. Workers run the async bake to completion on their own thread; continuations after network
-/// awaits run on the thread pool (so the below-normal priority covers only part of the work).</para>
+/// <para>Thread-safe. A worker thread picks a bake and waits for it; all of the bake's work, continuations after network
+/// awaits included, runs on <see cref="BakeThreads"/>, never on the shared thread pool.</para>
 /// </summary>
 public sealed class BakeScheduler : IDisposable
 {
@@ -166,6 +169,7 @@ public sealed class BakeScheduler : IDisposable
     private readonly HashSet<string> _paused = new(StringComparer.OrdinalIgnoreCase);
     private readonly CancellationTokenSource _shutdown = new();
     private readonly Thread[] _workers;
+    private readonly BakeThreads _cpu;
     private long _sequence;
     private bool _stopping;
     private int _loggedFailures;
@@ -190,6 +194,7 @@ public sealed class BakeScheduler : IDisposable
         _counters = _layers.Select(_ => new Counters()).ToArray();
         _cache = cache;
         _open = open;
+        _cpu = _o.Cpu ?? BakeThreads.Shared;
         _workers = new Thread[_o.Workers];
         for (int i = 0; i < _workers.Length; i++)
         {
@@ -252,7 +257,7 @@ public sealed class BakeScheduler : IDisposable
     public TimeSpan CameraGrace { get; init; } = TimeSpan.FromSeconds(1);
 
     /// <summary>
-    /// Main thread, every few frames: the pages the camera wants now and waits on (the residency's deferred pages that
+    /// Any thread (the main thread goes through <see cref="PostCameraWants"/>): the pages the camera wants now and waits on (the residency's deferred pages that
     /// are still wanted, with their priorities). The camera lane becomes exactly these pages, each clipped to every
     /// layer's levels (a page finer than a layer's finest asks for its ancestor at that level) plus their uncached
     /// ancestors in each layer, ordered by due time then screen error (an ancestor gets the largest error of the pages
@@ -345,6 +350,70 @@ public sealed class BakeScheduler : IDisposable
         return n;
     }
 
+    // ---- plans posted by the main thread ----
+
+    private readonly object _planGate = new();
+    private Thread? _planner;
+    private (List<(PageKey Key, PagePriority Priority)> Wants, (int Face, double U, double V)? Focus)? _postedWants;
+    private IReadOnlyList<(PageKey Key, double NeedSeconds)>? _postedLookahead;
+    private bool _planning;
+
+    /// <summary>
+    /// <see cref="SetCameraWants"/> on the planner thread: it looks every page and its ancestors up in the cache and
+    /// sorts them, which took the main thread up to 27 ms (15 Dec). Copies <paramref name="wants"/>; a list not yet
+    /// looked at is replaced by the newer one.
+    /// </summary>
+    public void PostCameraWants(IEnumerable<(PageKey Key, PagePriority Priority)> wants, (int Face, double U, double V)? focus = null)
+    {
+        var copy = wants.ToList();
+        lock (_planGate) { _postedWants = (copy, focus); WakePlannerLocked(); }
+    }
+
+    /// <summary><see cref="SetLookahead"/> on the planner thread. The list must not change afterwards.</summary>
+    public void PostLookahead(IReadOnlyList<(PageKey Key, double NeedSeconds)> pages)
+    {
+        lock (_planGate) { _postedLookahead = pages; WakePlannerLocked(); }
+    }
+
+    private bool PlanPending { get { lock (_planGate) return _planning || _postedWants != null || _postedLookahead != null; } }
+
+    private void WakePlannerLocked()
+    {
+        if (_planner == null)
+        {
+            _planner = new Thread(PlannerLoop) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "EarthStream bake planner" };
+            _planner.Start();
+        }
+        Monitor.PulseAll(_planGate);
+    }
+
+    private void PlannerLoop()
+    {
+        while (true)
+        {
+            (List<(PageKey Key, PagePriority Priority)> Wants, (int Face, double U, double V)? Focus)? wants;
+            IReadOnlyList<(PageKey Key, double NeedSeconds)>? lookahead;
+            lock (_planGate)
+            {
+                _planning = false;
+                while (!_shutdown.IsCancellationRequested && _postedWants == null && _postedLookahead == null) Monitor.Wait(_planGate);
+                if (_shutdown.IsCancellationRequested) return;
+                (wants, lookahead) = (_postedWants, _postedLookahead);
+                (_postedWants, _postedLookahead) = (null, null);
+                _planning = true;
+            }
+            try
+            {
+                if (wants is { } w) SetCameraWants(w.Wants, w.Focus);
+                if (lookahead != null) SetLookahead(lookahead);
+            }
+            catch (Exception ex)
+            {
+                Note($"bake planner: {ex.GetType().Name}: {ex.Message}");
+            }
+        }
+    }
+
     /// <summary>
     /// Replaces the look-ahead lane with the predictor's newest pages (need time in seconds from now, most urgent first
     /// is best but not required): each layer that covers a page and has neither it nor a no-data marker cached gets a
@@ -431,11 +500,11 @@ public sealed class BakeScheduler : IDisposable
 
     // ---- events and state ----
 
-    /// <summary>Main thread: moves the ready events so far into <paramref name="output"/>. Returns how many.</summary>
-    public int DrainReady(List<PageReady> output)
+    /// <summary>Main thread: moves the ready events so far, at most <paramref name="max"/>, into <paramref name="output"/>. Returns how many.</summary>
+    public int DrainReady(List<PageReady> output, int max = int.MaxValue)
     {
         int n = 0;
-        while (_ready.TryDequeue(out var r)) { output.Add(r); n++; }
+        while (n < max && _ready.TryDequeue(out var r)) { output.Add(r); n++; }
         return n;
     }
 
@@ -460,7 +529,33 @@ public sealed class BakeScheduler : IDisposable
     }
 
     /// <summary>True when nothing is waiting or baking.</summary>
-    public bool IsIdle { get { lock (_gate) return _jobs.Count == 0; } }
+    public bool IsIdle => !PlanPending && PendingCount == 0;
+
+    /// <summary>
+    /// <see cref="IsIdle"/> and <see cref="CountersFor"/> for the game's main thread: false when another thread holds the
+    /// scheduler (the bake threads can lose the processor while they do), so the caller asks again in a later frame.
+    /// </summary>
+    public bool TryState(string layer, out bool idle, out BakeCounters counters)
+    {
+        idle = false;
+        counters = default;
+        if (!_layerIndex.TryGetValue(layer, out int i) || !Monitor.TryEnter(_planGate)) return false;
+        bool planning;
+        try { planning = _planning || _postedWants != null || _postedLookahead != null; }
+        finally { Monitor.Exit(_planGate); }
+        if (!Monitor.TryEnter(_gate)) return false;
+        try
+        {
+            var c = _counters[i];
+            counters = new BakeCounters(c.Queued, c.InFlight, c.Baked, c.Failed, c.NoData, c.Retried, c.Dropped);
+            idle = !planning && _jobs.Count == 0;
+            return true;
+        }
+        finally
+        {
+            Monitor.Exit(_gate);
+        }
+    }
 
     /// <summary>Waiting plus baking, all layers.</summary>
     public int PendingCount { get { lock (_gate) return _jobs.Count; } }
@@ -564,7 +659,7 @@ public sealed class BakeScheduler : IDisposable
 
             try
             {
-                RunAsync(job).GetAwaiter().GetResult();
+                _cpu.Run(() => RunAsync(job)).GetAwaiter().GetResult();
             }
             catch (Exception ex)
             {
@@ -619,7 +714,7 @@ public sealed class BakeScheduler : IDisposable
                 return;
             }
             var chain = new HashSet<(int, ulong)> { (job.Layer, job.Key.Value) };
-            var page = await layer.BakeAsync(job.Key, new Context(this, job.Layer, chain, ct), ct).ConfigureAwait(false);
+            var page = await layer.BakeAsync(job.Key, new Context(this, job.Layer, chain, ct), ct);
             ct.ThrowIfCancellationRequested();
             outcome = Store(job.Layer, job.Key, page) ? "baked" : "nodata";
         }
@@ -764,7 +859,7 @@ public sealed class BakeScheduler : IDisposable
             {
                 using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, ct, owner.GroupToken(dep.CacheGroup));
                 var next = new HashSet<(int, ulong)>(chain) { (i, key.Value) };
-                var page = await dep.BakeAsync(key, new Context(owner, i, next, linked.Token), linked.Token).ConfigureAwait(false);
+                var page = await dep.BakeAsync(key, new Context(owner, i, next, linked.Token), linked.Token);
                 linked.Token.ThrowIfCancellationRequested();
                 owner.Store(i, key, page);
                 return page;
@@ -787,6 +882,7 @@ public sealed class BakeScheduler : IDisposable
             Monitor.PulseAll(_gate);
         }
         _shutdown.Cancel();
+        lock (_planGate) Monitor.PulseAll(_planGate);
         foreach (var w in _workers) w.Join(TimeSpan.FromSeconds(5));
     }
 }

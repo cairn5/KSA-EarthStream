@@ -36,6 +36,9 @@ public sealed record StreamingSettings
 
     /// <summary>Clip-stack face slots in use, 1..3 (<see cref="ClipStack.ActiveSlots"/>).</summary>
     public int FaceSlots { get; init; } = ClipStack.FaceSlots;
+
+    /// <summary>Select the camera's pages on a worker (<see cref="SelectionWorker"/>); false = inside <see cref="StreamingEngine.Tick"/> (tests).</summary>
+    public bool BackgroundSelection { get; init; }
 }
 
 /// <summary>What the camera looks like to selection, plus where to centre the clip stack.</summary>
@@ -58,6 +61,7 @@ public sealed class StreamingEngine : IDisposable
     private readonly int[] _finestByFace = new int[CubeMap.FaceCount];
     private readonly StreamingSettings _settings;
     private readonly Stopwatch _timer = new();
+    private readonly SelectionWorker? _selector;
 
     public ClipStack Clip { get; } = new();
     public ResidencyManager Residency => _residency;
@@ -69,7 +73,8 @@ public sealed class StreamingEngine : IDisposable
     /// <summary>Main-thread milliseconds of the last <see cref="Tick"/> (selection + residency + tables).</summary>
     public double LastTickMilliseconds { get; private set; }
     public int LastWantedCount { get; private set; }
-    public double LastThreshold { get; private set; }
+    public double LastThreshold => LastSelection.Threshold;
+    public SelectionStats LastSelection { get; private set; }
     /// <summary>Wanted pages that came from the camera (before the prefetch merge).</summary>
     public int LastCameraWanted { get; private set; }
 
@@ -103,6 +108,7 @@ public sealed class StreamingEngine : IDisposable
             MaxPixelsPerTexel = settings.PixelsPerTexel,
             MaxLevel = Math.Min(settings.MaxLevel, ClipStack.MaxLevel),
         };
+        if (settings.BackgroundSelection) _selector = new SelectionWorker(source);
     }
 
     /// <summary>Registers the pinned coarse pages (format.md §4). Call once, after the layers' indices are loaded.</summary>
@@ -126,7 +132,16 @@ public sealed class StreamingEngine : IDisposable
         _wanted.Clear();
         SelectionSettings fitted = _residency.FitSelection(_selection, _merger.Floor);
         LastCameraBudget = fitted.MaxPages;
-        LastThreshold = PageSelector.SelectFromCamera(view.Camera, fitted, _source, _wanted);
+        if (_selector is { } selector)
+        {
+            selector.Exchange(view.Camera, fitted);
+            _wanted.UnionWith(selector.Latest);
+            LastSelection = selector.Stats;
+        }
+        else
+        {
+            LastSelection = SelectionWorker.Select(view.Camera, fitted, _source, _wanted);
+        }
         LastCameraWanted = _wanted.Count;
         long t1 = Stopwatch.GetTimestamp();
         _merger.AddTo(_wanted, prefetch, _residency.LatencyEstimateSeconds, _selection.MaxPixelsPerTexel, _residency.StreamingCapacity);
@@ -181,5 +196,9 @@ public sealed class StreamingEngine : IDisposable
         return -1;
     }
 
-    public void Dispose() => _residency.Dispose();
+    public void Dispose()
+    {
+        _selector?.Dispose();
+        _residency.Dispose();
+    }
 }

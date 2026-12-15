@@ -92,7 +92,7 @@ public sealed class Glo30PageBaker
         var tiles = TilesFor(key);
         if (tiles.Count > MaxTilesPerPage) return null;
         var page = PageMapping.ForPage(key);
-        var results = await Task.WhenAll(tiles.Select(t => TileAsync(page, t.Lat, t.Lon, ct))).ConfigureAwait(false);
+        var results = await Task.WhenAll(tiles.Select(t => TileAsync(page, t.Lat, t.Lon, ct)));
         float[]? acc = null;
         foreach (var r in results)
         {
@@ -108,7 +108,7 @@ public sealed class Glo30PageBaker
         {
             try
             {
-                return await CogFile.OpenAsync(_open(u), CancellationToken.None).ConfigureAwait(false);
+                return await CogFile.OpenAsync(_open(u), CancellationToken.None);
             }
             catch (SourceUnavailableException e) when (e.Permanent)
             {
@@ -122,7 +122,7 @@ public sealed class Glo30PageBaker
         CogFile? cog;
         try
         {
-            cog = await OpenAsync(url, ct).ConfigureAwait(false);
+            cog = await OpenAsync(url, ct);
         }
         catch (SourceUnavailableException)
         {
@@ -140,7 +140,7 @@ public sealed class Glo30PageBaker
         if ((long)plan.WindowWidth * plan.WindowHeight > PageBaker.MaxWindowPixels)
             throw new InvalidOperationException($"{url}: window {plan.WindowWidth} x {plan.WindowHeight} at level {plan.Level} for {page.Key}");
         var lv = cog.Levels[plan.Level];
-        var raw = await cog.ReadWindowAsync(plan.Level, plan.ColLo, plan.RowLo, plan.WindowWidth, plan.WindowHeight, ct).ConfigureAwait(false);
+        var raw = await cog.ReadWindowAsync(plan.Level, plan.ColLo, plan.RowLo, plan.WindowWidth, plan.WindowHeight, ct);
         var window = Channels(raw, plan, lv);
         if (window == null) return null;
         return Reproject(mapping, plan, window, (double)lv.Width / full.Width, (double)lv.Height / full.Height);

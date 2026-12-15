@@ -202,6 +202,7 @@ public static class Cli
         using var scheduler = new BakeScheduler(layers, cache.Pages, cache.OpenSource, new BakeSchedulerOptions
         {
             Workers = a.Threads ?? settings.BakeThreads,
+            Cpu = new BakeThreads(Environment.ProcessorCount, ThreadPriority.BelowNormal), // no game to make room for
             BaseRetryDelay = hooks.RetryDelay,
             Log = m => error.WriteLine("  " + m),
         });

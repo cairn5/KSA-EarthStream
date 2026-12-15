@@ -132,7 +132,7 @@ public sealed class CogLevel
     {
         var a = LoadArrayAsync(_offsetsEntry);
         var b = LoadArrayAsync(_countsEntry);
-        return new ChunkTable(await a.ConfigureAwait(false), await b.ConfigureAwait(false));
+        return new ChunkTable(await a, await b);
     }
 
     private async Task<long[]> LoadArrayAsync(TiffEntry e)
@@ -141,7 +141,7 @@ public sealed class CogLevel
         long len = Math.Min(e.ByteLength, (long)ChunkCount * e.TypeSize);
         if (len > int.MaxValue) throw new InvalidDataException($"{_src.Id}: tile table too large");
         // Shared by every caller, so not cancelled by any one of them.
-        var mem = await _src.ReadAsync(e.ValueOffset, (int)len, CancellationToken.None).ConfigureAwait(false);
+        var mem = await _src.ReadAsync(e.ValueOffset, (int)len, CancellationToken.None);
         if (mem.Length < len) throw new InvalidDataException($"{_src.Id}: tile table of IFD {Index} is past the end of the file");
         var r = new long[len / e.TypeSize];
         for (int i = 0; i < r.Length; i++) r[i] = TiffParser.ReadInteger(e.Type, mem.Span, i, _ifd.LittleEndian);

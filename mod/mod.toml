@@ -151,10 +151,11 @@ clutterOther = [0.30, 0.70, 1.0]
 # bake them into L13 tree-mask pages (cache group "vegetation", about 1.1 km each) and keep stock trees only where the
 # map has trees (canopy 1-3 m counts as low scrub, 3-10 m and up as forest), everywhere on land, not only under the
 # hand-baked masks. The Starbase masks (NOAA, NAIP and the Landsat window) still win inside their own boxes; the
-# regional Gulf Landsat mask gives way to it. Every window update regenerates the Earth clutter (a short re-scatter).
-# Off by default until it has been flown in game. Cost: about 1 MB fetched and 10 KB of disk per 1 km page.
-onDemandVegetation = false
-# The window's edge in L13 pages, 4..24 (14 = about 15 km square, ~23 MB of video memory).
+# regional Gulf Landsat mask gives way to it. A window update is copied over 24 frames and re-scatters only the kinds of
+# clutter whose range the change reaches. On since 15 Dec (measured: no hitches while the window moves).
+# Cost: about 1 MB fetched and 10 KB of disk per 1 km page.
+onDemandVegetation = true
+# The window's edge in L13 pages, 4..24 (14 = about 15 km square, ~46 MB of video memory).
 vegetationWindowPages = 14
 # No tree-mask bakes or window moves above this height over the ground, km (clutter is not drawn far above it).
 vegetationMaxAltitudeKm = 15.0

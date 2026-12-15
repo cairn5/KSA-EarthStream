@@ -130,7 +130,7 @@ internal static class OnDemandHeights
             if (_frame % PublishEveryFrames == 0 && Pending.Count > 0)
                 PublishBatch(field, body);
             if (_frame % StatusEveryFrames == 0)
-                Log.Info("Heights: " + StatusLine());
+                Task.Run(() => Log.Info("Heights: " + StatusLine())); // takes the bake threads' locks
         }
         catch (Exception ex)
         {
@@ -276,6 +276,7 @@ internal static class OnDemandHeights
 
         var list = new List<(PageKey, PagePriority)>(wants.Count);
         PageCache pages = _cache!.Pages;
+        var baked = new List<(string, PageKey)>();
         foreach (var (k, error) in wants)
         {
             var key = PageKey.FromValue(k);
@@ -284,16 +285,19 @@ internal static class OnDemandHeights
             {
                 if (key.Level < d.MinLevel || key.Level > d.MaxLevel || d.IsPublished(key))
                     continue;
-                if (pages.Contains(d.Name, key))
-                    Pending.Add((d.Name, key));   // baked earlier (this session or before): publish, no bake
+                if (!pages.TryContains(d.Name, key, out bool cached))
+                    return; // a bake thread holds the index: the next round asks again
+                if (cached)
+                    baked.Add((d.Name, key));   // baked earlier (this session or before): publish, no bake
                 else
                     bake = true;
             }
             if (bake)
                 list.Add((key, PagePriority.Now(key.Level, error)));
         }
+        Pending.UnionWith(baked);
         int face = CubeMap.DirectionToFaceUv(cameraDir, out double u, out double v);
-        _scheduler!.SetCameraWants(list, (face, u, v));
+        _scheduler!.PostCameraWants(list, (face, u, v));
     }
 
     /// <summary>The pages of one level whose footprint meets a disc on the ground; error falls with distance in pages.</summary>

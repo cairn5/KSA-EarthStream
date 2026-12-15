@@ -356,7 +356,7 @@
       "name": "sites-florida",
       "description": "Step 2 gaps at Cape Canaveral: NOAA ERI aerials (Milton/Ian), tree mask, water. Deploy with -Set onDemandVegetation=true,clutterMask=true.",
       "sun": {
-        "elevationDeg": 40,
+        "elevationDeg": 35,
         "phase": "morning",
         "lat": 28.6083,
         "lon": -80.6041,
@@ -410,7 +410,7 @@
       "name": "sites-vandenberg",
       "description": "Step 2 gaps at Vandenberg SLC-4E: NOAA ERI 2023 aerials (0.3 m), tree mask. Deploy with -Set onDemandVegetation=true,clutterMask=true.",
       "sun": {
-        "elevationDeg": 40,
+        "elevationDeg": 29,
         "phase": "morning",
         "lat": 34.6321,
         "lon": -120.6106,
@@ -446,7 +446,7 @@
       "name": "sites-mahia",
       "description": "Step 2 gaps at Mahia LC-1: LINZ Hawke's Bay 0.2 m aerials (WebP COG, NZTM, NZGD2000).",
       "sun": {
-        "elevationDeg": 40,
+        "elevationDeg": 35,
         "phase": "morning",
         "lat": -39.2615,
         "lon": 177.8649,
@@ -476,6 +476,28 @@
           "pitch": -25,
           "waitOnDemandIdleSeconds": 120
         }
+      ]
+    },
+    {
+      "name": "hitch-sweep",
+      "description": "Hitches while the camera moves (handoff step 3, 'First: hitches'): about 45 s of game time. Orbits at 12000, 400 and 50 km, a fast zoom out from 5 km, and a 1 km/s run at 5 km and 1 km (the vegetation window moves there). Every sweep reports whole-frame times and EarthStream's own main-thread milliseconds; over budget fails the run (the maximum leaves room for a GC pause). Needs -Set frameProbe=true. With -SafeMode true it shows the game's own baseline, and always reports the budget as failed because nothing of EarthStream runs.",
+      "timing": {"holdFrames": 10, "settleFrames": 60, "warmFrames": 5},
+      "poses": [
+        {"name": "orbit-12000km", "lat": 10, "lon": -100, "alt": 12000000, "altitudeReference": "datum", "sweep": {"lat": 40, "lon": 80, "seconds": 5, "budget": {"p50Ms": 1, "p99Ms": 2, "maxMs": 12}}},
+        {"name": "orbit-400km", "lat": 26, "lon": -97, "alt": 400000, "altitudeReference": "datum", "pitch": -60, "sweep": {"lat": 34, "lon": -60, "heading": 180, "seconds": 5, "budget": {"p50Ms": 1, "p99Ms": 2, "maxMs": 12}}},
+        {"name": "orbit-50km", "lat": 28.5, "lon": -82, "alt": 50000, "altitudeReference": "datum", "pitch": -45, "sweep": {"lon": -78, "heading": 360, "seconds": 5, "budget": {"p50Ms": 1, "p99Ms": 2, "maxMs": 12}}},
+        {"name": "zoom-out", "lat": 28.6, "lon": -80.65, "alt": 5000, "sweep": {"alt": 10000000, "seconds": 4, "budget": {"p50Ms": 1, "p99Ms": 2, "maxMs": 12}}},
+        {"name": "run-5km", "lat": 28.55, "lon": -80.75, "alt": 5000, "heading": 0, "pitch": -30, "sweep": {"lat": 28.6, "seconds": 5, "budget": {"p50Ms": 1, "p99Ms": 2, "maxMs": 12}}},
+        {"name": "run-1km", "lat": 28.60, "lon": -80.75, "alt": 1000, "heading": 0, "pitch": -25, "sweep": {"lat": 28.65, "seconds": 5, "budget": {"p50Ms": 1, "p99Ms": 2, "maxMs": 12}}}
+      ]
+    },
+    {
+      "name": "hitch-vegetation",
+      "description": "Hitches while the tree-mask window moves (onDemandVegetation): bakes the canopy pages round the start, then flies 5 km at 500 m over the same ground twice, so the window is re-applied several times while the camera moves. The waits bake whatever is missing; a second run is short. Needs -Set frameProbe=true; over budget fails the run.",
+      "timing": {"holdFrames": 10, "settleFrames": 60, "warmFrames": 5},
+      "poses": [
+        {"name": "veg-out", "lat": 28.45, "lon": -81.0, "alt": 500, "heading": 0, "pitch": -20, "waitOnDemandIdleSeconds": 60, "sweep": {"lat": 28.50, "seconds": 12, "budget": {"p50Ms": 1, "p99Ms": 2, "maxMs": 12}}},
+        {"name": "veg-back", "lat": 28.50, "lon": -81.0, "alt": 500, "heading": 180, "pitch": -20, "waitOnDemandIdleSeconds": 30, "sweep": {"lat": 28.45, "seconds": 12, "budget": {"p50Ms": 1, "p99Ms": 2, "maxMs": 12}}}
       ]
     }
   ]

@@ -227,7 +227,7 @@ public sealed class OnDemandCache : IDisposable
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            var resp = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            var resp = await base.SendAsync(request, cancellationToken);
             response();
             if (resp.IsSuccessStatusCode && resp.Content.Headers.ContentLength is long n && n > 0)
             {

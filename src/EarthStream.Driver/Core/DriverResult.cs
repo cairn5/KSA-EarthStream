@@ -34,6 +34,27 @@ public sealed class ShotRecord
     /// <summary>Seconds spent waiting for the on-demand baking to go idle, and whether it did.</summary>
     public double? OnDemandWaitSeconds { get; set; }
     public bool? OnDemandIdle { get; set; }
+
+    public SweepReport? Sweep { get; set; }
+}
+
+/// <summary>Frame times of a sweep. The driver times whole frames (with or without EarthStream); EarthStream reports its own share.</summary>
+public sealed class SweepReport
+{
+    public double Seconds { get; set; }
+    public int Frames { get; set; }
+    public double FrameP50Ms { get; set; }
+    public double FrameP99Ms { get; set; }
+    public double FrameMaxMs { get; set; }
+
+    /// <summary>Frames longer than both 25 ms and twice the median.</summary>
+    public int Hitches { get; set; }
+
+    /// <summary>EarthStream's capture, as it answered "probe:end"; null when it did not (stock, or safe mode).</summary>
+    public JsonElement? EarthStream { get; set; }
+
+    /// <summary>Which budget limits were exceeded; empty when within budget, null without a budget.</summary>
+    public List<string>? OverBudget { get; set; }
 }
 
 /// <summary>

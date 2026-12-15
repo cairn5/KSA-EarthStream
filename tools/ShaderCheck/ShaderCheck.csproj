@@ -24,6 +24,7 @@
     <Compile Include="..\..\src\EarthStream\Streaming\CoverageFillSource.cs" Link="Linked\CoverageFillSource.cs" />
     <Compile Include="..\..\src\EarthStream\Streaming\LayerCatalog.cs" Link="Linked\LayerCatalog.cs" />
     <Compile Include="..\..\src\EarthStream\Streaming\StreamingEngine.cs" Link="Linked\StreamingEngine.cs" />
+    <Compile Include="..\..\src\EarthStream\Streaming\SelectionWorker.cs" Link="Linked\SelectionWorker.cs" />
     <Compile Include="..\..\src\EarthStream\Config\EarthStreamConfig.cs" Link="Linked\EarthStreamConfig.cs" />
     <Compile Include="..\..\src\EarthStream\Gpu\PoolSampling.cs" Link="Linked\PoolSampling.cs" />
     <Compile Include="..\..\src\EarthStream\Shader\ClutterPatch.cs" Link="Linked\ClutterPatch.cs" />

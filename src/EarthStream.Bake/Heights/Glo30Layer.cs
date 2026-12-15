@@ -81,10 +81,10 @@ public sealed class Glo30Layer : IOnDemandLayer
     public async Task<BakedPage?> BakeAsync(PageKey key, IBakeContext context, CancellationToken ct)
     {
         if (!MayCover(key)) return null;
-        var factor = await _rule.PageFactorAsync(key, context.Open, ct).ConfigureAwait(false);
+        var factor = await _rule.PageFactorAsync(key, context.Open, ct);
         if (factor == null) return null;   // open sea everywhere: stock ground and KSA's ocean, nothing fetched
         var baker = _bakers.GetValue(context, c => new Glo30PageBaker(c.Open));
-        var acc = await baker.AccumulateAsync(key, ct).ConfigureAwait(false);
+        var acc = await baker.AccumulateAsync(key, ct);
         if (acc == null) return null;
         var rgba = Glo30PageBaker.Encode(acc, factor);
         if (rgba == null) return null;

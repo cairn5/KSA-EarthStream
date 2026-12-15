@@ -307,11 +307,11 @@ internal static class StreamingSelfTest
                 {
                     double u = u0 + (i / 10.0 - 1) * span, v = v0 + (j / 10.0 - 1) * span;
                     probes++;
-                    if (engine.Clip.Lookup(ClipStack.MaxLevel, u, v) is not { IsValid: true })
+                    if (engine.Clip.LookupDrawn(ClipStack.MaxLevel, u, v) is not { IsValid: true })
                         holes++;
                 }
             }
-            nadirLevel = engine.Clip.Lookup(ClipStack.MaxLevel, u0, v0) is { IsValid: true } e ? e.Level : -1;
+            nadirLevel = engine.Clip.LookupDrawn(ClipStack.MaxLevel, u0, v0) is { IsValid: true } e ? e.Level : -1;
         }
 
         check(holes == 0 && nadirLevel >= 17,

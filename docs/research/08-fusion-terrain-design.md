@@ -19,7 +19,7 @@ Every place on Earth gets the same treatment: the client fetches the best public
 | F7 | **KSAStarship work goes on its own branch** in that repo, `feature/earthstream-ground`, merged only when EarthStream's heights are ready. No save migration (it's an alpha): recover craft at Pad A first. |
 | F8 | **Two tiers, not three.** On demand is the top tier for everyone: the best public source per spot, as sharp as an average connection can stream. Hand-baked sites are that same base plus extras, colour-fitted to it, so there is no island of sharpness. |
 | F9 | **The client baker is C#, inside the mod.** Players need no Python. Python stays as the tool for hand-baked sites. |
-| F10 | **No AI in the client.** Imagery, heights, colour and water are signal processing; vegetation and footprints come from maps others already made with AI. Our own models, if any, run offline at hand-baked sites, and can start as hand-drawn polygons. |
+| F10 | **Relaxed 15 Dec 2026 (Oliver): the client may ship a small AI model** for buildings and vegetation, under a permissive licence, off the main thread and inside the frame budget. Signal processing and existing maps stay the base and the fallback. The original decision was: **No AI in the client.** Imagery, heights, colour and water are signal processing; vegetation and footprints come from maps others already made with AI. Our own models, if any, run offline at hand-baked sites, and can start as hand-drawn polygons. |
 
 ## 1. The two tiers (F8)
 

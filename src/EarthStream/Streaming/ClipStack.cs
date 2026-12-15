@@ -24,7 +24,7 @@ public readonly record struct ClipFrame(int Face, double U, double V, Vec3d Came
 /// that face). L5 and L6 slot tables stay invalid: those levels use the whole-face tables.</para>
 /// <para><b>Whole-face tables</b> (layers 42..53): L5 and L6 for all six faces, layer 42 + (level - 5) × 6 + face,
 /// stored like a 64 × 64 window at origin 0. Far views therefore get coarse imagery on every face.</para>
-/// <para><b>Gate.</b> The primary slot's tables are kept current at every level. A secondary slot's table at level L
+/// <para><b>Gate.</b> The primary slot's tables are kept current down to the finest level wanted on its face. A secondary slot's table at level L
 /// is updated (and valid) only when its window can be seen from the camera (its bounding cap meets the horizon
 /// cap) and the frame's wanted set has a page on that face at level L or finer; otherwise it is invalid and costs
 /// nothing. Away from edges, the secondary slots therefore cost nothing at all.</para>
@@ -171,7 +171,9 @@ public sealed class ClipStack
             {
                 int t = TableIndex(level, slot);
                 PageTableWindow window = PageTableWindow.CenteredOn(face, level, cu, cv, TableSize);
-                if (!primary && (!SlotAllowed(face, at) || !SecondaryWanted(face, level, window, at)))
+                // Finer than anything wanted on the face: the shader steps down to the next valid level by itself. From high
+                // up the fine windows jump by more than their size every frame, so each would be a full rebuild for nothing.
+                if (level > _wantedFinest[face] || (!primary && (!SlotAllowed(face, at) || !SecondaryWanted(face, level, window, at))))
                 {
                     _valid[t] = false;
                     continue;
@@ -278,6 +280,17 @@ public sealed class ClipStack
     /// or null if no valid table covers it. Used by tests and the debug window.
     /// </summary>
     public PageTableEntry? Lookup(int level, double u, double v) => Face < 0 ? null : Lookup(Face, level, u, v);
+
+    /// <summary>
+    /// The entry the shader draws at (u, v) of the primary face when it wants <paramref name="level"/>: the finest valid
+    /// table at or above it that covers the point (EsSampleVirtualTexture's walk), or null when none does.
+    /// </summary>
+    public PageTableEntry? LookupDrawn(int level, double u, double v)
+    {
+        for (int l = Math.Min(level, MaxLevel); l >= MinLevel; l--)
+            if (Lookup(l, u, v) is { } entry) return entry;
+        return null;
+    }
 
     /// <summary>
     /// The entry the shader would read for (face, level, u, v): the whole-face table at L5/L6, else the slot table of

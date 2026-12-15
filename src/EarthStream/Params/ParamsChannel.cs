@@ -75,6 +75,7 @@ internal static class ParamsChannel
 
     private static void UpdateUvOffsetsPostfix(PlanetRenderer __instance, CommandBuffer commandBuffer, IViewport viewport, int frameIndex)
     {
+        using var probe = FrameProbe.Time(FrameProbe.Section.Params);
         if (_broken || !PlanetShaderSwap.EverActive)
             return;
         try

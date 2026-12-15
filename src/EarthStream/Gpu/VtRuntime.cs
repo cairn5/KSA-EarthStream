@@ -190,8 +190,8 @@ internal static class VtRuntime
         StreamingEngine engine = _engine!;
         FrameProbe.Extra ??= () => _engine is { } e
             ? $"wanted camera {e.LastCameraWanted} total {e.LastWantedCount} budget {e.LastCameraBudget}, deferred {e.Residency.DeferredCount}; " +
-              $"select pops {PageSelector.LastPops} data {PageSelector.LastDataNodes} cap {PageSelector.LastCapHit}, catalog calls {PageSelector.LastCatalogCalls} " +
-              $"{PageSelector.LastCatalogTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1} ms"
+              $"select pops {e.LastSelection.Pops} data {e.LastSelection.DataNodes} cap {e.LastSelection.CapHit}, catalog calls {e.LastSelection.CatalogCalls} " +
+              $"{e.LastSelection.CatalogMs:F1} ms"
             : "no engine";
 
         FrameUpdate update;
@@ -241,6 +241,7 @@ internal static class VtRuntime
         // tables are on the GPU before any draw of this frame reads them.
         _gpu!.Record(commandBuffer, frameIndex, update, engine.Clip);
         Publish(engine, over && engine.Clip.Face >= 0);
+        Clutter.VegetationRuntime.Record(commandBuffer, frameIndex);
     }
 
     /// <summary>
@@ -323,7 +324,7 @@ internal static class VtRuntime
 
     /// <summary>The resident level serving the camera's nadir (stats and the window), -1 if none.</summary>
     private static int NadirLevel(StreamingEngine engine, double u, double v) =>
-        engine.Clip.Lookup(ClipStack.MaxLevel, u, v) is { IsValid: true } e ? e.Level : -1;
+        engine.Clip.LookupDrawn(ClipStack.MaxLevel, u, v) is { IsValid: true } e ? e.Level : -1;
 
     /// <summary>
     /// Builds the engine (IO threads) and the GPU side. The fields are assigned only once all of it exists; if a
@@ -353,6 +354,7 @@ internal static class VtRuntime
             MaxLevel = _config.MaxLevel,
             FadeFrames = _config.FadeFrames,
             FaceSlots = _config.FaceSlots,
+            BackgroundSelection = true,
             Prefetch = new PrefetchSettings
             {
                 Share = _config.Predict ? _config.PredictShare : 0,

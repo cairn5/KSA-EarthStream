@@ -222,7 +222,7 @@ public static class VegetationTests
             Assert.True(plan.Contains(key));
             Assert.Equal(4, plan.Pages);
             var (mask, present) = VegetationWindow.Compose(cache, plan);
-            Assert.Equal(1, present);
+            Assert.Equal(1, present.Count);
             Assert.Equal(plan.PageX0 * 240, mask.X0);
             Assert.Equal(4 * 240, mask.Width);
             int ox = (key.X - plan.PageX0) * 240, oy = (key.Y - plan.PageY0) * 240;

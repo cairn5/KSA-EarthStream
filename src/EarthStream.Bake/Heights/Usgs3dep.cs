@@ -100,7 +100,7 @@ public sealed class TnmCatalogue
         for (int i = (int)Math.Floor(b.LatMin / CellDegrees); i <= (int)Math.Floor(b.LatMax / CellDegrees); i++)
             for (int j = (int)Math.Floor(b.LonMin / CellDegrees); j <= (int)Math.Floor(b.LonMax / CellDegrees); j++)
                 tasks.Add(CellAsync(i, j, ct));
-        var all = (await Task.WhenAll(tasks).ConfigureAwait(false)).SelectMany(x => x)
+        var all = (await Task.WhenAll(tasks)).SelectMany(x => x)
             .Where(f => f.Box.LatMax >= b.LatMin && f.Box.LatMin <= b.LatMax && f.Box.LonMax >= b.LonMin && f.Box.LonMin <= b.LonMax)
             .GroupBy(f => f.Url).Select(g => g.First()).ToList();
         return Supersede(all);
@@ -137,7 +137,7 @@ public sealed class TnmCatalogue
     {
         string url = SearchUrl(i, j);
         string json;
-        try { json = await _get(url, CancellationToken.None).ConfigureAwait(false); }
+        try { json = await _get(url, CancellationToken.None); }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException)
         {
             throw new SourceUnavailableException(url, false, "TNM Access search failed: " + e.Message, e);
@@ -202,7 +202,7 @@ public sealed class DemDataFeather(TnmCatalogue catalogue, Func<string, IRangeSo
         for (int i = FloorDiv(r0, ChunkCells); i <= FloorDiv(r1, ChunkCells); i++)
             for (int j = FloorDiv(c0, ChunkCells); j <= FloorDiv(c1, ChunkCells); j++)
                 tasks.Add((i, j, ChunkAsync(i, j, ct)));
-        foreach (var (i, j, t) in tasks) chunks[(i, j)] = await t.ConfigureAwait(false);
+        foreach (var (i, j, t) in tasks) chunks[(i, j)] = await t;
         var outp = new float[lat.Length];
         for (int k = 0; k < lat.Length; k++)
         {
@@ -245,9 +245,9 @@ public sealed class DemDataFeather(TnmCatalogue catalogue, Func<string, IRangeSo
         int row0 = ci * ChunkCells - Margin, col0 = cj * ChunkCells - Margin;
         double latS = (double)row0 / CellsPerDegree, latN = (double)(row0 + h) / CellsPerDegree;
         double lonW = (double)col0 / CellsPerDegree, lonE = (double)(col0 + w) / CellsPerDegree;
-        var files = await catalogue.FilesAsync(new LatLonBox(latS, latN, lonW, lonE), CancellationToken.None).ConfigureAwait(false);
+        var files = await catalogue.FilesAsync(new LatLonBox(latS, latN, lonW, lonE), CancellationToken.None);
         if (files.Count == 0) return [0f];
-        var masks = await Task.WhenAll(files.Select(f => MaskAsync(f))).ConfigureAwait(false);
+        var masks = await Task.WhenAll(files.Select(f => MaskAsync(f)));
         var data = new bool[w * h];
         bool any = false, all = true;
         for (int r = 0; r < h; r++)
@@ -307,7 +307,7 @@ public sealed class DemDataFeather(TnmCatalogue catalogue, Func<string, IRangeSo
     private async Task<TileMask?> LoadMaskAsync(Dem1mFile f)
     {
         CogFile cog;
-        try { cog = await CogFile.OpenAsync(open(f.Url)).ConfigureAwait(false); }
+        try { cog = await CogFile.OpenAsync(open(f.Url)); }
         catch (SourceUnavailableException e) when (e.Permanent) { return null; }
         if (Usgs3depPageBaker.GeorefFor(cog, f) is not { } georef || cog.FullResolution.Transform is not { } tf) return null;
         var full = cog.FullResolution;
@@ -316,7 +316,7 @@ public sealed class DemDataFeather(TnmCatalogue catalogue, Func<string, IRangeSo
         for (int l = 1; l < cog.Levels.Count; l++)
             if (px * full.Width / cog.Levels[l].Width <= 32.0 + 1e-6) level = l;
         var lv = cog.Levels[level];
-        var raw = await cog.ReadWindowAsync(level, 0, 0, lv.Width, lv.Height).ConfigureAwait(false);
+        var raw = await cog.ReadWindowAsync(level, 0, 0, lv.Width, lv.Height);
         var v = raw.As<float>();
         var valid = new bool[lv.Width * lv.Height];
         for (int i = 0; i < valid.Length; i++) valid[i] = Usgs3depPageBaker.IsHeight(v[i]);
@@ -363,12 +363,12 @@ public sealed class Usgs3depPageBaker(TnmCatalogue catalogue, Func<string, IRang
     public async Task<float[]?> AccumulateAsync(PageKey key, CancellationToken ct)
     {
         var box = PageFootprint.LatLonBounds(key);
-        var files = await Catalogue.FilesAsync(box, ct).ConfigureAwait(false);
+        var files = await Catalogue.FilesAsync(box, ct);
         if (files.Count == 0 || files.Count > MaxTilesPerPage) return null;
         var page = PageMapping.ForPage(key);
         var c = CubeMap.DirectionToLatLon(CubeMap.FaceUvToCubePoint(key.Face, (key.X + 0.5) / key.PagesPerEdge, (key.Y + 0.5) / key.PagesPerEdge));
         double centreOffset = NavdToKsa.OffsetM(c.Item1, c.Item2);
-        var results = await Task.WhenAll(files.Select(f => TileAsync(page, f, centreOffset, ct))).ConfigureAwait(false);
+        var results = await Task.WhenAll(files.Select(f => TileAsync(page, f, centreOffset, ct)));
         float[]? acc = null;
         foreach (var r in results)
         {
@@ -387,14 +387,14 @@ public sealed class Usgs3depPageBaker(TnmCatalogue catalogue, Func<string, IRang
     private Task<CogFile?> OpenAsync(string url, CancellationToken ct) =>
         _files.GetOrAdd(url, u => new Lazy<Task<CogFile?>>(async () =>
         {
-            try { return await CogFile.OpenAsync(open(u), CancellationToken.None).ConfigureAwait(false); }
+            try { return await CogFile.OpenAsync(open(u), CancellationToken.None); }
             catch (SourceUnavailableException e) when (e.Permanent) { return null; }
         })).Value.WaitAsync(ct);
 
     private async Task<float[]?> TileAsync(PageMapping page, Dem1mFile f, double centreOffset, CancellationToken ct)
     {
         CogFile? cog;
-        try { cog = await OpenAsync(f.Url, ct).ConfigureAwait(false); }
+        try { cog = await OpenAsync(f.Url, ct); }
         catch (SourceUnavailableException)
         {
             _files.TryRemove(f.Url, out _);
@@ -422,7 +422,7 @@ public sealed class Usgs3depPageBaker(TnmCatalogue catalogue, Func<string, IRang
         int x0 = Math.Max(plan.ColLo, 0), y0 = Math.Max(plan.RowLo, 0);
         int x1 = Math.Min(plan.ColLo + plan.WindowWidth, lv.Width), y1 = Math.Min(plan.RowLo + plan.WindowHeight, lv.Height);
         if (x0 >= x1 || y0 >= y1) return null;
-        var raw = await cog.ReadWindowAsync(plan.Level, x0, y0, x1 - x0, y1 - y0, ct).ConfigureAwait(false);
+        var raw = await cog.ReadWindowAsync(plan.Level, x0, y0, x1 - x0, y1 - y0, ct);
         var window = Channels(raw.As<float>(), x1 - x0, y1 - y0, x0 - plan.ColLo, y0 - plan.RowLo, plan, (float)centreOffset);
         if (window == null) return null;
         return Glo30PageBaker.Reproject(mapping, plan, window, (double)lv.Width / full.Width, (double)lv.Height / full.Height);
@@ -494,14 +494,14 @@ public sealed class Usgs3depLayer : IOnDemandLayer
     {
         if (!MayCover(key)) return null;
         var baker = _bakers.GetValue(context, c => new Usgs3depPageBaker(_catalogue, c.Open));
-        var acc = await baker.AccumulateAsync(key, ct).ConfigureAwait(false);
+        var acc = await baker.AccumulateAsync(key, ct);
         if (acc == null) return null;
-        var water = await _rule.PageFactorAsync(key, context.Open, ct).ConfigureAwait(false);
+        var water = await _rule.PageFactorAsync(key, context.Open, ct);
         if (water == null) return null;
         var factor = (float[])water.Clone();   // the rule may hand out a shared array
         var feather = _feathers.GetValue(context, c => new DemDataFeather(_catalogue, c.Open));
         var (lat, lon) = GroundFields.LatLon(key, 1);
-        var edge = await feather.SampleAsync(lat, lon, ct).ConfigureAwait(false);
+        var edge = await feather.SampleAsync(lat, lon, ct);
         for (int i = 0; i < factor.Length; i++) factor[i] *= edge[i];
         var rgba = Glo30PageBaker.Encode(acc, factor);
         if (rgba == null) return null;

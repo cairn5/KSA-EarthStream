@@ -39,7 +39,7 @@ public sealed class CogFile
     internal static async Task<CogFile> OpenAsync(IRangeSource source, int prefixBytes, int chunkBytes, CancellationToken ct = default)
     {
         if (!BitConverter.IsLittleEndian) throw new PlatformNotSupportedException("the TIFF reader assumes a little-endian host");
-        var p = await TiffParser.ParseAsync(source, ct, prefixBytes, chunkBytes).ConfigureAwait(false);
+        var p = await TiffParser.ParseAsync(source, ct, prefixBytes, chunkBytes);
         var first = p.Ifds[0];
         var keys = GeoKeys.Parse(first);
         var rasterType = keys?.RasterType ?? GeoRasterType.Unknown;
@@ -68,19 +68,19 @@ public sealed class CogFile
         var lv = Level(level);
         if ((uint)tileX >= (uint)lv.TilesAcross || (uint)tileY >= (uint)lv.TilesDown)
             throw new ArgumentOutOfRangeException(nameof(tileX), $"tile ({tileX}, {tileY}) is outside {lv.TilesAcross} x {lv.TilesDown}");
-        var table = await lv.GetChunkTableAsync().WaitAsync(ct).ConfigureAwait(false);
+        var table = await lv.GetChunkTableAsync().WaitAsync(ct);
         int bands = lv.SamplesPerPixel, bps = lv.BytesPerSample;
         int tileIndex = tileY * lv.TilesAcross + tileX;
         if (lv.Planar == TiffPlanar.Chunky)
         {
-            var data = await ReadChunkAsync(lv, table, tileIndex, tileY, bands, ct).ConfigureAwait(false);
+            var data = await ReadChunkAsync(lv, table, tileIndex, tileY, bands, ct);
             return new RasterBuffer(lv.TileWidth, lv.TileHeight, bands, lv.SampleType, data);
         }
 
         int perPlane = lv.TilesAcross * lv.TilesDown;
         var planes = new Task<byte[]>[bands];
         for (int b = 0; b < bands; b++) planes[b] = ReadChunkAsync(lv, table, b * perPlane + tileIndex, tileY, 1, ct);
-        await Task.WhenAll(planes).ConfigureAwait(false);
+        await Task.WhenAll(planes);
         int pixels = lv.TileWidth * lv.TileHeight;
         var outBytes = new byte[pixels * bands * bps];
         for (int b = 0; b < bands; b++)
@@ -116,7 +116,7 @@ public sealed class CogFile
         for (int ty = ty0; ty <= ty1; ty++)
             for (int tx = tx0; tx <= tx1; tx++)
                 tasks.Add((tx, ty, ReadTileAsync(level, tx, ty, ct)));
-        await Task.WhenAll(tasks.Select(t => t.Task)).ConfigureAwait(false);
+        await Task.WhenAll(tasks.Select(t => t.Task));
 
         foreach (var (tx, ty, task) in tasks)
         {
@@ -159,7 +159,7 @@ public sealed class CogFile
             throw new NotSupportedException($"{Source.Id}: floating-point predictor on {lv.SampleType} samples");
         if (count > int.MaxValue) throw new InvalidDataException($"{Source.Id}: tile of {count} bytes");
 
-        var raw = await Source.ReadAsync(offset, (int)count, ct).ConfigureAwait(false);
+        var raw = await Source.ReadAsync(offset, (int)count, ct);
         if (raw.Length < count) throw new InvalidDataException($"{Source.Id}: L{lv.Index} chunk {chunk} at {offset} (+{count}) is past the end of the file");
 
         int produced;

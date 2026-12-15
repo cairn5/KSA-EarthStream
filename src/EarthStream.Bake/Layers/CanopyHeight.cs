@@ -92,7 +92,7 @@ public static class CanopyHeight
         int ix1 = (int)Math.Min((long)x0 + w, lv.Width), iy1 = (int)Math.Min((long)y0 + h, lv.Height);
         if (ix0 >= ix1 || iy0 >= iy1) return result;
 
-        var table = await lv.GetChunkTableAsync().WaitAsync(ct).ConfigureAwait(false);
+        var table = await lv.GetChunkTableAsync().WaitAsync(ct);
         int rps = lv.TileHeight;
         int s0 = iy0 / rps, s1 = (iy1 - 1) / rps;
         int perBand = Math.Max(1, BandRows / rps);
@@ -100,7 +100,7 @@ public static class CanopyHeight
         var bands = new List<Task<(int First, int End, long Base, ReadOnlyMemory<byte> Data, bool PerStrip)>>();
         for (int b = b0; b <= b1; b++)
             bands.Add(ReadBandAsync(file, table, b * perBand, Math.Min((b + 1) * perBand, lv.TilesDown), ct));
-        await Task.WhenAll(bands).ConfigureAwait(false);
+        await Task.WhenAll(bands);
 
         // Columns 0..ix1 of a strip: predictor 2 accumulates from column 0, so the left part is decoded too. A strip of
         // one row is inflated only up to the window's right edge; a strip of several rows needs its whole rows.
@@ -118,7 +118,7 @@ public static class CanopyHeight
                 int rows = Math.Min(rps, lv.Height - stripY0);
                 if (count == 0) continue; // sparse strip: zeros
                 ReadOnlyMemory<byte> raw = perStrip
-                    ? await file.Source.ReadAsync(off, (int)count, ct).ConfigureAwait(false)
+                    ? await file.Source.ReadAsync(off, (int)count, ct)
                     : data.Slice((int)(off - baseOffset), (int)count);
                 if (raw.Length < count) throw new InvalidDataException($"{file.Source.Id}: strip {s} is past the end of the file");
                 Span<byte> dest = scratch.AsSpan(0, single ? ix1 : stride * rows);
@@ -158,7 +158,7 @@ public static class CanopyHeight
         if (sum == 0) return (first, end, 0, ReadOnlyMemory<byte>.Empty, false);
         long span = hi - lo;
         if (span > int.MaxValue / 2 || span > 2 * sum + 65536) return (first, end, 0, ReadOnlyMemory<byte>.Empty, true);
-        var data = await file.Source.ReadAsync(lo, (int)span, ct).ConfigureAwait(false);
+        var data = await file.Source.ReadAsync(lo, (int)span, ct);
         return (first, end, lo, data, false);
     }
 }

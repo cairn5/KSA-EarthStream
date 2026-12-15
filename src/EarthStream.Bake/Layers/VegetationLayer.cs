@@ -84,7 +84,7 @@ public sealed class VegetationLayer : IOnDemandLayer
     public async Task<BakedPage?> BakeAsync(PageKey key, IBakeContext context, CancellationToken ct)
     {
         if (!MayCover(key)) return null;
-        var rgba = await BakeRgbaAsync(key, context.Open, _files.GetValue(context, _ => new()), ct).ConfigureAwait(false);
+        var rgba = await BakeRgbaAsync(key, context.Open, _files.GetValue(context, _ => new()), ct);
         if (rgba == null) return null;
         var (blob, constant) = PageBaker.Blob(rgba);
         return new BakedPage(key, rgba, blob, constant);
@@ -139,7 +139,7 @@ public sealed class VegetationLayer : IOnDemandLayer
             }
 
         // Pass 2: read each tile's window (canopy and cloud mask), concurrently.
-        await Task.WhenAll(tiles.Values.Select(t => ReadTileAsync(t, open, files, ct))).ConfigureAwait(false);
+        await Task.WhenAll(tiles.Values.Select(t => ReadTileAsync(t, open, files, ct)));
 
         // Pass 3: per texel, the samples' green and tall fractions.
         var rgba = new byte[PageLayout.PageBytes];
@@ -199,7 +199,7 @@ public sealed class VegetationLayer : IOnDemandLayer
         CancellationToken ct)
     {
         var (chmUrl, maskUrl) = _urls(t.Tx, t.Ty);
-        var chm = await OpenAsync(chmUrl, open, files).WaitAsync(ct).ConfigureAwait(false);
+        var chm = await OpenAsync(chmUrl, open, files).WaitAsync(ct);
         if (chm == null) return;
         var lv = chm.FullResolution;
         // Global pixel -> file pixel through the file's own georeferencing (a full tile is an offset; a test crop is too).
@@ -228,13 +228,13 @@ public sealed class VegetationLayer : IOnDemandLayer
         t.X0 = c0; t.Y0 = r0; t.W = c1 - c0; t.H = r1 - r0;
         var chmTask = CanopyHeight.ReadStripWindowAsync(chm, c0, r0, t.W, t.H, ct);
         Task<byte[]>? maskTask = null;
-        if (maskUrl != null && await OpenAsync(maskUrl, open, files).WaitAsync(ct).ConfigureAwait(false) is { } mask)
+        if (maskUrl != null && await OpenAsync(maskUrl, open, files).WaitAsync(ct) is { } mask)
         {
             if (mask.FullResolution.Width == lv.Width && mask.FullResolution.Height == lv.Height)
                 maskTask = CanopyHeight.ReadStripWindowAsync(mask, c0, r0, t.W, t.H, ct);
         }
-        t.Chm = await chmTask.ConfigureAwait(false);
-        if (maskTask != null) t.Mask = await maskTask.ConfigureAwait(false);
+        t.Chm = await chmTask;
+        if (maskTask != null) t.Mask = await maskTask;
     }
 
     /// <summary>Opens a file once per bake context; a missing file (permanent) is null, a transient failure is forgotten and rethrown.</summary>
@@ -253,7 +253,7 @@ public sealed class VegetationLayer : IOnDemandLayer
     {
         try
         {
-            return await CogFile.OpenAsync(open(url)).ConfigureAwait(false);
+            return await CogFile.OpenAsync(open(url));
         }
         catch (SourceUnavailableException e) when (e.Permanent)
         {

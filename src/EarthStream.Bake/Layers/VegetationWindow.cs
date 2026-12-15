@@ -40,18 +40,23 @@ public static class VegetationWindow
         return new VegetationWindowPlan(face, level, Math.Clamp(x0, 0, edge - pages), Math.Clamp(y0, 0, edge - pages), pages);
     }
 
+    /// <summary>Bytes of a window's mask.</summary>
+    public static int ByteCount(VegetationWindowPlan plan) => checked(plan.Pages * PageLayout.PayloadSize * plan.Pages * PageLayout.PayloadSize * ClutterMask.Channels);
+
     /// <summary>
-    /// The window as one RG8 mask from the page cache (decoding every cached page, about 1 ms each). Also returns how many
-    /// pages were present. Thread-safe (the page cache is).
+    /// The window as one RG8 mask from the page cache (decoding every cached page, about 1 ms each), in <paramref name="pixels"/>
+    /// when given. Also returns the pages that were present. Thread-safe (the page cache is).
     /// </summary>
-    public static (ClutterMask Mask, int Present) Compose(PageCache cache, VegetationWindowPlan plan, string layer = VegetationLayer.LayerName,
+    public static (ClutterMask Mask, HashSet<PageKey> Present) Compose(PageCache cache, VegetationWindowPlan plan, byte[]? pixels = null, string layer = VegetationLayer.LayerName,
         int bakeVersion = 1, CancellationToken ct = default)
     {
         const int Payload = PageLayout.PayloadSize, Gutter = PageLayout.Gutter, Size = PageLayout.PageSize;
         int w = plan.Pages * Payload;
-        var data = new byte[(long)w * w * ClutterMask.Channels];
+        byte[] data = pixels ?? new byte[ByteCount(plan)];
+        if (data.Length != ByteCount(plan)) throw new ArgumentException("not the size of the window", nameof(pixels));
+        if (pixels != null) Array.Clear(data);
         var rgba = new byte[PageLayout.PageBytes];
-        int present = 0;
+        var present = new HashSet<PageKey>();
         foreach (var key in plan.Keys())
         {
             ct.ThrowIfCancellationRequested();
@@ -65,7 +70,7 @@ public static class VegetationWindow
                 cache.Remove(layer, key); // bake it again
                 continue;
             }
-            present++;
+            present.Add(key);
             int ox = (key.X - plan.PageX0) * Payload, oy = (key.Y - plan.PageY0) * Payload;
             for (int j = 0; j < Payload; j++)
             {

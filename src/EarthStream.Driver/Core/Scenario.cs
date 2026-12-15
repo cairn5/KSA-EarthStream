@@ -38,7 +38,19 @@ public sealed record Pose(
     double Pitch,
     AltitudeReference AltitudeReference,
     string? EarthStreamCommand = null,
-    double WaitOnDemandIdleSeconds = 0);
+    double WaitOnDemandIdleSeconds = 0,
+    Sweep? Sweep = null);
+
+/// <summary>
+/// Continuous camera motion from the pose to <see cref="To"/>, timed frame by frame, before the pose's screenshot (which
+/// then shows the end). Latitude, longitude, heading and pitch run linearly, altitude geometrically. A longitude or
+/// heading more than 180 degrees away takes the long way round, so a full turn can be written as heading + 360.
+/// </summary>
+/// <param name="Budget">Limits that fail the run when exceeded, or null to only measure.</param>
+public sealed record Sweep(Pose To, double Seconds, FrameBudget? Budget = null);
+
+/// <summary>Limits for EarthStream's own main-thread milliseconds per frame during a sweep.</summary>
+public sealed record FrameBudget(double P50Ms, double P99Ms, double MaxMs);
 
 /// <summary>What to do when the target elevation never occurs at the site on the current date.</summary>
 public enum SunFallback

@@ -86,7 +86,7 @@ public sealed class AerialLayer : IOnDemandLayer
 
     public async Task<BakedPage?> BakeAsync(PageKey key, IBakeContext context, CancellationToken ct)
     {
-        var r = await BakeDetailedAsync(key, context, ct).ConfigureAwait(false);
+        var r = await BakeDetailedAsync(key, context, ct);
         return r?.Page;
     }
 
@@ -110,7 +110,7 @@ public sealed class AerialLayer : IOnDemandLayer
         for (int si = 0; si < sources.Count; si++)
         {
             RawPage? raw;
-            try { raw = await RawAsync(sources[si], key, context, ct).ConfigureAwait(false); }
+            try { raw = await RawAsync(sources[si], key, context, ct); }
             catch (SourceUnavailableException e) when (!e.Permanent && !ct.IsCancellationRequested)
             {
                 failed.Add((si, e));
@@ -123,7 +123,7 @@ public sealed class AerialLayer : IOnDemandLayer
             if (failed.Count > 0) throw failed[0].Error; // nothing to show yet: retried later
             return null;
         }
-        var water = await Water.PageFactorAsync(key, context.Open, ct).ConfigureAwait(false);
+        var water = await Water.PageFactorAsync(key, context.Open, ct);
         if (water == null) return null;
 
         const int n = PageLayout.PageSize * PageLayout.PageSize;
@@ -136,7 +136,7 @@ public sealed class AerialLayer : IOnDemandLayer
         var alphas = new List<(int Index, float[] Alpha)>();
         foreach (var (src, raw, si) in raws)
         {
-            var field = await FieldAsync(src, key, context, ct).ConfigureAwait(false);
+            var field = await FieldAsync(src, key, context, ct);
             var (gain, feather) = field.ForPage(key);
             var over = OverrideFactor(src, key, texel, ref latlon);
             var alpha = new float[n];
@@ -254,14 +254,14 @@ public sealed class AerialLayer : IOnDemandLayer
 
     private async Task<RawPage?> RawCoreAsync(IAerialSource src, PageKey key, IBakeContext context, CancellationToken ct)
     {
-        var files = await src.FilesAsync(PageFootprint.LatLonBounds(key), ct).ConfigureAwait(false);
+        var files = await src.FilesAsync(PageFootprint.LatLonBounds(key), ct);
         if (files.Count == 0) return null;
         var baker = Baker(context);
-        var (acc, _) = await baker.ResampleAsync(key, ImageryFor(src, files, false), ct).ConfigureAwait(false);
+        var (acc, _) = await baker.ResampleAsync(key, ImageryFor(src, files, false), ct);
         if (acc == null) return null;
         // No NIR in any file (ERI, LINZ): no NDWI; every texel counts as land in the ladder mask (ndwi -1 below).
         bool hasNir = files.Any(f => f.Bands.Nir >= 0);
-        var (accN, _) = hasNir ? await baker.ResampleAsync(key, ImageryFor(src, files, true), ct).ConfigureAwait(false) : (null, []);
+        var (accN, _) = hasNir ? await baker.ResampleAsync(key, ImageryFor(src, files, true), ct) : (null, []);
         const int n = PageLayout.PageSize * PageLayout.PageSize;
         var rgb = new float[n * 3];
         var cov = new float[n];
@@ -296,7 +296,7 @@ public sealed class AerialLayer : IOnDemandLayer
             tasks.Add(FillAerialAsync(gx, src, pk, context, ct));
             tasks.Add(FillBelowAsync(gb, pk, context, ct));
         }
-        await Task.WhenAll(tasks).ConfigureAwait(false);
+        await Task.WhenAll(tasks);
         double u = (i0 + w / 2.0 + 0.5) / LadderGrid.FaceTexels, v = (j0 + h / 2.0 + 0.5) / LadderGrid.FaceTexels;
         double texel = CubeMap.TexelSize(LadderGrid.Level, Math.Clamp(u, 0, 1), Math.Clamp(v, 0, 1));
         return LadderField.Build(gx, gb, texel);
@@ -304,14 +304,14 @@ public sealed class AerialLayer : IOnDemandLayer
 
     private async Task FillAerialAsync(LadderGrid g, IAerialSource src, PageKey pk, IBakeContext context, CancellationToken ct)
     {
-        var raw = await RawAsync(src, pk, context, ct).ConfigureAwait(false);
+        var raw = await RawAsync(src, pk, context, ct);
         if (raw == null) return;
         lock (g) g.Put(pk, t => (raw.Rgb[t * 3], raw.Rgb[t * 3 + 1], raw.Rgb[t * 3 + 2], raw.Coverage[t], raw.Ndwi[t]));
     }
 
     private async Task FillBelowAsync(LadderGrid g, PageKey pk, IBakeContext context, CancellationToken ct)
     {
-        var page = await context.GetPageAsync(BelowLayer, pk, ct).ConfigureAwait(false);
+        var page = await context.GetPageAsync(BelowLayer, pk, ct);
         if (page == null) return;
         var lin = ColourMath.Srgb8ToLinear;
         var px = page.Rgba;
@@ -333,11 +333,11 @@ internal static class PlanetaryComputerSigning
 
     private static async Task<string> TokenAsync(CancellationToken ct)
     {
-        await Gate.WaitAsync(ct).ConfigureAwait(false);
+        await Gate.WaitAsync(ct);
         try
         {
             if (_token is { } t && t.Expiry > DateTime.UtcNow.AddMinutes(5)) return t.Token;
-            string json = await Get(TokenUrl, ct).ConfigureAwait(false);
+            string json = await Get(TokenUrl, ct);
             using var doc = JsonDocument.Parse(json);
             string token = doc.RootElement.GetProperty("token").GetString()!;
             var expiry = doc.RootElement.TryGetProperty("msft:expiry", out var e) && e.TryGetDateTime(out var dt) ? dt.ToUniversalTime() : DateTime.UtcNow.AddMinutes(30);
@@ -358,16 +358,16 @@ internal static class PlanetaryComputerSigning
         {
             if (!_signed)
             {
-                try { return await context.Open(url).ReadAsync(offset, length, ct).ConfigureAwait(false); }
+                try { return await context.Open(url).ReadAsync(offset, length, ct); }
                 catch (SourceUnavailableException e) when (e.Permanent && e.Message.Contains("403", StringComparison.Ordinal)) { _signed = true; }
             }
             string token;
-            try { token = await TokenAsync(ct).ConfigureAwait(false); }
+            try { token = await TokenAsync(ct); }
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException or JsonException or KeyNotFoundException)
             {
                 throw new SourceUnavailableException(url, false, "NAIP read refused and no SAS token: " + e.Message, e);
             }
-            return await context.Open(url + "?" + token).ReadAsync(offset, length, ct).ConfigureAwait(false);
+            return await context.Open(url + "?" + token).ReadAsync(offset, length, ct);
         }
     }
 }

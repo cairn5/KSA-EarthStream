@@ -80,8 +80,8 @@ public class ScenarioLoaderTests
             SunTarget sun = s.Sun!;
             double peak = 90 - Math.Abs(sun.Latitude - solsticeDeclination);
             Assert.True(sun.ElevationDeg <= peak - 2, $"{s.Name}: {sun.ElevationDeg} deg vs a December peak of {peak:F1}");
-            // 30..35 deg at Starbase and Houston; ondemand-europe (46.5 N) settles for 15 deg under a 20 deg December peak.
-            Assert.InRange(sun.ElevationDeg, sun.Latitude > 40 ? 15 : 30, 35);
+            // 30..35 deg up to 30 N; further north the December peak forces less (Vandenberg 29, ondemand-europe 15).
+            Assert.InRange(sun.ElevationDeg, sun.Latitude > 30 ? 15 : 30, 35);
             Assert.Equal(SunFallback.Noon, sun.IfUnreachable);
         }
     }
