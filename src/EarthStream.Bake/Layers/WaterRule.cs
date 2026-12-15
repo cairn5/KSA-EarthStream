@@ -29,7 +29,24 @@ namespace EarthStream.Bake.Layers;
 /// </list>
 /// Both distances come from the same fixed grid whatever the page level, so pages at different levels, and gutters,
 /// agree. The grid window is the page footprint plus the largest distance that matters, so the result does not depend
-/// on which page asked. Very large lakes (open in the sense above, e.g. the Great Lakes) fade like the sea.
+/// on which page asked.
+/// <para>
+/// <b>Stock land and depth (version 3, review step2-gap-water).</b> The fade only hands over to stock where stock draws sea. With
+/// a stock height map (<see cref="Stock"/>, <see cref="IStockLand"/>), <c>L(p)</c> is the stock land fraction (1 where the
+/// stock ground stands above the sea: inland lakes such as the Great Lakes, and the strip between the real coast and
+/// stock's coarse 2.4 km coast), and the rule gives two fields:
+/// <code>
+///   s2(p)   = (1 - smoothstep(ShoreKeepM, FadeEndM, dLand) * sea(p) * (1 - L(p))) * smoothstep(0, DataFeatherM, dNoData)
+///   fill(p) = water(p) * max(smoothstep(0, FillLandHi, L(p)), 1 - smoothstep(FillDepthLoM, FillDepthHiM, -H(p)))
+/// </code>
+/// <c>s2</c> is the weight of the photo (the old factor where L = 0), <c>fill</c> the alpha of a plain water colour
+/// (<see cref="FillReflectance"/>) under it, where the cell is water and stock would show its own ground: on stock land
+/// (no KSA ocean at all), and under stock sea shallower than about 100 m (<c>H</c> the stock height), where KSA's ocean
+/// is nearly clear below 10 km (opacity about view path / 100 m) and the stock sea bed shows its Beach/Desert biome
+/// sand and dunes (seen 5 km off Starbase, stock depth 12 m). From 20 km up KSA's ocean is opaque over stock sea, so
+/// there the fill only shows on stock land. So lake and sea water look like water, and the photo's missing tiles and
+/// swath ends become water colour, not stock ground. Without a stock map fill = 0 and L = 0: version 1, byte for byte.
+/// </para>
 /// </summary>
 public sealed class WaterRule
 {
@@ -59,8 +76,44 @@ public sealed class WaterRule
     /// <summary>Openness is evaluated on every OpenStride-th cell (global indices) and interpolated.</summary>
     public const int OpenStride = 4;
 
-    /// <summary>Bumped when the rule changes (the layers' BakeVersion includes it).</summary>
+    /// <summary>The rule without a stock map (the layers' BakeVersion includes it); <see cref="RuleVersion"/> with one.</summary>
     public const int Version = 1;
+
+    /// <summary>
+    /// The rule with a stock map: the fade only where stock draws sea, and the water fill. (2 was an interim test build
+    /// on 15 Dec with the fill on stock land only; its pages may sit in the test profile's cache.)
+    /// </summary>
+    public const int StockVersion = 3;
+
+    /// <summary>Stock land fraction at which the fill reaches alpha 1 (0 = none of the stock land colour shows).</summary>
+    public const float FillLandHi = 0.25f;
+
+    /// <summary>
+    /// Stock sea depths (m) over which the fill fades out: full alpha to 40 m, none from 120 m (the shelf edge: off
+    /// Starbase the stock sea is 44 m deep at 55 km and 234 m at 85 km; off Cocoa Beach 39 m at 50 km, 257 m at 60 km).
+    /// </summary>
+    public const double FillDepthLoM = 40.0, FillDepthHiM = 120.0;
+
+    /// <summary>
+    /// Surface reflectance of the water fill (R, G, B), toned like the layer's Sentinel-2: a dark green-blue between
+    /// Sentinel-2's open Gulf (about 0.02, 0.035, 0.05) and its lakes (Erie about 0.03, 0.045, 0.04).
+    /// </summary>
+    public static readonly float[] FillReflectance = [0.024f, 0.040f, 0.048f];
+
+    /// <summary>
+    /// The stock map every new rule uses unless given one (set once by the mod before the layers are made; null in tests
+    /// and when the game's height map cannot be read).
+    /// </summary>
+    public static IStockLand? DefaultStock { get; set; }
+
+    /// <summary>The stock land map of this rule, or null for version 1 (no fill, fade wherever the water is open).</summary>
+    public IStockLand? Stock { get; init; } = DefaultStock;
+
+    /// <summary><see cref="Version"/> or <see cref="StockVersion"/>, whichever this rule computes.</summary>
+    public int RuleVersion => Stock != null ? StockVersion : Version;
+
+    /// <summary>Stock land is evaluated on every StockStride-th cell (600 m; the stock map's texels are 2.4 km) and interpolated.</summary>
+    public const int StockStride = 4;
 
     private readonly ConcurrentDictionary<string, Lazy<Task<CogFile?>>> _maps = new();
     private readonly ConcurrentDictionary<string, Lazy<Task<bool>>> _tiles = new();
@@ -74,18 +127,22 @@ public sealed class WaterRule
     }
 
     /// <summary>The factor on a lat/lon grid around a box (gutter included), with what it was made from.</summary>
-    public sealed record Grid(int Col0, int Row0, int Width, int Height, float[] Factor)
+    public sealed record Grid(int Col0, int Row0, int Width, int Height, float[] Factor, float[] Fill)
     {
-        /// <summary>Factor at a lat/lon (bilinear between cell centres).</summary>
-        public float Sample(double lat, double lon)
-        {
-            double x = (lon + 180.0) * CellsPerDegree - 0.5 - Col0;
-            double y = (90.0 - lat) * CellsPerDegree - 0.5 - Row0;
-            return GroundFields.Bilinear(Factor, Width, Height, x, y);
-        }
+        /// <summary>Photo weight at a lat/lon (bilinear between cell centres).</summary>
+        public float Sample(double lat, double lon) => GroundFields.Bilinear(Factor, Width, Height, X(lon), Y(lat));
 
-        public bool AllZero => Factor.All(f => f <= 0f);
+        /// <summary>Water fill alpha at a lat/lon (bilinear between cell centres).</summary>
+        public float SampleFill(double lat, double lon) => GroundFields.Bilinear(Fill, Width, Height, X(lon), Y(lat));
+
+        private double X(double lon) => (lon + 180.0) * CellsPerDegree - 0.5 - Col0;
+        private double Y(double lat) => (90.0 - lat) * CellsPerDegree - 0.5 - Row0;
+
+        public bool AllZero => Factor.All(f => f <= 0f) && Fill.All(f => f <= 0f);
     }
+
+    /// <summary>The two fields of a page (256 x 256 each, in [0, 1]); either null when 0 on every texel.</summary>
+    public sealed record PageFields(float[]? Photo, float[]? Fill);
 
     /// <summary>
     /// The water factor of every texel of a page (256 x 256, row-major, in [0, 1]), box-filtered over the texel with up
@@ -93,17 +150,31 @@ public sealed class WaterRule
     /// Throws <see cref="SourceUnavailableException"/> (transient) if a map tile or tile probe cannot be read now.
     /// </summary>
     public async Task<float[]?> PageFactorAsync(PageKey key, Func<string, IRangeSource> open, CancellationToken ct)
+        => (await PageFieldsAsync(key, open, ct).ConfigureAwait(false)).Photo;
+
+    /// <summary>
+    /// The photo weight and the water fill alpha of every texel of a page, box-filtered as <see cref="PageFactorAsync"/>.
+    /// </summary>
+    public async Task<PageFields> PageFieldsAsync(PageKey key, Func<string, IRangeSource> open, CancellationToken ct)
     {
         var grid = await GridAsync(PageFootprint.LatLonBounds(key), open, ct).ConfigureAwait(false);
-        if (grid.AllZero) return null;
+        if (grid.AllZero) return new PageFields(null, null);
         double ppe = key.PagesPerEdge;
         double texel = CubeMap.TexelSize(key.Level, (key.X + 0.5) / ppe, (key.Y + 0.5) / ppe);
         int sub = Math.Clamp((int)Math.Ceiling(texel / (GroundFields.MetresPerDegree / CellsPerDegree)), 1, 4);
         var (lat, lon) = GroundFields.LatLon(key, sub);
         var f = new float[lat.Length];
         for (int i = 0; i < f.Length; i++) f[i] = grid.Sample(lat[i], lon[i]);
-        var outp = GroundFields.BoxDown(f, sub);
-        return outp.Any(v => v > 0f) ? outp : null;
+        var photo = GroundFields.BoxDown(f, sub);
+        float[]? fill = null;
+        if (grid.Fill.Any(v => v > 0f))
+        {
+            var g = new float[lat.Length];   // not f: BoxDown returns its input when sub is 1
+            for (int i = 0; i < g.Length; i++) g[i] = grid.SampleFill(lat[i], lon[i]);
+            fill = GroundFields.BoxDown(g, sub);
+            if (!fill.Any(v => v > 0f)) fill = null;
+        }
+        return new PageFields(photo.Any(v => v > 0f) ? photo : null, fill);
     }
 
     /// <summary>Ground metres beyond a cell that its factor depends on (fade, openness rays and stride, data feather).</summary>
@@ -112,17 +183,18 @@ public sealed class WaterRule
     /// <summary>Cells per side of a cached chunk of the factor field: 1 x 1 degree (performance pass, 15 Dec).</summary>
     public const int ChunkCells = CellsPerDegree;
 
-    /// <summary>Most bytes of mixed (not all-0 or all-1) chunks kept in memory; 2.25 MB each.</summary>
+    /// <summary>Most bytes of mixed (not all-0 or all-1) chunks kept in memory; 2.25 MB per field (photo, fill).</summary>
     public long ChunkCacheBytes { get; init; } = 96L * 1024 * 1024;
 
-    /// <summary>One 1 x 1 degree chunk of the factor: an array, or one value everywhere (all land, all open sea).</summary>
-    private sealed record Chunk(float[]? Factor, float Uniform)
+    /// <summary>One 1 x 1 degree chunk of the two fields: arrays, or one value each everywhere (all land, all open sea).</summary>
+    private sealed record Chunk(float[]? Factor, float Uniform, float[]? Fill, float UniformFill)
     {
         public float At(int i) => Factor?[i] ?? Uniform;
+        public float FillAt(int i) => Fill?[i] ?? UniformFill;
     }
 
     private readonly ConcurrentDictionary<(int Row, int Col), Lazy<Task<Chunk>>> _chunks = new();
-    private readonly Queue<(int, int)> _chunkOrder = new();
+    private readonly Queue<(int, int, long)> _chunkOrder = new();
     private long _chunkBytes;
 
     /// <summary>Chunks computed so far (a cache miss each), for tests and logs.</summary>
@@ -153,6 +225,7 @@ public sealed class WaterRule
                 tasks[(cr, cc)] = ChunkAsync(cr, ((cc % 360) + 360) % 360, open, ct);
         await Task.WhenAll(tasks.Values).ConfigureAwait(false);
         var factor = new float[w * h];
+        var fill = new float[w * h];
         foreach (var ((cr, cc), t) in tasks)
         {
             var chunk = t.Result;
@@ -161,10 +234,14 @@ public sealed class WaterRule
             for (int r = r0; r < r1; r++)
             {
                 int src = (r - cr * ChunkCells) * ChunkCells, dst = (r - row0) * w;
-                for (int c = c0; c < c1; c++) factor[dst + c - col0] = chunk.At(src + c - cc * ChunkCells);
+                for (int c = c0; c < c1; c++)
+                {
+                    factor[dst + c - col0] = chunk.At(src + c - cc * ChunkCells);
+                    fill[dst + c - col0] = chunk.FillAt(src + c - cc * ChunkCells);
+                }
             }
         }
-        return new Grid(col0, row0, w, h, factor);
+        return new Grid(col0, row0, w, h, factor, fill);
     }
 
     private Task<Chunk> ChunkAsync(int cr, int cc, Func<string, IRangeSource> open, CancellationToken ct)
@@ -187,41 +264,48 @@ public sealed class WaterRule
         int mc = (int)Math.Ceiling(reach / (cell * cosMin)) + 1;
         int col0 = cc * ChunkCells - mc, col1 = (cc + 1) * ChunkCells + mc;
         // Shared by every page that needs it, so not cancelled by any one of them.
-        var window = await WindowFactorAsync(row0, row1, col0, col1, open, CancellationToken.None).ConfigureAwait(false);
+        var (window, windowFill) = await WindowFactorAsync(row0, row1, col0, col1, open, CancellationToken.None).ConfigureAwait(false);
         int w = col1 - col0;
         int rOff = cr * ChunkCells - row0, cOff = mc;
         int rows = Math.Min(ChunkCells, row1 - cr * ChunkCells);
         var f = new float[ChunkCells * ChunkCells];
-        float first = window[rOff * w + cOff];
-        bool uniform = true;
+        var g = new float[ChunkCells * ChunkCells];
+        float first = window[rOff * w + cOff], firstFill = windowFill[rOff * w + cOff];
+        bool uniform = true, uniformFill = true;
         for (int r = 0; r < ChunkCells; r++)
         {
             int rr = Math.Min(r, rows - 1);
             for (int c = 0; c < ChunkCells; c++)
             {
-                float v = window[(rOff + rr) * w + cOff + c];
+                int i = (rOff + rr) * w + cOff + c;
+                float v = window[i], vf = windowFill[i];
                 f[r * ChunkCells + c] = v;
+                g[r * ChunkCells + c] = vf;
                 uniform &= v == first;
+                uniformFill &= vf == firstFill;
             }
         }
-        if (uniform) return new Chunk(null, first);
+        if (uniform && uniformFill) return new Chunk(null, first, null, firstFill);
+        var chunk = new Chunk(uniform ? null : f, first, uniformFill ? null : g, firstFill);
+        long bytes = ((uniform ? 0 : 1) + (uniformFill ? 0 : 1)) * (long)ChunkCells * ChunkCells * sizeof(float);
         lock (_chunkOrder)
         {
-            _chunkOrder.Enqueue((cr, cc));
-            _chunkBytes += f.Length * sizeof(float);
+            _chunkOrder.Enqueue((cr, cc, bytes));
+            _chunkBytes += bytes;
             while (_chunkBytes > ChunkCacheBytes && _chunkOrder.Count > 1)
             {
-                // Every queued entry added one chunk's bytes. A key queued twice (evicted, then computed again) loses
+                // Every queued entry added its chunk's bytes. A key queued twice (evicted, then computed again) loses
                 // its newer entry early; it is computed once more when next needed.
-                _chunks.TryRemove(_chunkOrder.Dequeue(), out _);
-                _chunkBytes -= f.Length * sizeof(float);
+                var (er, ec, eb) = _chunkOrder.Dequeue();
+                _chunks.TryRemove((er, ec), out _);
+                _chunkBytes -= eb;
             }
         }
-        return new Chunk(f, 0f);
+        return chunk;
     }
 
-    /// <summary>The factor on a window of the fixed grid (rows [row0, row1), columns [col0, col1), columns may pass +-180).</summary>
-    private async Task<float[]> WindowFactorAsync(int row0, int row1, int col0, int col1, Func<string, IRangeSource> open, CancellationToken ct)
+    /// <summary>The photo weight and fill on a window of the fixed grid (rows [row0, row1), columns [col0, col1), columns may pass +-180).</summary>
+    private async Task<(float[] Factor, float[] Fill)> WindowFactorAsync(int row0, int row1, int col0, int col1, Func<string, IRangeSource> open, CancellationToken ct)
     {
         int w = col1 - col0, h = row1 - row0;
         if ((long)w * h > 6000L * 6000L) throw new InvalidOperationException($"water window {w} x {h} at row {row0}, column {col0} is too large");
@@ -266,15 +350,55 @@ public sealed class WaterRule
         for (int i = 0; i < data.Length; i++) { noData[i] = !data[i]; anyNoData |= noData[i]; }
         float[]? dNo = anyNoData ? GroundFields.DistanceTo(noData, w, h, dy, dx) : null;
         var openness = Openness(land, dLand, w, h, col0, row0, dy, dx);
+        var (stockLand, stockDepthKeep) = Stock != null ? StockFields(Stock, land, w, h, col0, row0) : (null, null);
         var factor = new float[w * h];
+        var fill = new float[w * h];
         for (int i = 0; i < factor.Length; i++)
         {
             float fade = GroundFields.Smoothstep(ShoreKeepM, FadeEndM, dLand[i]);
-            float f = fade > 0f ? 1f - fade * GroundFields.Smoothstep(OpenLow, OpenHigh, openness[i]) : 1f;
+            float l = stockLand?[i] ?? 0f;
+            float f = fade > 0f ? 1f - fade * GroundFields.Smoothstep(OpenLow, OpenHigh, openness[i]) * (1f - l) : 1f;
             if (dNo != null) f *= GroundFields.Smoothstep(0.0, DataFeatherM, dNo[i]);
             factor[i] = f;
+            if (!land[i] && stockDepthKeep != null) fill[i] = Math.Max(GroundFields.Smoothstep(0.0, FillLandHi, l), stockDepthKeep[i]);
         }
-        return factor;
+        return (factor, fill);
+    }
+
+    /// <summary>
+    /// Stock land fraction and the fill's depth term <c>1 - smoothstep(FillDepthLoM, FillDepthHiM, -H)</c> per cell:
+    /// evaluated on the cells whose global row and column are multiples of <see cref="StockStride"/> and bilinear in
+    /// between, so the same for every window. 0 on land cells (not needed there).
+    /// </summary>
+    private static (float[] Land, float[] DepthKeep) StockFields(IStockLand stock, bool[] land, int w, int h, int col0, int row0)
+    {
+        int s = StockStride;
+        int ga0 = FloorDiv(col0, s), ga1 = FloorDiv(col0 + w - 1, s) + 1;
+        int gb0 = FloorDiv(row0, s), gb1 = FloorDiv(row0 + h - 1, s) + 1;
+        int aw = ga1 - ga0 + 1, ah = gb1 - gb0 + 1;
+        var coarse = new float[aw * ah];
+        var coarseKeep = new float[aw * ah];
+        Parallel.For(0, ah, b =>
+        {
+            double lat = 90.0 - ((gb0 + b) * s + 0.5) / CellsPerDegree;
+            for (int a = 0; a < aw; a++)
+            {
+                double lon = ((ga0 + a) * s + 0.5) / CellsPerDegree - 180.0;
+                coarse[b * aw + a] = stock.LandFraction(lat, lon);
+                coarseKeep[b * aw + a] = 1f - GroundFields.Smoothstep(FillDepthLoM, FillDepthHiM, -stock.HeightAt(lat, lon));
+            }
+        });
+        var outp = new float[w * h];
+        var keep = new float[w * h];
+        for (int r = 0; r < h; r++)
+            for (int c = 0; c < w; c++)
+            {
+                if (land[r * w + c]) continue;
+                double x = (double)(col0 + c) / s - ga0, y = (double)(row0 + r) / s - gb0;
+                outp[r * w + c] = GroundFields.Bilinear(coarse, aw, ah, x, y);
+                keep[r * w + c] = GroundFields.Bilinear(coarseKeep, aw, ah, x, y);
+            }
+        return (outp, keep);
     }
 
     /// <summary>

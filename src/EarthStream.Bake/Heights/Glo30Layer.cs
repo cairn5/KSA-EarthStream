@@ -15,14 +15,16 @@ public interface IHeightCoverageRule
 }
 
 /// <summary>
-/// The default rule: the on-demand imagery's water rule (section 10.7b). Land and water near land 1, open water fading
-/// to 0 by 3 km offshore, so the stock sea bed shows in open water and KSA's ocean covers the coast as it does now.
+/// The default rule: the on-demand imagery's water rule (section 10.7b) and its photo weight. Land and water near land 1,
+/// open water fading to 0 by 3 km offshore where stock draws sea, so the stock sea bed shows in open water and KSA's
+/// ocean covers the coast as it does now; with the stock map (rule version 2) water over stock land (lakes, the strip
+/// between the real and the stock coast) keeps coverage 1, so its carved water and the imagery's water land together.
 /// </summary>
 public sealed class WaterCoverageRule : IHeightCoverageRule
 {
     private readonly WaterRule _water = new() { ChunkCacheBytes = 48L * 1024 * 1024 };
 
-    public int Version => WaterRule.Version;
+    public int Version => _water.RuleVersion;
 
     public Task<float[]?> PageFactorAsync(PageKey key, Func<string, IRangeSource> open, CancellationToken ct) =>
         _water.PageFactorAsync(key, open, ct);

@@ -265,6 +265,14 @@ public sealed record EarthStreamConfig
     public bool OnDemandAerials { get; init; } = true;
 
     /// <summary>
+    /// The on-demand water rule reads the game's own height map (Content/Core/Textures/Earth_Height.ktx2) to see where
+    /// stock draws sea: open water fades to stock only there, and where stock has land (inland lakes, the strip between
+    /// the real and the stock coast) the photo stays, over a plain water fill (review step2-gap-water). false = the old
+    /// rule (open water fades everywhere). Each choice has its own bake versions.
+    /// </summary>
+    public bool OnDemandStockSea { get; init; } = true;
+
+    /// <summary>
     /// The 10 m Sentinel-2 source of the on-demand layer at L9..L12 (section 10.9): "worldcover" (ESA WorldCover 2021,
     /// default) or "earthindex" (Earth Genome's Earth Index V7, Aug 2025 to Aug 2026). Each has its own cache layer.
     /// </summary>
@@ -510,6 +518,9 @@ public sealed record EarthStreamConfig
                     break;
                 case "onDemandAerials":
                     config = config with { OnDemandAerials = ReadBool(key, value, config.OnDemandAerials, warnings) };
+                    break;
+                case "onDemandStockSea":
+                    config = config with { OnDemandStockSea = ReadBool(key, value, config.OnDemandStockSea, warnings) };
                     break;
                 case "s2Source":   // section 10.9
                     config = config with { S2Source = ReadEnum(key, value, config.S2Source, warnings, ParseS2Source) };

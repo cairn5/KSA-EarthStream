@@ -248,6 +248,16 @@ float EsLuma(vec3 c)
     return dot(c, vec3(0.2126, 0.7152, 0.0722));
 }
 
+// 0..1: how much a linear imagery colour reads as open water: clearly bluer than red and not bright (Sentinel-2
+// lakes and sea, the on-demand water fill). Land is excluded: vegetation and soil have red at or above blue, snow,
+// concrete and roofs are near grey (blue / red under 1.3). Pale turquoise shallows and olive sediment water are
+// not matched and keep the stock detail, as before. The test is on the drawn colour, so it needs no extra channel.
+float EsWaterLike(vec3 c)
+{
+    float ratio = c.b / max(c.r, 1e-4);
+    return smoothstep(1.3, 1.8, ratio) * (1.0 - smoothstep(0.25, 0.4, EsLuma(c)));
+}
+
 // What the VT hooks pass down main(): evaluated once, right after the stock Earth_Diffuse sample.
 struct EsVtSample
 {
@@ -618,6 +628,10 @@ EsVtSample EsSampleVirtualTexture(vec3 stockColor, vec3 sphereTextureNormal)
     s.color = vec4(color.rgb * gain, color.a * visible);
     s.level = sampledLevel;
     s.detailKeep = 1.0 - clamp(suppress, 0.0, 1.0) * visible;
+    // Imagery water drops the stock biome detail at every level (review step2-gap-water): under the coarse levels
+    // the stock detail is kept for land, but over lakes and the sea the Beach/Desert materials replace the colour
+    // with sand and dunes, which is what made on-demand water brown in game.
+    s.detailKeep = min(s.detailKeep, 1.0 - EsWaterLike(s.color.rgb) * s.color.a);
     s.materialKeep = mix(1.0, s.detailKeep, clamp(blend2.z, 0.0, 1.0));
     return s;
 }

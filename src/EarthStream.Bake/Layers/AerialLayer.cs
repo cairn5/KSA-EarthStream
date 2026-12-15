@@ -51,9 +51,10 @@ public sealed class AerialLayer : IOnDemandLayer
     /// <summary>
     /// 1: first version. 2: the coarse overview rule. Over a layer other than <see cref="Sentinel2Layer.LayerName"/>
     /// (Earth Index, section 10.9) the ladder gain differs, so the version is offset by 1000 and the cached pages of
-    /// the other choice are rebaked rather than mixed.
+    /// the other choice are rebaked rather than mixed. 4 (1004): water rule version 3 (the photo kept over water where
+    /// stock has land; with no stock map the rule and the pages are version 2's; 3 was an interim test build).
     /// </summary>
-    public int BakeVersion => BelowLayer == Sentinel2Layer.LayerName ? 2 : 1002;
+    public int BakeVersion => (BelowLayer == Sentinel2Layer.LayerName ? 2 : 1002) + (Water.RuleVersion == WaterRule.StockVersion ? 2 : 0);
 
     public string Attribution => string.Join("; ", Catalogue.Sources.Select(s => s.Attribution).Distinct());
 

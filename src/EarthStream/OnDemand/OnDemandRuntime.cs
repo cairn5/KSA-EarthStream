@@ -104,6 +104,7 @@ internal static class OnDemandRuntime
             OnDemandCache? cache = null;
             try
             {
+                WaterRule.DefaultStock = OpenStockSea(config);
                 var layers = CreateLayers(config);
                 cache = OnDemandCache.Open(new OnDemandCacheOptions
                 {
@@ -143,6 +144,32 @@ internal static class OnDemandRuntime
             }
         }
     }
+
+    /// <summary>
+    /// The game's own height map for the water rule (<c>onDemandStockSea</c>, review step2-gap-water), opened once per
+    /// process and kept (a read-only memory map); null when off or unreadable, which is the old rule.
+    /// </summary>
+    private static IStockLand? OpenStockSea(EarthStreamConfig config)
+    {
+        if (!config.OnDemandStockSea)
+        {
+            Log.Info("On-demand: onDemandStockSea = false: open water fades to stock everywhere (water rule version 1).");
+            return null;
+        }
+        if (_stockSea != null) return _stockSea;
+        // The game folder: KSA.dll's (the launcher may host the game, so not necessarily the process's own folder).
+        string gameDir = Path.GetDirectoryName(typeof(KSA.Rendering.Water.Rendering.OceanRenderer).Assembly.Location) ?? AppContext.BaseDirectory;
+        string path = Path.Combine(gameDir, StockSea.RelativePath);
+        if (!File.Exists(path)) path = Path.Combine(AppContext.BaseDirectory, StockSea.RelativePath);
+        _stockSea = StockSea.TryOpen(path, out string? error);
+        if (_stockSea == null)
+            Log.Warning($"On-demand: the stock height map could not be read ({error}); open water fades to stock everywhere (water rule version 1).");
+        else
+            Log.Info($"On-demand: water rule version {WaterRule.StockVersion} with the stock height map {path}.");
+        return _stockSea;
+    }
+
+    private static StockSea? _stockSea;
 
     /// <summary>Sentinel-2 always; the aerial layer when <c>onDemandAerials</c> and this build has it (found by name).</summary>
     private static List<IOnDemandLayer> CreateLayers(EarthStreamConfig config)

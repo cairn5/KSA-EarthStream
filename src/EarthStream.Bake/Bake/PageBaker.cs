@@ -131,6 +131,36 @@ public sealed class PageBaker : IDisposable
         return EncodeDisplay(rgb, alpha);
     }
 
+    /// <summary>
+    /// The photo over a plain water fill (review step2-gap-water): per texel the photo's coverage times
+    /// <paramref name="photoFactor"/> is <c>S</c>, the fill takes <c>(1 - S) * fill</c> under it, and the page is their
+    /// "over": alpha = S + (1 - S) fill, colour = (S photo + (1 - S) fill colour) / alpha. <paramref name="fillReflectance"/>
+    /// is toned like the photo. A null <paramref name="acc"/> or <paramref name="photoFactor"/> is no photo (fill only;
+    /// unlike the three-argument overload, where a null factor is 1); a null <paramref name="fill"/> is
+    /// <see cref="Encode(float[], ReflectanceTone?, float[])"/> byte for byte. Null when nothing is left.
+    /// </summary>
+    public static byte[]? Encode(float[]? acc, ReflectanceTone? tone, float[]? photoFactor, float[]? fill, IReadOnlyList<float> fillReflectance)
+    {
+        if (fill == null) return acc == null ? null : Encode(acc, tone, photoFactor);
+        const int n = PageLayout.PageSize * PageLayout.PageSize;
+        if (fill.Length != n || (photoFactor != null && photoFactor.Length != n)) throw new ArgumentException("fields are not 256 x 256");
+        var fc = new float[3];
+        for (int c = 0; c < 3; c++) fc[c] = tone != null ? tone.Apply(fillReflectance[c], c) : fillReflectance[c];
+        float[] rgb, alpha;
+        if (acc != null) (rgb, alpha) = ToDisplay(acc, tone);
+        else (rgb, alpha) = (new float[n * 3], new float[n]);
+        for (int t = 0; t < n; t++)
+        {
+            float s = acc == null || photoFactor == null ? 0f : alpha[t] * photoFactor[t];
+            float f = (1f - s) * fill[t];
+            float a = s + f;
+            alpha[t] = a;
+            if (a <= 0f) continue;
+            for (int c = 0; c < 3; c++) rgb[t * 3 + c] = (s * rgb[t * 3 + c] + f * fc[c]) / a;
+        }
+        return EncodeDisplay(rgb, alpha);
+    }
+
     /// <summary>Premultiplied sum to straight display-linear colour (tone applied) and alpha = min(sum, 1).</summary>
     public static (float[] Rgb, float[] Alpha) ToDisplay(float[] acc, ReflectanceTone? tone)
     {

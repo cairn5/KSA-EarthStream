@@ -86,4 +86,139 @@ public static class WaterRuleTests
         var f = Factor(Scenario.Olm14);
         Assert.True(f.Min() > 0.99f, $"enclosed water faded (min {f.Min():F3})");
     }
+
+    // ---- water rule version 2: stock land (review step2-gap-water) ----
+
+    /// <summary>Stock land (10 m) or stock sea of the given depth everywhere.</summary>
+    private sealed class ConstStock(float land, float seaDepthM = 1000f) : IStockLand
+    {
+        public float LandFraction(double latDeg, double lonDeg) => land;
+        public float HeightAt(double latDeg, double lonDeg) => land > 0f ? 10f : -seaDepthM;
+    }
+
+    /// <summary>Stock land east of a meridian, deep stock sea west of it (a stock coast that is not the real one).</summary>
+    private sealed class SplitStock(double lon) : IStockLand
+    {
+        public float LandFraction(double latDeg, double lonDeg) => lonDeg > lon ? 1f : 0f;
+        public float HeightAt(double latDeg, double lonDeg) => lonDeg > lon ? 10f : -1000f;
+    }
+
+    private static WaterRule.PageFields Fields(PageKey key, IStockLand? stock)
+    {
+        var replay = new RangeReplay(Path.Combine(LayerHarness.FixtureDir, "water_starbase.esrec"));
+        var f = new WaterRule { Stock = stock }.PageFieldsAsync(key, replay.Open, default).GetAwaiter().GetResult();
+        Assert.True(replay.Misses.IsEmpty, "unrecorded reads: " + string.Join(", ", replay.Misses.Take(3)));
+        return f;
+    }
+
+    /// <summary>All deep stock sea: the same photo weight as version 1, texel for texel, and no fill.</summary>
+    [Test]
+    public static void StockSeaEverywhereIsVersionOne()
+    {
+        foreach (var key in new[] { Scenario.Coast9, Scenario.Coast10 })
+        {
+            var v1 = Factor(key);
+            var v2 = Fields(key, new ConstStock(0f));
+            Assert.True(v2.Fill == null, "fill where stock draws sea");
+            var photo = v2.Photo ?? new float[P * P];
+            for (int t = 0; t < v1.Length; t++) Assert.Equal(v1[t], photo[t], $"texel {t}");
+        }
+        Assert.Equal(WaterRule.Version, new WaterRule().RuleVersion);
+        Assert.Equal(WaterRule.StockVersion, new WaterRule { Stock = new ConstStock(0f) }.RuleVersion);
+    }
+
+    /// <summary>
+    /// All stock land (an inland lake, or the strip inside stock's coast): nothing fades to stock. The photo keeps weight
+    /// 1 except at the missing Sentinel-2 tile, where the fill takes over, so photo-over-fill is opaque on every texel.
+    /// </summary>
+    [Test]
+    public static void StockLandKeepsWaterOpaque()
+    {
+        foreach (var key in new[] { Scenario.Coast9, Scenario.Coast10 })
+        {
+            var f = Fields(key, new ConstStock(1f));
+            Assert.True(f.Photo != null && f.Fill != null, "photo and fill expected");
+            float minA = 1f;
+            for (int t = 0; t < P * P; t++)
+            {
+                float s = f.Photo![t], a = s + (1f - s) * f.Fill![t];
+                minA = Math.Min(minA, a);
+            }
+            Console.WriteLine($"      {key}: photo {f.Photo!.Min():F2}..{f.Photo!.Max():F2}, fill {f.Fill!.Min():F2}..{f.Fill!.Max():F2}, min photo-over-fill alpha {minA:F3}");
+            Assert.True(minA > 0.99f, $"water over stock land shows stock (alpha {minA:F3})");
+        }
+        // Coast9 lies partly on the missing tile N25W097 (east of -97.0): there the photo weight still falls to 0.
+        Assert.Equal(0f, Fields(Scenario.Coast9, new ConstStock(1f)).Photo!.Min(), "photo over the missing tile");
+    }
+
+    /// <summary>
+    /// A stock coast offshore of the real one: on the stock land side water stays opaque, on the stock sea side the
+    /// version 1 fade applies, and the change between them follows the stock land fraction, with no step.
+    /// </summary>
+    [Test]
+    public static void StockCoastSplitsTheFade()
+    {
+        var key = Scenario.Coast10;
+        var (lat, lon) = GroundFields.LatLon(key, 1);
+        double split = (lon.Min() + lon.Max()) / 2;
+        var v1 = Factor(key);
+        var f = Fields(key, new SplitStock(split));
+        double texel = CubeMap.TexelSize(key.Level, (key.X + 0.5) / key.PagesPerEdge, (key.Y + 0.5) / key.PagesPerEdge);
+        double cell = GroundFields.MetresPerDegree / WaterRule.CellsPerDegree;
+        int checkedLand = 0, checkedSea = 0;
+        for (int t = 0; t < P * P; t++)
+        {
+            float s = f.Photo?[t] ?? 0f, fill = f.Fill?[t] ?? 0f, a = s + (1f - s) * fill;
+            double dLon = (lon[t] - split) * GroundFields.MetresPerDegree * Math.Cos(lat[t] * Math.PI / 180);
+            // Away from the split by more than the stock stride's interpolation (4 cells) and a texel.
+            if (dLon > WaterRule.StockStride * cell + texel && lon[t] < -97.01) { Assert.True(a > 0.99f, $"stock land side texel {t}: alpha {a:F3}"); checkedLand++; }
+            if (dLon < -(WaterRule.StockStride * cell + texel)) { Assert.Near(v1[t], s, 1e-6, $"stock sea side texel {t}"); Assert.Equal(0f, fill); checkedSea++; }
+        }
+        Console.WriteLine($"      {key}: split at {split:F3}, checked {checkedLand} stock-land and {checkedSea} stock-sea texels");
+        Assert.True(checkedLand > 1000 && checkedSea > 1000, "too few texels checked");
+    }
+
+    /// <summary>
+    /// Photo over fill: a null fill is the version 1 encode byte for byte; a fill-only page is the toned fill colour at
+    /// the fill's alpha; under a half-weighted photo the fill takes the other half.
+    /// </summary>
+    [Test]
+    public static void FillEncodesUnderThePhoto()
+    {
+        const int n = P * P;
+        var tone = ReflectanceTone.Sentinel2;
+        var acc = new float[n * 4];
+        for (int t = 0; t < n; t++) { acc[t * 4] = 0.10f; acc[t * 4 + 1] = 0.12f; acc[t * 4 + 2] = 0.08f; acc[t * 4 + 3] = 1f; }
+        var half = Enumerable.Repeat(0.5f, n).ToArray();
+        var ones = Enumerable.Repeat(1f, n).ToArray();
+        Assert.True(PageBaker.Encode(acc, tone, half)!.AsSpan().SequenceEqual(PageBaker.Encode(acc, tone, half, null, WaterRule.FillReflectance)), "null fill changed the encode");
+
+        var only = PageBaker.Encode(null, tone, null, ones, WaterRule.FillReflectance)!;
+        for (int c = 0; c < 3; c++)
+            Assert.Equal(ColourMath.Quantise8(ColourMath.LinearToSrgb(tone.Apply(WaterRule.FillReflectance[c], c))), only[c], $"fill channel {c}");
+        Assert.Equal((byte)255, only[3]);
+        Assert.True(only[2] > only[0], "the fill should read as water (blue over red)");
+
+        var mixed = PageBaker.Encode(acc, tone, half, ones, WaterRule.FillReflectance)!;
+        Assert.Equal((byte)255, mixed[3]);
+        float photoR = tone.Apply(0.10f, 0), fillR = tone.Apply(WaterRule.FillReflectance[0], 0);
+        Assert.Equal(ColourMath.Quantise8(ColourMath.LinearToSrgb(0.5f * photoR + 0.5f * fillR)), mixed[0]);
+    }
+
+    /// <summary>
+    /// Shallow stock sea (12 m, as 5 km off Starbase): the photo fades as in version 1 (KSA's ocean is drawn there),
+    /// but the fill takes over under it, so the clear stock water shows the fill, not the stock sea bed's sand; at the
+    /// shelf edge (80 m, half way through the depth ramp) the fill is half.
+    /// </summary>
+    [Test]
+    public static void ShallowStockSeaGetsTheFill()
+    {
+        var key = Scenario.Coast10;
+        var v1 = Factor(key);
+        var shallow = Fields(key, new ConstStock(0f, 12f));
+        var shelf = Fields(key, new ConstStock(0f, 80f));
+        for (int t = 0; t < P * P; t++) Assert.Equal(v1[t], shallow.Photo?[t] ?? 0f, $"photo texel {t}");
+        Assert.True(shallow.Fill != null && shallow.Fill.Min() > 0.999f, "shallow stock sea without fill");
+        Assert.Near(0.5, shelf.Fill!.Max(), 0.01, "fill at 80 m");
+    }
 }
