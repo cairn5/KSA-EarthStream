@@ -34,7 +34,6 @@ internal static class BuildingRuntime
     private const double SiteGateM = 60_000;        // nothing is drawn beyond this distance from the site origin
     private const double SampleGateM = 200_000;     // terrain sampling starts within this distance
     private const double NoFrustumCullM = 2_000;    // near tiles are never frustum-culled: their shadows fall into view
-    private const int ArenaSlots = 256;
     private const int SamplesPerFrame = 300;
     private const int ReadyWarnFrames = 600;
     private const double PadClearanceMarginM = 5.0;
@@ -138,8 +137,11 @@ internal static class BuildingRuntime
             return;
         }
 
-        MeshArenaTest.Configure(config);
         _set = set;
+        const double margin = 0.002; // about 200 m
+        if (set.Buildings.Count > 0)
+            _area = new Area(set.Buildings.Min(b => b.Anchor.Lat) - margin, set.Buildings.Max(b => b.Anchor.Lat) + margin,
+                set.Buildings.Min(b => b.Anchor.Lon) - margin, set.Buildings.Max(b => b.Anchor.Lon) + margin);
         _lod = new BuildingLodSettings(
             config.BuildingsLod0M > 0 ? config.BuildingsLod0M : set.Lod.Lod0MaxM,
             set.Lod.Hysteresis,
@@ -154,11 +156,20 @@ internal static class BuildingRuntime
                  + $"LOD0 to {_lod.Lod0MaxM:F0} m, cull under {_lod.MinPixels:F1} px or beyond {_lod.MaxDistanceM / 1000:F0} km.");
     }
 
+    /// <summary>
+    /// Whether a place lies in this set's area (the box of its buildings): there the set is the truth, with its own
+    /// exclusions, and the on-demand buildings stay away. Any thread.
+    /// </summary>
+    public static bool Covers(LatLon at) =>
+        !_failed && _area is { } a && at.Lat >= a.South && at.Lat <= a.North && at.Lon >= a.West && at.Lon <= a.East;
+
+    private sealed record Area(double South, double North, double West, double East);
+    private static Area? _area;
+
     public static void Shutdown()
     {
         try
         {
-            MeshArena.Shutdown();
             _harmony?.UnpatchAll(HarmonyId);
         }
         catch (Exception ex)
@@ -183,8 +194,6 @@ internal static class BuildingRuntime
             return;
         try
         {
-            if (_config.MeshArenaMB > 0)
-                MeshArena.Reserve(_config.MeshArenaMB, ArenaSlots, MakeMaterial("EarthStream_Arena"));
             LoadMeshes(_set);
         }
         catch (Exception ex)
@@ -292,7 +301,7 @@ internal static class BuildingRuntime
     /// buildings are a uniform light grey with AO 1 and roughness 0.7. The site atlas (M7b, BuildingMaterials) replaces
     /// it when the set has one, and this stays the fall-back.
     /// </summary>
-    private static PbrMaterialReference MakeMaterial(string id)
+    internal static PbrMaterialReference MakeMaterial(string id)
     {
         TextureReference diffuse = TryTexture("DefaultAlbedo") ?? TextureReference.EmptyWhite;
         TextureReference normal = TryTexture("DefaultNormalMap") ?? TextureReference.EmptyNormal;
@@ -331,7 +340,6 @@ internal static class BuildingRuntime
         {
             if (__instance.Id != _config.Body)
                 return;
-            MeshArenaTest.Frame(__instance, viewport, frameIndex);
             Frame(__instance, viewport, frameIndex);
         }
         catch (Exception ex)

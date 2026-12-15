@@ -1,10 +1,13 @@
 using System.Diagnostics;
 using System.Globalization;
+using EarthStream.Bake;
 using EarthStream.Bake.Cache;
 using EarthStream.Bake.Layers;
+using EarthStream.Bake.Maps;
 using EarthStream.Bake.Net;
 using EarthStream.Bake.Schedule;
 using EarthStream.Core;
+using EarthStream.Core.Buildings;
 
 namespace EarthStream.Prefetch;
 
@@ -169,6 +172,10 @@ public static class Cli
                 : string.Create(ci, $"route: {a.Points.Count} points, corridor {a.RadiusKm:0.###} km each side");
             output.WriteLine($"cache root: {root}{(a.DryRun ? " (dry run: nothing is fetched or written)" : "")}");
             output.WriteLine(what + "; " + string.Join(", ", planLayers.Select((p, i) => ranges[i] is { } r ? $"{p.Name} L{r.Min}..L{r.Max}" : $"{p.Name} (none)")));
+            int soFar = ExitOk;
+            if (a.Layers.Contains(LayerChoice.Buildings) && cache != null && !await FetchBuildingsAsync(a, cache, settings, output, error, ct).ConfigureAwait(false))
+                soFar = ExitFailed;
+            if (planLayers.Count == 0) return soFar;
             output.WriteLine("planning pages ...");
             var sw = Stopwatch.StartNew();
             var plan = PagePlan.Build(a.Points, a.RadiusKm, planLayers, ranges, ct);
@@ -198,13 +205,48 @@ public static class Cli
 
             var todo = plan.Where(e => !cached(e)).ToList();
             output.WriteLine(string.Create(ci, $"{todo.Count} pages to bake, {plan.Count - todo.Count} already cached (skipped). Ctrl+C stops cleanly; rerun to resume."));
-            if (todo.Count == 0) return ExitOk;
-            return await RunBakesAsync(a, cache!, all, planLayers, todo, capBytes, settings, output, error, ct, hooks).ConfigureAwait(false);
+            if (todo.Count == 0) return soFar;
+            int baked = await RunBakesAsync(a, cache!, all, planLayers, todo, capBytes, settings, output, error, ct, hooks).ConfigureAwait(false);
+            return baked == ExitOk ? soFar : baked;
         }
         finally
         {
             cache?.Dispose();
         }
+    }
+
+    /// <summary>Reads every building tile within the radius once, which leaves its blocks in the cache. False = some failed.</summary>
+    private static async Task<bool> FetchBuildingsAsync(PrefetchArgs a, OnDemandCache cache, ModSettings settings, TextWriter output, TextWriter error, CancellationToken ct)
+    {
+        var tiles = new HashSet<(int X, int Y)>();
+        const int n = 1 << CityGrid.Zoom;
+        foreach (var (lat, lon) in Corridor.Dense(a.Points, 1.0))
+        {
+            if (Math.Abs(lat) > 84) continue;
+            double tileKm = 2 * Math.PI * CubeMap.EarthRadiusMeters / 1000 * Math.Cos(lat * Math.PI / 180) / n;
+            var (cx, cy) = CityGrid.Position(lat, lon);
+            double r = a.RadiusKm / tileKm;
+            for (int y = Math.Max(0, (int)(cy - r)); y <= Math.Min(n - 1, (int)(cy + r)); y++)
+                for (int x = (int)Math.Floor(cx - r); x <= (int)(cx + r); x++)
+                    tiles.Add(((x % n + n) % n, y));
+        }
+        var city = new CityTiles(settings.MapRoot.Length == 0 ? null : settings.MapRoot);
+        int failed = 0;
+        long buildings = 0;
+        await Parallel.ForEachAsync(tiles, new ParallelOptions { MaxDegreeOfParallelism = a.Threads ?? settings.BakeThreads, CancellationToken = ct }, async (t, c) =>
+        {
+            try
+            {
+                var found = await city.BuildingsAsync(t.X, t.Y, url => cache.OpenSource(MapTiles.CacheGroup, url), c).ConfigureAwait(false);
+                Interlocked.Add(ref buildings, found.Count);
+            }
+            catch (Exception ex) when (ex is SourceUnavailableException or InvalidDataException)
+            {
+                if (Interlocked.Increment(ref failed) == 1) error.WriteLine("  building tiles: " + ex.Message);
+            }
+        }).ConfigureAwait(false);
+        output.WriteLine($"buildings: {tiles.Count - failed} of {tiles.Count} map tiles, {buildings} buildings");
+        return failed == 0;
     }
 
     private static async Task<int> RunBakesAsync(PrefetchArgs a, OnDemandCache cache, IReadOnlyList<IOnDemandLayer> layers, List<PlanLayer> planLayers,

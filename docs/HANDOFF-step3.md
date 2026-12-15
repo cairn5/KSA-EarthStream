@@ -60,10 +60,13 @@ Design: `docs/research/11-ondemand-buildings-design.md`. Notes: `docs/reviews/st
 | Step | State |
 |---|---|
 | Mesh arena, map reader, roads | Built and flown on the test profile. |
-| Buildings, then dense plants | Next. |
+| Buildings | Built and tested offline, **not flown yet**. |
+| Dense plants | Next. |
 | Night lights, photo roofs, AI model | After that. |
 
-**Before a test flight, fill the cache** with `tools/EarthStream.Prefetch` (`--layers s2,roads,vegetation`), then wait 6 s a pose: half the run time. The game must be closed.
+**Where to test** (Oliver, 15 Dec): the game's own launch sites (LC-39A, Vandenberg, Starbase, Kourou, Mahia, Baikonur), London for a dense city, Houston for a spread-out one.
+
+**Before a test flight, fill the cache** with `tools/EarthStream.Prefetch` (`--layers s2,aerial,roads,vegetation,buildings`), then wait 6 s a pose: half the run time. The game must be closed.
 
 ## Step 3 goal
 

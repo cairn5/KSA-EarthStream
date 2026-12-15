@@ -37,7 +37,7 @@ public static class MapTests
         foreach (string place in new[] { "starbase", "mahia" })
         {
             var r = Reference.GetProperty(place);
-            byte[] tile = Wait(archive.ReadTileAsync(14, r.GetProperty("x").GetInt32(), r.GetProperty("y").GetInt32()))!;
+            byte[] tile = Wait(archive.ReadTileAsync(Open(""), 14, r.GetProperty("x").GetInt32(), r.GetProperty("y").GetInt32()))!;
             var (extent, features) = VectorTile.Decode(tile, "segment", Keep);
             Assert.Equal(r.GetProperty("extent").GetInt32(), extent);
             var want = r.GetProperty("features").EnumerateArray().ToArray();
@@ -54,15 +54,15 @@ public static class MapTests
             }
             Assert.Equal(0, VectorTile.Decode(tile, "no such layer", Keep).Features.Count);
         }
-        Assert.True(Wait(archive.ReadTileAsync(14, 0, 0)) == null, "a tile the archive does not have");
-        Assert.True(Wait(archive.ReadTileAsync(3, 0, 0)) == null, "a zoom the archive does not have");
+        Assert.True(Wait(archive.ReadTileAsync(Open(""), 14, 0, 0)) == null, "a tile the archive does not have");
+        Assert.True(Wait(archive.ReadTileAsync(Open(""), 3, 0, 0)) == null, "a zoom the archive does not have");
     }
 
     [Test]
     public static void DamagedTilesThrowInvalidData()
     {
         var r = Reference.GetProperty("mahia");
-        byte[] tile = Wait(Wait(PmTiles.OpenAsync(Open(""))).ReadTileAsync(14, r.GetProperty("x").GetInt32(), r.GetProperty("y").GetInt32()))!;
+        byte[] tile = Wait(Wait(PmTiles.OpenAsync(Open(""))).ReadTileAsync(Open(""), 14, r.GetProperty("x").GetInt32(), r.GetProperty("y").GetInt32()))!;
         var random = new Random(5);
         for (int i = 0; i < 400; i++)
         {
@@ -71,6 +71,30 @@ public static class MapTests
             try { VectorTile.Decode(bad, "segment", Keep); }
             catch (Exception e) when (e is InvalidDataException or OverflowException) { }
         }
+    }
+
+    [Test]
+    public static void TilesComeBackAfterTheirCacheIsDeleted()
+    {
+        // A delete closes every open source; the reader must not hold on to one.
+        var opened = new List<ClosableSource>();
+        IRangeSource OpenNew(string url) { var s = new ClosableSource(Open(url)); opened.Add(s); return s; }
+        var r = Reference.GetProperty("mahia");
+        int x = r.GetProperty("x").GetInt32(), y = r.GetProperty("y").GetInt32();
+        var tiles = new MapTiles("transportation", "segment", Keep, "maps", keepTiles: 0);
+        Assert.True(Wait(tiles.TileAsync(x, y, OpenNew, CancellationToken.None)).Features.Count > 0);
+        foreach (var s in opened) s.Closed = true;
+        Wait(tiles.TileAsync(0, 0, OpenNew, CancellationToken.None)); // pushes the first out of memory
+        Assert.True(Wait(tiles.TileAsync(x, y, OpenNew, CancellationToken.None)).Features.Count > 0);
+    }
+
+    private sealed class ClosableSource(IRangeSource inner) : IRangeSource
+    {
+        public bool Closed;
+        public string Id => inner.Id;
+        public long? Length => inner.Length;
+        public ValueTask<ReadOnlyMemory<byte>> ReadAsync(long offset, int length, CancellationToken ct = default) =>
+            Closed ? throw new SourceUnavailableException(Id, false, "closed") : inner.ReadAsync(offset, length, ct);
     }
 
     // ---- the road layer ----
@@ -90,7 +114,7 @@ public static class MapTests
     {
         var r = Reference.GetProperty("mahia");
         int x = r.GetProperty("x").GetInt32(), y = r.GetProperty("y").GetInt32();
-        var (extent, features) = VectorTile.Decode(Wait(Wait(PmTiles.OpenAsync(Open(""))).ReadTileAsync(14, x, y))!, "segment",
+        var (extent, features) = VectorTile.Decode(Wait(Wait(PmTiles.OpenAsync(Open(""))).ReadTileAsync(Open(""), 14, x, y))!, "segment",
             new HashSet<string> { "class", "subtype", "road_surface", "road_flags" });
         return new MapTile(14, x, y, extent, features);
     }

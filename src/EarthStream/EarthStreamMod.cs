@@ -88,6 +88,16 @@ public sealed class EarthStreamMod
             BuildingRuntime.Shutdown();
         }
 
+        try
+        {
+            CityRuntime.Install(config, modDir);
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"On-demand buildings could not install; none are drawn: {ex}");
+            CityRuntime.Shutdown();
+        }
+
         // Ground EarthStream takes over from another mod (KSAStarship's pad slab): its own Harmony id, its own fail-soft.
         try
         {
@@ -299,6 +309,7 @@ public sealed class EarthStreamMod
     [StarMapUnload]
     public void OnUnload()
     {
+        CityRuntime.Shutdown();
         BuildingRuntime.Shutdown();
         GroundOverride.Shutdown();
         if (HeightRuntime.Installed)

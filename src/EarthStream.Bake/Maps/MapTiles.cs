@@ -21,8 +21,9 @@ public sealed record MapTile(int Zoom, int X, int Y, int Extent, IReadOnlyList<M
 /// memory. The archive is Overture's newest (their releases go offline after about two months, so the address is
 /// looked up, once a session), or a copy of our own.
 /// </summary>
+/// <param name="keepTiles">Decoded tiles kept in memory.</param>
 /// <param name="root">Folder URL with <c>&lt;theme&gt;.pmtiles</c>; null = Overture's newest release.</param>
-public sealed class MapTiles(string theme, string layer, IReadOnlySet<string> keep, string? root = null)
+public sealed class MapTiles(string theme, string layer, IReadOnlySet<string> keep, string? root = null, int keepTiles = 96)
 {
     public const string CatalogUrl = "https://stac.overturemaps.org/catalog.json";
     public const string OvertureRoot = "https://overturemaps-extras-us-west-2.s3.amazonaws.com/tiles/";
@@ -32,13 +33,11 @@ public sealed class MapTiles(string theme, string layer, IReadOnlySet<string> ke
     /// <summary>The zoom that has every feature and class.</summary>
     public const int Zoom = 14;
 
-    private const int KeepTiles = 96;
-
     private static readonly SemaphoreSlim ReleaseGate = new(1, 1);
     private static string? _release;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private PmTiles? _archive;
+    private (PmTiles Archive, string Url)? _archive;
     private readonly ConcurrentDictionary<(int, int), Lazy<Task<MapTile>>> _tiles = new();
 
     /// <summary>For tests: replaces the catalogue GET.</summary>
@@ -62,9 +61,9 @@ public sealed class MapTiles(string theme, string layer, IReadOnlySet<string> ke
         int Row(double lat) => Math.Clamp((int)Math.Floor((1 - Math.Asinh(Math.Tan(lat * Math.PI / 180)) / Math.PI) / 2 * n), 0, n - 1);
     }
 
-    private Task<MapTile> TileAsync(int x, int y, Func<string, IRangeSource> open, CancellationToken ct)
+    public Task<MapTile> TileAsync(int x, int y, Func<string, IRangeSource> open, CancellationToken ct)
     {
-        if (_tiles.Count > KeepTiles) _tiles.Clear();
+        if (_tiles.Count > keepTiles) _tiles.Clear();
         var lazy = _tiles.GetOrAdd((x, y), _ => new Lazy<Task<MapTile>>(() => LoadAsync(x, y, open)));
         var t = lazy.Value;
         if (t.IsFaulted || t.IsCanceled) _tiles.TryRemove(new KeyValuePair<(int, int), Lazy<Task<MapTile>>>((x, y), lazy));
@@ -75,8 +74,8 @@ public sealed class MapTiles(string theme, string layer, IReadOnlySet<string> ke
     {
         try
         {
-            var archive = await ArchiveAsync(open);
-            byte[]? bytes = await archive.ReadTileAsync(Zoom, x, y);
+            var (archive, url) = await ArchiveAsync(open);
+            byte[]? bytes = await archive.ReadTileAsync(open(url), Zoom, x, y);
             if (bytes == null) return new MapTile(Zoom, x, y, 4096, []);
             var (extent, features) = VectorTile.Decode(bytes, layer, keep);
             return new MapTile(Zoom, x, y, extent, features);
@@ -84,13 +83,13 @@ public sealed class MapTiles(string theme, string layer, IReadOnlySet<string> ke
         catch (SourceUnavailableException e) when (e.Permanent)
         {
             // The whole archive is gone (a release went offline), which says nothing about this place: look again later.
-            lock (_tiles) _archive = null;
+            _archive = null;
             _release = null;
             throw new SourceUnavailableException(e.Id, false, "map archive not found: " + e.Message, e);
         }
     }
 
-    private async Task<PmTiles> ArchiveAsync(Func<string, IRangeSource> open)
+    private async Task<(PmTiles Archive, string Url)> ArchiveAsync(Func<string, IRangeSource> open)
     {
         if (_archive is { } ready) return ready;
         await _gate.WaitAsync();
@@ -98,7 +97,10 @@ public sealed class MapTiles(string theme, string layer, IReadOnlySet<string> ke
         {
             if (_archive is { } made) return made;
             string folder = root ?? OvertureRoot + await ReleaseAsync() + "/";
-            return _archive = await PmTiles.OpenAsync(open(folder.TrimEnd('/') + "/" + theme + ".pmtiles"));
+            string url = folder.TrimEnd('/') + "/" + theme + ".pmtiles";
+            var opened = (await PmTiles.OpenAsync(open(url)), url);
+            _archive = opened;
+            return opened;
         }
         finally { _gate.Release(); }
     }

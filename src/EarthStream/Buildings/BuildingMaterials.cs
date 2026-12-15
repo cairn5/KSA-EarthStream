@@ -101,6 +101,28 @@ internal static class BuildingMaterials
     }
 
     /// <summary>
+    /// The material of the on-demand buildings: the mod's own wall and roof texture, or the game's plain one if that
+    /// does not load. From the <c>ModLibrary.Bind</c> prefix.
+    /// </summary>
+    public static PbrMaterialReference MakeCity(string folder)
+    {
+        PbrMaterialReference material = BuildingRuntime.MakeMaterial("EarthStream_City");
+        MethodInfo? setMod = AccessTools.PropertySetter(typeof(SerializedId), nameof(SerializedId.Mod));
+        if (setMod == null)
+        {
+            Log.Warning("City: SerializedId.Mod has no setter in this game build; buildings stay plain.");
+            return material;
+        }
+        TextureReference? Load(string name) =>
+            LoadFile(Path.Combine(folder, name), "EarthStream_" + Path.GetFileNameWithoutExtension(name), name, 0, 0, setMod);
+        if (Load("city_diffuse.png") is { } diffuse)
+            material.DiffuseReference = new DataReference<TextureReference> { Value = diffuse };
+        if (Load("city_pbr.png") is { } pbr)
+            material.PBRMap = new DataReference<TextureReference> { Value = pbr };
+        return material;
+    }
+
+    /// <summary>
     /// Once, before the first building is drawn: every atlas texture must have been bound by <c>ModLibrary.Bind</c>;
     /// if one is not, the material goes back to the default textures for the session.
     /// </summary>
@@ -196,39 +218,44 @@ internal static class BuildingMaterials
             if (Str(entry, key) is { Length: > 0 } name)
                 candidates.Add(Path.Combine(dir, name));
         foreach (string path in candidates)
-        {
-            if (!File.Exists(path))
-            {
-                Log.Warning($"Buildings: materials: {path} is missing.");
-                continue;
-            }
-            try
-            {
-                var t = new TextureReference
-                {
-                    Id = $"{materialId}_{plane}",
-                    LocalPath = Path.GetFullPath(path),
-                    Category = TextureCategory.Default, // no texture-size cap from the settings
-                };
-                setMod.Invoke(t, [Mod.Empty]);
-                t.Load(); // reads the file, then registers the binder (only if the read worked)
-                if (!t.IsLoaded())
-                {
-                    Log.Warning($"Buildings: materials: {path} did not load.");
-                    continue;
-                }
-                if ((width > 0 && t.Width != width) || (height > 0 && t.Height != height))
-                    Log.Warning($"Buildings: materials: {path} is {t.Width}x{t.Height}, materials.json says {width}x{height}; using it anyway.");
-                Log.Info($"Buildings: materials: {plane} {Path.GetFileName(path)} {t.Width}x{t.Height}, "
-                         + $"{t.TextureAsset.Texture.LevelCount} levels, {t.TextureAsset.SampleFormat}.");
+            if (LoadFile(path, $"{materialId}_{plane}", plane, width, height, setMod) is { } t)
                 return t;
-            }
-            catch (Exception ex)
-            {
-                Log.Warning($"Buildings: materials: {path} could not be read ({ex.GetType().Name}: {ex.Message}).");
-            }
-        }
         return null;
+    }
+
+    private static TextureReference? LoadFile(string path, string id, string plane, int width, int height, MethodInfo setMod)
+    {
+        if (!File.Exists(path))
+        {
+            Log.Warning($"Buildings: materials: {path} is missing.");
+            return null;
+        }
+        try
+        {
+            var t = new TextureReference
+            {
+                Id = id,
+                LocalPath = Path.GetFullPath(path),
+                Category = TextureCategory.Default, // no texture-size cap from the settings
+            };
+            setMod.Invoke(t, [Mod.Empty]);
+            t.Load(); // reads the file, then registers the binder (only if the read worked)
+            if (!t.IsLoaded())
+            {
+                Log.Warning($"Buildings: materials: {path} did not load.");
+                return null;
+            }
+            if ((width > 0 && t.Width != width) || (height > 0 && t.Height != height))
+                Log.Warning($"Buildings: materials: {path} is {t.Width}x{t.Height}, materials.json says {width}x{height}; using it anyway.");
+            Log.Info($"Buildings: materials: {plane} {Path.GetFileName(path)} {t.Width}x{t.Height}, "
+                     + $"{t.TextureAsset.Texture.LevelCount} levels, {t.TextureAsset.SampleFormat}.");
+            return t;
+        }
+        catch (Exception ex)
+        {
+            Log.Warning($"Buildings: materials: {path} could not be read ({ex.GetType().Name}: {ex.Message}).");
+            return null;
+        }
     }
 
     private static string? Str(JsonElement e, string name) =>

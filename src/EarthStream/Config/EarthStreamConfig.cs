@@ -142,8 +142,11 @@ public sealed record EarthStreamConfig
     /// <summary>Use the set's site atlas (materials\materials.json, M7b) when it has one; false = the plain M7a material.</summary>
     public bool BuildingsMaterials { get; init; } = true;
 
+    /// <summary>Buildings from map data anywhere on Earth, made while the game runs (design 11 §3). Needs onDemand and meshArenaMB.</summary>
+    public bool OnDemandBuildings { get; init; } = true;
+
     /// <summary>MB of the game's shared mesh memory reserved at load for meshes made at run time (design 11 §3); 0 = none.</summary>
-    public int MeshArenaMB { get; init; }
+    public int MeshArenaMB { get; init; } = 96;
 
     /// <summary>Draw the made-up city that stress-tests the mesh arena (development only; needs meshArenaMB).</summary>
     public bool MeshArenaTest { get; init; }
@@ -610,6 +613,9 @@ public sealed record EarthStreamConfig
                     break;
                 case "buildingsInProbes":
                     config = config with { BuildingsInProbes = ReadBool(key, value, config.BuildingsInProbes, warnings) };
+                    break;
+                case "onDemandBuildings":
+                    config = config with { OnDemandBuildings = ReadBool(key, value, config.OnDemandBuildings, warnings) };
                     break;
                 case "meshArenaMB":
                     config = config with { MeshArenaMB = (int)Math.Clamp(ReadFloat(key, value, config.MeshArenaMB, warnings), 0f, 512f) };

@@ -30,7 +30,7 @@ internal static class MeshArenaTest
         public SurfaceFrame Frame;
     }
 
-    private sealed record Built(ArenaVertex[] Vertices, uint[] Indices, double Radius, double[] Heights, Vec3d[] Dirs);
+    private sealed record Built(MeshVertex[] Vertices, uint[] Indices, double Radius, double[] Heights, Vec3d[] Dirs);
 
     private static bool _on;
     private static string _body = "";
@@ -122,7 +122,7 @@ internal static class MeshArenaTest
     private static Built Build(Celestial body, SurfaceFrame frame, double meanRadius, int seed)
     {
         var rng = new Random(seed);
-        var v = new List<ArenaVertex>(PerBlock * Corners * 5);
+        var v = new List<MeshVertex>(PerBlock * Corners * 5);
         var n = new List<uint>(PerBlock * (Corners * 6 + (Corners - 2) * 3));
         var heights = new double[PerBlock];
         var dirs = new Vec3d[PerBlock];
@@ -166,7 +166,7 @@ internal static class MeshArenaTest
         void Add(double x, double e, double nth, float nx, float ny, float nz, float tu, float tv)
         {
             radius = Math.Max(radius, Math.Sqrt(x * x + e * e + nth * nth));
-            v.Add(new ArenaVertex { X = (float)x, Y = (float)e, Z = (float)nth, Nx = nx, Ny = ny, Nz = nz, U = tu, V = tv });
+            v.Add(new MeshVertex { X = (float)x, Y = (float)e, Z = (float)nth, Nx = nx, Ny = ny, Nz = nz, U = tu, V = tv });
         }
     }
 }

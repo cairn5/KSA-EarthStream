@@ -24,6 +24,25 @@ internal sealed class Corridor
 
     public double RadiusRad { get; }
 
+    /// <summary>Points along the great-circle route, at most <paramref name="stepKm"/> apart, ends included.</summary>
+    public static IEnumerable<(double Lat, double Lon)> Dense(IReadOnlyList<(double Lat, double Lon)> points, double stepKm)
+    {
+        yield return points[0];
+        for (int i = 1; i < points.Count; i++)
+        {
+            Vec3d a = CubeMap.LatLonToDirection(points[i - 1].Lat, points[i - 1].Lon), b = CubeMap.LatLonToDirection(points[i].Lat, points[i].Lon);
+            double angle = Vec3d.AngleBetween(a, b);
+            int steps = (int)Math.Ceiling(angle * CubeMap.EarthRadiusMeters / 1000 / stepKm);
+            for (int k = 1; k < steps; k++)
+            {
+                double t = (double)k / steps, s = Math.Sin(angle);
+                Vec3d d = (a * (Math.Sin((1 - t) * angle) / s) + b * (Math.Sin(t * angle) / s)).Normalized();
+                yield return (Math.Asin(Math.Clamp(d.Z, -1, 1)) * 180 / Math.PI, Math.Atan2(d.Y, d.X) * 180 / Math.PI);
+            }
+            yield return points[i];
+        }
+    }
+
     /// <summary>Number of legs (a single point counts as one degenerate leg).</summary>
     public int LegCount => Math.Max(1, _p.Length - 1);
 

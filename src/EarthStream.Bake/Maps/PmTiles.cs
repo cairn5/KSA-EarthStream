@@ -7,7 +7,8 @@ namespace EarthStream.Bake.Maps;
 /// <summary>
 /// Reads tiles out of one PMTiles v3 archive by byte ranges (github.com/protomaps/PMTiles, spec v3): a 127-byte header,
 /// a root directory within the first 16 KB, leaf directories, and gzip-compressed tiles along a Hilbert curve.
-/// Directories are kept decoded in memory; the bytes are cached by the source. Thread-safe.
+/// Directories are kept decoded in memory; the bytes are cached by the source. Each read names its source, since a cache
+/// delete closes the open ones. Thread-safe.
 /// </summary>
 public sealed class PmTiles
 {
@@ -18,7 +19,7 @@ public sealed class PmTiles
 
     private readonly record struct Entry(ulong TileId, ulong Offset, uint Length, uint Run);
 
-    private readonly IRangeSource _source;
+    private readonly string _id;
     private readonly Entry[] _root;
     private readonly ulong _leafAt, _dataAt;
     private readonly bool _gzipDirectories, _gzipTiles;
@@ -26,7 +27,7 @@ public sealed class PmTiles
 
     private PmTiles(IRangeSource source, byte[] head)
     {
-        _source = source;
+        _id = source.Id;
         ulong At(int o) => BinaryPrimitives.ReadUInt64LittleEndian(head.AsSpan(o));
         _leafAt = At(40);
         _dataAt = At(56);
@@ -58,7 +59,7 @@ public sealed class PmTiles
     };
 
     /// <summary>The tile's bytes, inflated; null when the archive has none there.</summary>
-    public async Task<byte[]?> ReadTileAsync(int z, int x, int y, CancellationToken ct = default)
+    public async Task<byte[]?> ReadTileAsync(IRangeSource source, int z, int x, int y, CancellationToken ct = default)
     {
         if (z < MinZoom || z > MaxZoom) return null;
         ulong id = TileId(z, x, y);
@@ -68,29 +69,29 @@ public sealed class PmTiles
             if (Find(directory, id) is not { } e) return null;
             if (e.Run > 0)
             {
-                var bytes = await ReadAsync(_dataAt + e.Offset, e.Length, ct);
+                var bytes = await ReadAsync(source, _dataAt + e.Offset, e.Length, ct);
                 return _gzipTiles ? Inflate(bytes.Span) : bytes.ToArray();
             }
-            directory = await LeafAsync(e, ct);
+            directory = await LeafAsync(source, e, ct);
         }
-        throw new InvalidDataException($"{_source.Id}: directories nested too deep");
+        throw new InvalidDataException($"{_id}: directories nested too deep");
     }
 
-    private Task<Entry[]> LeafAsync(Entry e, CancellationToken ct)
+    private Task<Entry[]> LeafAsync(IRangeSource source, Entry e, CancellationToken ct)
     {
         if (_leaves.Count > 256) _leaves.Clear();
         var lazy = _leaves.GetOrAdd(e.Offset, _ => new Lazy<Task<Entry[]>>(async () =>
-            ParseDirectory((await ReadAsync(_leafAt + e.Offset, e.Length, CancellationToken.None)).Span)));
+            ParseDirectory((await ReadAsync(source, _leafAt + e.Offset, e.Length, CancellationToken.None)).Span)));
         var t = lazy.Value;
         if (t.IsFaulted || t.IsCanceled) _leaves.TryRemove(new KeyValuePair<ulong, Lazy<Task<Entry[]>>>(e.Offset, lazy));
         return t.WaitAsync(ct);
     }
 
-    private async Task<ReadOnlyMemory<byte>> ReadAsync(ulong offset, uint length, CancellationToken ct)
+    private async Task<ReadOnlyMemory<byte>> ReadAsync(IRangeSource source, ulong offset, uint length, CancellationToken ct)
     {
-        if (length > MaxInflated) throw new InvalidDataException($"{_source.Id}: {length} bytes at {offset} is not a tile");
-        var m = await _source.ReadAsync((long)offset, (int)length, ct);
-        if (m.Length != length) throw new InvalidDataException($"{_source.Id}: {m.Length} of {length} bytes at {offset}");
+        if (length > MaxInflated) throw new InvalidDataException($"{_id}: {length} bytes at {offset} is not a tile");
+        var m = await source.ReadAsync((long)offset, (int)length, ct);
+        if (m.Length != length) throw new InvalidDataException($"{_id}: {m.Length} of {length} bytes at {offset}");
         return m;
     }
 
@@ -114,7 +115,7 @@ public sealed class PmTiles
         ReadOnlySpan<byte> b = _gzipDirectories ? Inflate(stored) : stored;
         int p = 0;
         ulong n = Varint.Read(b, ref p);
-        if (n > (ulong)b.Length) throw new InvalidDataException($"{_source.Id}: damaged directory");
+        if (n > (ulong)b.Length) throw new InvalidDataException($"{_id}: damaged directory");
         var ids = new ulong[n];
         var runs = new uint[n];
         var lengths = new uint[n];

@@ -85,6 +85,12 @@ internal static class OnDemandWindow
         }
 
         ImGui.Separator();
+        ImGui.Text($"Buildings: {Buildings.CityRuntime.Status}");
+        bool city = Buildings.CityRuntime.Enabled;
+        if (Buildings.CityRuntime.Installed && ImGui.Checkbox("Draw on-demand buildings", ref city))
+            Buildings.CityRuntime.Enabled = city;
+
+        ImGui.Separator();
         bool offline = OnDemandRuntime.Offline;
         if (ImGui.Checkbox("Offline (cached pages only, no network)", ref offline))
             OnDemandRuntime.Offline = offline;

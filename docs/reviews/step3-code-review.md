@@ -77,3 +77,42 @@ See "Open" in the hitch section of `docs/HANDOFF-step3.md`.
 
 - On a cold cache a city shows the game's own trees until its tree-mask pages arrive (Paris, up to a minute).
 - Wide boulevards drawn one lane group wide can sit beside their blurred Sentinel-2 image.
+
+## 5. Buildings (15 Dec)
+
+### What was built
+
+- `Maps/CityTiles`: the buildings of one zoom 14 map tile, each in exactly one tile, with a height and a wall style for every one.
+- `Buildings/Polygons`, `CityMesh`, `CityGrid` (Core, no game code): outline clean-up, triangles with holes, walls with storeys, flat and gabled roofs, foundations down the slope, and which block holds what.
+- `CityRuntime`: plans blocks a few times a second on the main thread, builds them on the bake threads, two at a time, into the mesh arena. Config `onDemandBuildings` (on) and `meshArenaMB` (now 96).
+- `tools/buildings/make_city_atlas.py` draws `mod/Textures/city_*.png` from scratch: seven wall styles and 32 roof colours.
+- The prefetch tool takes `--layers buildings`.
+
+### Decisions
+
+- **Three kinds of block that add up**, so nothing is swapped as the camera nears: landmarks (the 40 biggest a km2) to 8 km, other large buildings to 4 km, small ones by quarter tile to 2 km.
+- **Height:** mapped height, else storeys x 3.2 m, else by class, else the middle height of mapped buildings of that size in the tile, else by footprint.
+- **Roof colour** is the nearest of 32 to the photo under the building, from pages already cached. Nothing is fetched for it.
+- The Starbase set wins inside its own area; launch pads stay clear by their footprint plus 5 m.
+- When the terrain under a block changes, the old block stays until the new one is ready.
+
+### Measured offline (flat ground)
+
+| Place | Blocks | Buildings | Mesh memory |
+|---|---|---|---|
+| London, South Bank | 175 | 34,127 | 62 MB |
+| Houston, downtown | 104 | 24,752 | 36 MB |
+| Houston, Johnson Space Center | 93 | 11,806 | 19 MB |
+| Kennedy Space Center | 45 | 946 | 1.3 MB |
+
+The slowest block took 24 ms to build, on a bake thread. Before the three kinds and simpler outlines London needed 155 MB.
+
+### Fixed on the way
+
+- After "Delete road cache" the map reader kept a closed source and roads failed for the rest of the session. Each read now opens its own; there is a test.
+- A hole could be joined to its outline through its own corner, which lost half the roof. Found by a test.
+
+### Not checked yet
+
+- **Nothing here has been flown.** Planned for the night of 15 Dec: the look of the texture in the game's light, shadows, frame time over London, and the swap of blocks.
+- `building_part` (towers on a podium) is not read: such a building is one block at its full height.

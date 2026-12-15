@@ -8,7 +8,7 @@ public sealed class UsageException(string message) : Exception(message);
 public enum CommandKind { Area, Route, Status, Delete }
 
 /// <summary>A layer the tool can prefetch.</summary>
-public enum LayerChoice { S2, Aerial, Vegetation, Roads }
+public enum LayerChoice { S2, Aerial, Vegetation, Roads, Buildings }
 
 /// <summary>Everything a command line says (<see cref="Parser"/>); defaults that depend on the layer are applied later.</summary>
 public sealed record PrefetchArgs
@@ -54,7 +54,8 @@ public static class Parser
         --game-dir <dir> (the game's folder: its height map decides where open water shows, and the game only uses pages baked with it).
         Layers: s2 = Sentinel-2 (L5..L12, the default), aerial = NOAA/NAIP aerials (L11..L18; up to L16 unless --max-level is given),
         vegetation = the tree mask from the Meta/WRI canopy height map (L13 only; baked whatever the level options),
-        roads = roads from map data where no aerial shows them (L13..L17, so give --max-level).
+        roads = roads from map data where no aerial shows them (L13..L17, so give --max-level),
+        buildings = the map tiles the game makes its buildings from (no pages: the game builds them as it flies).
         Exit codes: 0 done, 1 bad command line, 2 cache in use by another process, 3 cache cap reached, 4 some pages failed, 130 stopped.
         """;
 
@@ -190,7 +191,8 @@ public static class Parser
                 "aerial" or "aerials" => LayerChoice.Aerial,
                 "vegetation" or "trees" or "canopy" => LayerChoice.Vegetation,
                 "roads" or "road" => LayerChoice.Roads,
-                _ => throw new UsageException($"unknown layer '{part}' (s2, aerial, vegetation or roads)"),
+                "buildings" or "building" => LayerChoice.Buildings,
+                _ => throw new UsageException($"unknown layer '{part}' (s2, aerial, vegetation, roads or buildings)"),
             };
             if (!list.Contains(l)) list.Add(l);
         }

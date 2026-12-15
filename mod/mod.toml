@@ -191,8 +191,13 @@ buildingsInProbes = false
 # The set's site atlas (roofs from the 2022 ortho, wall trims; tools\buildings\texture_buildings.py) when it has one;
 # false = the plain grey material.
 buildingsMaterials = true
-# MB of the game's mesh memory set aside at load for buildings made while flying (design 11). 0 until those land.
-meshArenaMB = 0
+# ---- Buildings on demand (design 11). Needs onDemand. Visual only. ----
+# true = buildings anywhere on Earth from OpenStreetMap, Microsoft and Google footprints (through Overture Maps, ODbL):
+# the large ones out to 8 km, all of them within 2 km, with mapped heights where there are any and likely ones elsewhere.
+# The Starbase set above wins inside its own area, and launch pads stay clear.
+onDemandBuildings = true
+# MB of the game's mesh memory set aside at load for them (central Paris needs about this much). 0 = none, no buildings.
+meshArenaMB = 96
 
 # ---- Ground taken over from other mods. Off in safe mode and whenever the imagery is off. ----
 # StaticSubObject ids (mod XML) whose meshes are not drawn, so the imagery is the ground there. The default is the

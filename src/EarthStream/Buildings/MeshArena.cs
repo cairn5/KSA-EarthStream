@@ -12,14 +12,6 @@ using RenderCore;
 
 namespace EarthStream.Buildings;
 
-/// <summary>One vertex of the game's interleaved mesh format.</summary>
-[StructLayout(LayoutKind.Sequential, Pack = 4)]
-internal struct ArenaVertex
-{
-    public float X, Y, Z, Nx, Ny, Nz, U, V;
-    public const int Size = 32;
-}
-
 /// <summary>
 /// Meshes made while the game runs (design 11 §3): a part of the game's shared mesh buffers reserved before they are
 /// built, and a fixed set of part models whose offsets point into it.
@@ -43,7 +35,7 @@ internal static class MeshArena
     public sealed class Block
     {
         internal Slot Slot = null!;
-        internal ArenaVertex[] Vertices = [];
+        internal MeshVertex[] Vertices = [];
         internal uint[] Indices = [];
         internal long VertexAt, IndexAt, Copied, RetiredAt;
         public BlockState State { get; internal set; }
@@ -96,10 +88,10 @@ internal static class MeshArena
             return false;
         }
         long total = (long)megabytes << 20;
-        var vertices = new RangeAllocator((long)(total * VertexShare), ArenaVertex.Size);
+        var vertices = new RangeAllocator((long)(total * VertexShare), MeshVertex.Size);
         var indices = new RangeAllocator(total - vertices.Capacity, sizeof(uint) * 3);
         // The draw command counts in whole vertices and indices, so the space starts on a multiple of each.
-        _vertexBase = Claim(ref DeviceMeshInterleaved.Shared.RunningVertexBufferSize, vertices.Capacity, ArenaVertex.Size);
+        _vertexBase = Claim(ref DeviceMeshInterleaved.Shared.RunningVertexBufferSize, vertices.Capacity, MeshVertex.Size);
         _indexBase = Claim(ref DeviceMeshInterleaved.Shared.RunningIndexBufferSize, indices.Capacity, sizeof(uint));
         for (int i = 0; i < slots; i++) FreeSlots.Push(MakeSlot(i, material));
         _harmony = new Harmony(HarmonyId);
@@ -133,7 +125,7 @@ internal static class MeshArena
         // Not built by its constructor: that wants host vertices and would claim space of its own.
         var mesh = (DeviceMeshInterleaved)RuntimeHelpers.GetUninitializedObject(typeof(DeviceMeshInterleaved));
         mesh.HasNormal = mesh.HasUV = true;
-        mesh.VertexStride = ByteSize.Of(ArenaVertex.Size);
+        mesh.VertexStride = ByteSize.Of(MeshVertex.Size);
         mesh.IndicesStride = ByteSize.Of(sizeof(uint));
         mesh.IndexType = VkIndexType.UInt32;
         var reference = new MeshReference { Id = $"EarthStream_Arena{i}", Simple = false, Interleaved = true, DeviceMeshesInterleaved = [mesh] };
@@ -153,10 +145,10 @@ internal static class MeshArena
     /// The arrays are read until the block is live and must not change.
     /// </summary>
     /// <param name="radius">Largest distance of a vertex from the block's origin, for shadow culling.</param>
-    public static Block? TryAdd(ArenaVertex[] vertices, uint[] indices, double radius)
+    public static Block? TryAdd(MeshVertex[] vertices, uint[] indices, double radius)
     {
         if (!Ready || FreeSlots.Count == 0 || indices.Length == 0) return null;
-        long v = _vertices!.Allocate((long)vertices.Length * ArenaVertex.Size);
+        long v = _vertices!.Allocate((long)vertices.Length * MeshVertex.Size);
         if (v < 0) return null;
         long n = _indices!.Allocate((long)indices.Length * sizeof(uint));
         if (n < 0)
@@ -166,7 +158,7 @@ internal static class MeshArena
         }
         Slot slot = FreeSlots.Pop();
         slot.Mesh.VerticesOffset = ByteSize.Of(_vertexBase + v);
-        slot.Mesh.VerticesSize = ByteSize.Of((long)vertices.Length * ArenaVertex.Size);
+        slot.Mesh.VerticesSize = ByteSize.Of((long)vertices.Length * MeshVertex.Size);
         slot.Mesh.IndicesOffset = ByteSize.Of(_indexBase + n);
         slot.Mesh.IndicesSize = ByteSize.Of((long)indices.Length * sizeof(uint));
         slot.Mesh.IndexCount = indices.Length;
@@ -174,7 +166,7 @@ internal static class MeshArena
         var block = new Block
         {
             Slot = slot, Vertices = vertices, Indices = indices, VertexAt = v, IndexAt = n,
-            Bytes = (long)vertices.Length * ArenaVertex.Size + (long)indices.Length * sizeof(uint),
+            Bytes = (long)vertices.Length * MeshVertex.Size + (long)indices.Length * sizeof(uint),
         };
         Uploads.Enqueue(block);
         return block;
