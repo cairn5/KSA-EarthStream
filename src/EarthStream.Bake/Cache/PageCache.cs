@@ -132,6 +132,24 @@ public sealed partial class PageCache
         lock (_gate) return _layers.TryGetValue(layer, out var l) && l.Pages.ContainsKey(key.Value);
     }
 
+    /// <summary>
+    /// True if the page or one of its ancestors down to <paramref name="minLevel"/> has a no-data marker of
+    /// <paramref name="bakeVersion"/>. A no-data page has no data anywhere under it (no source covers it, or it is
+    /// all open water), so the camera walk need not descend there. One lock, no IO.
+    /// </summary>
+    public bool IsNoDataAtOrAbove(string layer, PageKey key, int bakeVersion, int minLevel)
+    {
+        lock (_gate)
+        {
+            if (!_layers.TryGetValue(layer, out var l) || l.NoData.Count == 0) return false;
+            for (PageKey k = key; ; k = k.Parent)
+            {
+                if (l.NoData.TryGetValue(k.Value, out var e) && e.Version == bakeVersion) return true;
+                if (k.Level <= Math.Max(0, minLevel)) return false;
+            }
+        }
+    }
+
     /// <summary>True if a no-data marker of <paramref name="bakeVersion"/> is indexed. Cheap, no IO.</summary>
     public bool IsNoData(string layer, PageKey key, int bakeVersion)
     {

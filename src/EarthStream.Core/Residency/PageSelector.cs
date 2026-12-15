@@ -107,9 +107,19 @@ public static class PageSelector
         int keep = Math.Max(0, settings.MaxPages);
         for (int f = 0; f < CubeMap.FaceCount; f++) heap.Enqueue((new PageKey(f, 0, 0, 0), double.PositiveInfinity), double.NegativeInfinity);
 
+        // Safety net on the work: nodes without data do not count toward the budget, so a source whose
+        // MayHaveData stays true where HasPage is false could still make the walk large. Stopping here is still a
+        // PathMin cut (everything kept has PathMin above it), just tighter than the budget.
+        int maxPops = 32 * Math.Max(keep, 64);
+        int pops = 0;
         while (heap.TryDequeue(out var item, out _))
         {
             var (node, pathMin) = item;
+            if (++pops > maxPops)
+            {
+                threshold = Math.Max(threshold, pathMin);
+                break;
+            }
             if (!w.Visible(node, out double error)) continue;
             if (catalog == null || catalog.HasPage(node))
             {

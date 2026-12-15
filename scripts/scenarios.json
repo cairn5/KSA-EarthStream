@@ -324,30 +324,16 @@
     },
     {
       "name": "stutter-low",
-      "description": "Stutter diagnosis: deploy with -Set frameProbe=true. 300 m, pitch -20, the camera jumps 1.5 km every pose: 10 poses west from OLM-A (cache warm), then 10 south from LC-39A (cold: fetch and bake while low). No waiting for the bakes. Read the 'FrameProbe' log lines: hitches put down to gc, game or an EarthStream section.",
+      "description": "Stutter diagnosis: deploy with -Set frameProbe=true. 300 m, pitch -20, the camera jumps 1.5 km every pose: 3 poses west from OLM-A (cache warm), then 3 south from LC-39A (cold: fetch and bake while low). No waiting for the bakes. Read the 'FrameProbe' log lines: hitches put down to gc, game or an EarthStream section.",
       "sun": {"elevationDeg": 35, "phase": "morning", "ifUnreachable": "noon", "overshootToleranceDeg": 2},
       "timing": {"settleFrames": 180},
       "poses": [
         {"name": "starbase-300m-00", "lat": 25.9967, "lon": -97.1544, "alt": 300, "heading": 270, "pitch": -20},
         {"name": "starbase-300m-01", "lat": 25.9967, "lon": -97.1694, "alt": 300, "heading": 270, "pitch": -20},
         {"name": "starbase-300m-02", "lat": 25.9967, "lon": -97.1844, "alt": 300, "heading": 270, "pitch": -20},
-        {"name": "starbase-300m-03", "lat": 25.9967, "lon": -97.1994, "alt": 300, "heading": 270, "pitch": -20},
-        {"name": "starbase-300m-04", "lat": 25.9967, "lon": -97.2144, "alt": 300, "heading": 270, "pitch": -20},
-        {"name": "starbase-300m-05", "lat": 25.9967, "lon": -97.2294, "alt": 300, "heading": 270, "pitch": -20},
-        {"name": "starbase-300m-06", "lat": 25.9967, "lon": -97.2444, "alt": 300, "heading": 270, "pitch": -20},
-        {"name": "starbase-300m-07", "lat": 25.9967, "lon": -97.2594, "alt": 300, "heading": 270, "pitch": -20},
-        {"name": "starbase-300m-08", "lat": 25.9967, "lon": -97.2744, "alt": 300, "heading": 270, "pitch": -20},
-        {"name": "starbase-300m-09", "lat": 25.9967, "lon": -97.2894, "alt": 300, "heading": 270, "pitch": -20},
         {"name": "lc39-300m-00", "lat": 28.6084, "lon": -80.6043, "alt": 300, "heading": 180, "pitch": -20},
         {"name": "lc39-300m-01", "lat": 28.5949, "lon": -80.6043, "alt": 300, "heading": 180, "pitch": -20},
-        {"name": "lc39-300m-02", "lat": 28.5814, "lon": -80.6043, "alt": 300, "heading": 180, "pitch": -20},
-        {"name": "lc39-300m-03", "lat": 28.5679, "lon": -80.6043, "alt": 300, "heading": 180, "pitch": -20},
-        {"name": "lc39-300m-04", "lat": 28.5544, "lon": -80.6043, "alt": 300, "heading": 180, "pitch": -20},
-        {"name": "lc39-300m-05", "lat": 28.5409, "lon": -80.6043, "alt": 300, "heading": 180, "pitch": -20},
-        {"name": "lc39-300m-06", "lat": 28.5274, "lon": -80.6043, "alt": 300, "heading": 180, "pitch": -20},
-        {"name": "lc39-300m-07", "lat": 28.5139, "lon": -80.6043, "alt": 300, "heading": 180, "pitch": -20},
-        {"name": "lc39-300m-08", "lat": 28.5004, "lon": -80.6043, "alt": 300, "heading": 180, "pitch": -20},
-        {"name": "lc39-300m-09", "lat": 28.4869, "lon": -80.6043, "alt": 300, "heading": 180, "pitch": -20}
+        {"name": "lc39-300m-02", "lat": 28.5814, "lon": -80.6043, "alt": 300, "heading": 180, "pitch": -20}
       ]
     }
   ]

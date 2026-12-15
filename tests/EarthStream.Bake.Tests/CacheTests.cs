@@ -82,6 +82,30 @@ public static class CacheTests
         finally { Cleanup(root); }
     }
 
+    /// <summary>A no-data marker hides the whole subtree from the camera walk, down to the layer's MinLevel only.</summary>
+    [Test]
+    public static void CacheNoDataAtOrAboveWalksTheAncestors()
+    {
+        string root = TempRoot();
+        try
+        {
+            var cache = new PageCache(root, 1L << 30);
+            PageKey grandchild = A.Child(2).Child(1);
+            Assert.False(cache.IsNoDataAtOrAbove("s2", grandchild, 3, 5), "empty cache");
+            cache.PutNoData("s2", A, 3);
+            Assert.True(cache.IsNoDataAtOrAbove("s2", A, 3, 5), "self");
+            Assert.True(cache.IsNoDataAtOrAbove("s2", grandchild, 3, 5), "under a no-data page");
+            Assert.False(cache.IsNoDataAtOrAbove("s2", grandchild, 4, 5), "other bake version");
+            Assert.False(cache.IsNoDataAtOrAbove("s2", grandchild, 3, 13), "the marker is above minLevel");
+            Assert.False(cache.IsNoDataAtOrAbove("s2", A.Parent, 3, 5), "an ancestor of the marker");
+            Assert.False(cache.IsNoDataAtOrAbove("aerial", grandchild, 3, 5), "other layer");
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch (IOException) { }
+        }
+    }
+
     [Test]
     public static void CacheNoDataMarkerPersistsAndFollowsTheVersion()
     {

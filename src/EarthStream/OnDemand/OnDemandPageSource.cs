@@ -53,7 +53,9 @@ internal sealed class OnDemandPageSource(IOnDemandLayer layer, PageCache cache, 
         if (key.Level < layer.MinLevel) return true;
         try
         {
-            return layer.MayCover(key);
+            // Not under a no-data page: over open sea the camera walk would otherwise descend to the finest level
+            // through pages that cannot count toward its budget (stutter 15 Dec).
+            return layer.MayCover(key) && !cache.IsNoDataAtOrAbove(layer.Name, key, layer.BakeVersion, layer.MinLevel);
         }
         catch (Exception ex)
         {
