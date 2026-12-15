@@ -1,6 +1,6 @@
 # 11 · Buildings, roads, plants and night lights on demand: design
 
-Status: **draft, 15 Dec 2026, for Oliver to agree before any code.** Step 3 of design 08.
+Status: **agreed by Oliver, 15 Dec 2026 (Q1-Q5 as recommended).** Being built; step 3 of design 08.
 
 Marks: [V] measured or read in source on 15 Dec; [D] from the provider's documentation; [I] inferred, to check during the build.
 
@@ -48,11 +48,11 @@ The data we host must be offered under ODbL. The mod's code stays MIT.
 
 ## 2. Roads
 
-**A new imagery layer, no new drawing code.** Roads are baked as ordinary ground pages that are transparent except on the road. The existing compositor (`CoverageFillSource`) already fills the transparent parts of a page from a coarser layer below [V]. It also splits layers into base and detail, with the shader joining the two; which side roads belong on is settled in this step.
+**A new imagery layer, no new drawing code.** Roads are baked as ordinary ground pages that are transparent except on the road. The existing compositor (`CoverageFillSource`) already fills the transparent parts of a page from a coarser layer below [V].
 
 - **Priority 60:** above Sentinel-2 (50), below the aerials (100). Where an aerial page exists it covers the road layer, so the photo wins (F3) without a special rule.
-- **Levels L12 to L17** (texels of 13 m to 0.4 m at a face centre). Sentinel-2 stops at L12, so close up this gives sharp roads over blurred ground.
-- **Which roads:** from L12 motorways and main roads; from L14 residential streets; from L15 service roads and tracks; from L16 footpaths. Tunnels are skipped.
+- **Levels L13 to L17** (texels of 6.5 m to 0.4 m at a face centre). Sentinel-2 stops at L12, so close up this gives sharp roads over blurred ground, and every road page is a detail page that the shader puts over it.
+- **Which roads:** from L13 motorways to tertiary roads; from L14 residential streets; from L15 service roads and tracks; from L16 footpaths. Tunnels are skipped.
 - **Width by class,** because widths are almost never filled in (one road of 29 at Starbase, none of 723 at Titusville) [V]: motorway carriageway 11 m, main 8 m, residential 6 m, service 4 m, track 3 m.
 - **Look:** asphalt or dirt by `road_surface`, else by class; soft edges; colour fitted to the ground below. Centre lines only on main roads from L16.
 - **No pages where there is no road,** so empty ground costs nothing.
@@ -70,7 +70,9 @@ The game puts every mesh in one shared buffer that cannot grow after loading. Re
 - `PartModel.WriteInstancesToGpu` reads each mesh's `VerticesOffset`, `IndicesOffset` and `IndexCount` **every frame**, and all three are ordinary writable fields.
 - Both shared buffers can be copied into at any time (`TransferDstBit`).
 
-So: before `ModLibrary.Bind`, register one large dummy mesh to reserve the space, plus a fixed set of mesh slots. At run time, copy a finished block of buildings into a free part of the space inside the frame's own command buffer, a slice per frame, then point a slot at it. Old space is reused only after every frame in flight has finished with it. This is the pattern that took the tree mask from 23 ms to 0.3 ms.
+So: before `ModLibrary.Bind`, add our space to the game's running buffer totals, and make a fixed set of mesh slots. At run time, copy a finished block of buildings into a free part of the space inside the frame's own command buffer, a slice per frame, then point a slot at it. Old space is reused only after every frame in flight has finished with it. This is the pattern that took the tree mask from 23 ms to 0.3 ms.
+
+**Built and flown 15 Dec (`MeshArena`, 96 MB, 256 slots).** A made-up city of 40,000 buildings at Paris density (59 MB, 1 million triangles), with blocks replaced about three times a second while the camera flew over: +0.8 ms a frame in all, 0.04 ms p50 and 0.23 ms at most on the main thread, no hitches. Terrain heights read on a pool thread were identical to the main thread's at 200 points, so blocks can be built entirely off the main thread. (RTX 3070 Ti; not tried with ray tracing switched on and off.)
 
 It keeps the game's own path, shadows and lighting that the Starbase buildings already use. Switching ray tracing on replaces both buffers but copies their contents, so the buffer handle must be read fresh each frame.
 
@@ -105,7 +107,7 @@ A full 2 km circle in central Paris is about 35 MB and 500,000 triangles. The 2-
 
 Lidar heights in the US (3DEP) can replace step 3 later.
 
-**Base:** the terrain under the footprint, with the 8 m plinth of design 06. The height is written into the block's vertices, so a block is rebuilt when new terrain is published under it. Calling the game's height function off the main thread is not proven safe; the spike tests it. If it is not, it is sampled in slices on the main thread.
+**Base:** the terrain under the footprint, with the 8 m plinth of design 06. The height is written into the block's vertices, so a block is rebuilt when new terrain is published under it. The game's height function is called on the bake threads (tested in the spike).
 
 ### Colour
 
@@ -116,6 +118,13 @@ A fixed palette texture: wall colours by class, and roof colours from which each
 Our own site sets (Starbase today) win inside their area, and KSAStarship's exclusions still apply. The distance of 108 m or 77 m round each launch pad stays clear, as now. Buildings are visual only: no collisions.
 
 ## 4. Plants from the photo
+
+**Requirement (Oliver, 15 Dec): forest must look full.** Where the map or photo says forest, the ground is covered with trees: dense, not perfectly even. Today's mask can only remove some of the game's own trees, which are sparse to begin with, so forest looks thin however good the mask is. So this step also has to raise the number of trees:
+
+- The target comes from the canopy map: the share of ground under crowns in each cell, matched by enough trees of that height and crown width to cover it. Closed forest should read as closed from the air.
+- Spacing is irregular, with small gaps and mixed sizes, and edges thin out.
+- First find out how the game spaces its plants and whether we can plant more closely through its own system (cell spacing, instance limits). If not, we draw our own trees.
+- Dense forest costs graphics time, so far trees need simpler shapes. It is measured like the city test.
 
 Today a canopy map with one threshold decides where stock trees stand. Two changes to the existing mask page. The page has a spare channel [V]; the mask image on the graphics card holds only two, so it has to be widened:
 
@@ -177,7 +186,7 @@ Each step ends in something that can be flown.
 | 2 | **Map reader and cache** | tiles round any spot decode correctly, checked against a reference decoder |
 | 3 | **Roads** | sharp roads at Mahia or Baikonur; nothing painted over the Cape aerials |
 | 4 | **Buildings,** plain blocks with colours | Titusville and a dense city, inside the budget |
-| 5 | **Plants** from the photo | scrub back at LC-39A, trees off roads and roofs |
+| 5 | **Plants** from the photo, at real density | forest reads as full forest from the ground and the air, inside the budget; scrub back at LC-39A; trees off roads and roofs |
 | 6 | **Night lights,** orbit then close up | levels agree at 20 km |
 | 7 | **Photo roofs** close up | |
 | 8 | **AI model** | passes the test in §6, or is dropped |
