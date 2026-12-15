@@ -128,13 +128,63 @@ public static class NightTests
         int peak = 0;
         for (int i = 0; i < rgba.Length; i += 4)
         {
-            double l = Math.Pow(rgba[i] / 255.0, 2), m = Math.Pow(rgba[i + 1] / 255.0, 2);
+            double l = 2 * Math.Pow(rgba[i] / 255.0, 2), m = 2 * Math.Pow(rgba[i + 1] / 255.0, 2);
             light += l;
             ratio += l / m;
             peak = Math.Max(peak, rgba[i]);
         }
-        Assert.Near(1, ratio / (rgba.Length / 4), 0.05);
-        Assert.True(peak > 150, $"lamps stand out ({peak})");
+        Assert.Near(1, ratio / (rgba.Length / 4), 0.06);
+        Assert.True(peak is > 80 and < 255, $"streets stand out and do not clip ({peak})");
         Assert.True(StreetLightLayer.Paint(key, [new(style with { Surface = RoadLayer.Surface.Dirt }, [(0, 0), (200, 200)])]) == null, "tracks have no lamps");
+    }
+
+    /// <summary>One road across two pages, as each page sees it.</summary>
+    private static byte[] Road(PageKey key, PageKey first, params (double X, double Y)[] points)
+    {
+        double ox = (key.X - first.X) * PageLayout.PayloadSize, oy = (key.Y - first.Y) * PageLayout.PayloadSize;
+        return StreetLightLayer.Paint(key, [new(new RoadLayer.Style(9, 7.5f, 13, RoadLayer.Surface.Asphalt), [.. points.Select(p => (p.X - ox, p.Y - oy))])])!;
+    }
+
+    [Test]
+    public static void AStreetIsARibbonNotAStringOfBeads()
+    {
+        var key = new PageKey(4, StreetLightLayer.Level, 4000, 4100);
+        byte[] rgba = Road(key, key, (-300, 128), (560, 128));
+        double L(int x) => Enumerable.Range(124, 9).Sum(y => Math.Pow(rgba[(y * PageLayout.PageSize + x) * 4] / 255.0, 2));
+        double[] along = [.. Enumerable.Range(20, 216).Select(L)];
+        // Along a lit street the dark gaps are never black, but it is not one even tube either.
+        double mean = along.Average(), spread = Math.Sqrt(along.Average(v => (v - mean) * (v - mean))) / mean;
+        Assert.True(along.OrderBy(v => v).ElementAt(along.Length / 10) > 0.3 * mean, "no black gaps between lamps");
+        Assert.True(spread is > 0.1 and < 0.6, $"uneven, as real streets are ({spread:F2})");
+    }
+
+    [Test]
+    public static void LampsAgreeAcrossAPageEdge()
+    {
+        var a = new PageKey(4, StreetLightLayer.Level, 4000, 4100);
+        var b = new PageKey(4, StreetLightLayer.Level, 4001, 4100);
+        (double, double)[] road = [(-100, 60), (200, 100), (420, 190), (700, 120)];
+        byte[] left = Road(a, a, road), right = Road(b, a, road);
+        const int size = PageLayout.PageSize, shared = 2 * PageLayout.Gutter;
+        int worst = 0;
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < shared; x++)
+                for (int c = 0; c < 2; c++)
+                    worst = Math.Max(worst, Math.Abs(left[(y * size + size - shared + x) * 4 + c] - right[(y * size + x) * 4 + c]));
+        Assert.True(worst <= 3, $"gutters differ by {worst}");
+    }
+
+    [Test]
+    public static void LampsFadeTowardsAMissingPage()
+    {
+        var plan = new VegetationWindowPlan(4, StreetLightLayer.Level, 4000, 4100, 2);
+        int w = 2 * PageLayout.PayloadSize;
+        var rg = new byte[VegetationWindow.ByteCount(plan)];
+        Array.Fill(rg, (byte)200);
+        StreetLightLayer.Feather(rg, plan, plan.Keys().Where(k => k.X == 4000).ToHashSet());
+        byte At(int x, int y) => rg[(y * w + x) * 2 + 1];
+        Assert.Equal((byte)200, At(20, 100));
+        Assert.True(At(PageLayout.PayloadSize - 1, 100) < 2, "nothing left at the edge");
+        for (int x = 1; x < PageLayout.PayloadSize; x++) Assert.True(At(x - 1, 100) - At(x, 100) is >= 0 and < 5, "no step");
     }
 }

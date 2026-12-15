@@ -86,7 +86,7 @@ public static class PlanetFragPatch
             new SpliceAnchor("surface", SurfaceAnchor, SplicePosition.After,
                 "    surfaceColor = EsSurfaceHook(surfaceColor, averageLuminosity, esVt); // EarthStream"),
             new SpliceAnchor("night", FinalColorAnchor, SplicePosition.After,
-                "    finalColor.rgb += EsNightLights(directionToSun); // EarthStream"),
+                "    finalColor.rgb += EsNightLights(directionToSun, surfaceColor * averageLuminosity); // EarthStream"),
         ];
     }
 

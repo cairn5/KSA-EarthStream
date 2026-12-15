@@ -64,6 +64,7 @@ internal static class NightRuntime
     private static float _streetFade;
     private static byte[]? _pixels;
     private static bool _dirty;
+    private static List<(PageKey Key, PagePriority Priority)>? _again; // the window's wants, to be asked for once more
     private static long _composedAt;
     private static readonly TimeSpan ComposeEvery = TimeSpan.FromSeconds(5);
     private static readonly List<PageReady> Ready = [];
@@ -79,7 +80,7 @@ internal static class NightRuntime
     public static Vec3d? Sun { get; private set; }
 
     public static BakeScheduler? Scheduler => _streets;
-    public static CacheLayer CacheLayer => new(StreetLightLayer.LayerName, Bake.Maps.MapTiles.CacheGroup, 1);
+    public static CacheLayer CacheLayer => new(StreetLightLayer.LayerName, Bake.Maps.MapTiles.CacheGroup, 4);
 
     public static bool Wanted(EarthStreamConfig config) => config.NightLights && config.OnDemand;
 
@@ -242,6 +243,9 @@ internal static class NightRuntime
             {
                 _streetPages = composed.Result.Present.Count;
                 _streetGpu.Begin(composed.Result.Mask);
+                // Composing drops pages of an older bake version, which the scheduler had taken for good ones.
+                if (_again != null && _streetPlan != null) _streets.PostCameraWants(_again);
+                _again = null;
             }
             else
             {
@@ -267,6 +271,7 @@ internal static class NightRuntime
             foreach (PageKey k in plan.Keys())
                 wants.Add((k, PagePriority.Now(k.Level, (float)(1000.0 / (1.0 + Math.Max(Math.Abs(k.X + 0.5 - cx), Math.Abs(k.Y + 0.5 - cy)))))));
             _streets.PostCameraWants(wants, (nadir.Face, nadir.U, nadir.V));
+            _again = wants;
         }
         // Once the window's bakes have settled, or every few seconds until then. Not while the last one is being copied: it lies in the same bytes.
         if (_dirty && _compose == null && !_streetGpu.Busy && _streets.TryState(StreetLightLayer.LayerName, out bool idle, out _)
@@ -278,7 +283,12 @@ internal static class NightRuntime
             VegetationWindowPlan window = _streetPlan.Value;
             byte[] pixels = _pixels ??= new byte[VegetationWindow.ByteCount(window)];
             int version = _streetLayer!.BakeVersion;
-            _compose = BakeThreads.Shared.Run(() => VegetationWindow.Compose(pages, window, pixels, StreetLightLayer.LayerName, version));
+            _compose = BakeThreads.Shared.Run(() =>
+            {
+                var composed = VegetationWindow.Compose(pages, window, pixels, StreetLightLayer.LayerName, version);
+                StreetLightLayer.Feather(pixels, window, composed.Present);
+                return composed;
+            });
         }
     }
 

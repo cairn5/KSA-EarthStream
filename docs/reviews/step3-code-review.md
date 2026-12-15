@@ -168,6 +168,18 @@ Trees have crowns of 8 to 18 m, so a full grid covers about 70 to 75 % of the gr
 - **Lit windows are white, not warm.** The glow colour the shader offers is all or nothing per texel, so at a distance whole walls would light up.
 - GIBS answers "bad request" to byte ranges, so its tiles are fetched whole and kept under `<cache>\night`. "Delete all caches" deletes them.
 
+### No fairy lights (15 Dec, after Oliver's note)
+
+The first version put one round pool every 40 m along each road centre line, and all of the light on the roads. In pictures that was strings of beads, with solid blobs at motorway junctions. What was read: [aerial survey of Berlin](https://agris.fao.org/search/fr/records/65df2c0b63b8185d9cab3dc9) (streets are about 32 % of the light going up), [FHWA lighting handbook](https://highways.dot.gov/safety/other/visibility/fhwa-lighting-handbook-august-2012/7-lighting-application) (one-sided, staggered or opposite by road width; spacing is chosen for even light), and flight simulator forums (complaints: too uniform, lit country roads, cities turning to a blurred glow).
+
+- Pools are long along the road and run into each other. Lamps stand on one side, in turn or on both, by road width.
+- Spacing, brightness and colour vary, by lamp and by district. One lamp in twenty is out.
+- Roads close together share lamps, main roads first, so junctions do not clot.
+- 42 % of the light is on the street, the rest within some 40 m beside it. Parks and rivers stay dark.
+- The ground's own colour shows in the light.
+- **Blending NASA's map with the lamps:** over 400 texels (1.8 km) at the window's edge, over doublings of height, and over 96 texels towards any page that is missing. A page with no lamps counts as a dark place, not as a missing one.
+- The close view keeps 93 % of the map's light in both cities.
+
 ### Checks
 
 - Window addressing against the tile each place comes from, 4000 random places, date line included.
