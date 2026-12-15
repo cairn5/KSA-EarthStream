@@ -140,6 +140,8 @@ internal static class VtRuntime
 
     private static void OnPreRenderPrefix(PlanetRenderer __instance, CommandBuffer commandBuffer, int frameIndex)
     {
+        FrameProbe.FrameBoundary();
+        using var probe = FrameProbe.Time(FrameProbe.Section.Vt);
         if (_stopped || !_installed || FailSoft.Disabled)
             return;
         try
@@ -183,12 +185,19 @@ internal static class VtRuntime
                 return;
         }
         StreamingEngine engine = _engine!;
+        FrameProbe.Extra ??= () => _engine is { } e
+            ? $"wanted camera {e.LastCameraWanted} total {e.LastWantedCount} budget {e.LastCameraBudget}, deferred {e.Residency.DeferredCount}"
+            : "no engine";
 
         FrameUpdate update;
         // On-demand ready events and look-ahead first, so pages that became ready are requested in this frame's tick.
         PrefetchInput prefetch = over ? PredictorRuntime.CurrentInput() : PrefetchInput.None(double.NaN);
         if (_source != null)
+        {
+            using var pumpProbe = FrameProbe.Time(FrameProbe.Section.OnDemandPump);
             OnDemandRuntime.Pump(engine, _source, prefetch);
+        }
+        var tickProbe = FrameProbe.Time(FrameProbe.Section.Tick);
 
         if (over)
         {
@@ -201,6 +210,10 @@ internal static class VtRuntime
             CameraFovRadians = camera.GetFieldOfView();
             ViewportHeight = Math.Max(1, viewport.Height);
             update = engine.Tick(new StreamingView(view, face, u, v), prefetch);
+            FrameProbe.Add(FrameProbe.Section.Select, engine.LastSelectTicks);
+            FrameProbe.Add(FrameProbe.Section.Merge, engine.LastMergeTicks);
+            FrameProbe.Add(FrameProbe.Section.Residency, engine.LastResidencyTicks);
+            FrameProbe.Add(FrameProbe.Section.Clip, engine.LastClipTicks);
             Last = new FrameStats(update.Uploads.Count, update.OverCapacity, update.Deferred, engine.LastWantedCount,
                 engine.LastTickMilliseconds, face, NadirLevel(engine, u, v), update.DeferredLoads, engine.Residency.DeferredCount);
             Nadir = new NadirPoint(face, u, v);
@@ -214,6 +227,8 @@ internal static class VtRuntime
             NadirWantedLevel = -1;
         }
 
+        tickProbe.Dispose();
+        using var uploadProbe = FrameProbe.Time(FrameProbe.Section.Upload);
         // Record uploads every dirty table in this same command buffer, so once the clip stack has a face its
         // tables are on the GPU before any draw of this frame reads them.
         _gpu!.Record(commandBuffer, frameIndex, update, engine.Clip);

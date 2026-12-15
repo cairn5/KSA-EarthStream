@@ -130,6 +130,58 @@ public static class SelectionTests
         Assert.Equal(10, FinestAtNadir(wanted, elsewhere));
     }
 
+    /// <summary>
+    /// The best-first walk (stutter fix, 15 Dec) picks exactly what the exhaustive walk picked: same pages, same
+    /// priorities, same threshold, over random places, altitudes, budgets and data with holes.
+    /// </summary>
+    [Test]
+    public static void BestFirstMatchesTheExhaustiveWalk()
+    {
+        var rng = new Random(15);
+        var holes = new SyntheticSource(18, k => k.Level <= 5 || (k.Value * 0x9E3779B97F4A7C15UL >> 61) != 0);
+        int compared = 0;
+        foreach (IPageSource? source in new IPageSource?[] { null, holes })
+        {
+            for (int i = 0; i < 12; i++)
+            {
+                var dir = CubeMapTests.RandomDirection(rng);
+                foreach (double alt in new[] { 3.0, 300, 5e3, 1e5, 3e6 })
+                {
+                    foreach (int budget in new[] { 0, 1, 7, 150, 640, 4000 })
+                    {
+                        var settings = new SelectionSettings { MaxPages = budget };
+                        var a = new WantedSet();
+                        var b = new WantedSet();
+                        double ta = PageSelector.SelectFromCamera(CameraAbove(dir, alt), settings, source, a);
+                        double tb = PageSelector.SelectFromCameraExhaustive(CameraAbove(dir, alt), settings, source, b);
+                        string where = $"{dir} at {alt} m, budget {budget}, {(source == null ? "no catalog" : "holes")}";
+                        Assert.Equal(tb, ta, where);
+                        Assert.Equal(b.Count, a.Count, where);
+                        foreach (var (k, p) in b)
+                        {
+                            Assert.True(a.Contains(k), $"{where}: {k} missing");
+                        }
+                        compared++;
+                    }
+                }
+            }
+        }
+        Assert.Equal(2 * 12 * 5 * 6, compared);
+    }
+
+    /// <summary>At 300 m with the default budget the walk looks at a few budgets' worth of pages, not the tree.</summary>
+    [Test]
+    public static void BestFirstVisitsAboutTheBudget()
+    {
+        int calls = 0;
+        var counting = new SyntheticSource(18, k => { calls++; return true; });
+        var settings = new SelectionSettings { MaxPages = 640 };
+        var wanted = new WantedSet();
+        PageSelector.SelectFromCamera(CameraAbove(Starbase, 300), settings, counting, wanted);
+        Assert.AtMost(640, wanted.Count);
+        Assert.AtMost(640 * 12, calls, $"{calls} coverage calls");
+    }
+
     /// <summary>Adds a request that must be accepted and returns its main page.</summary>
     private static PageKey Request(ExternalRequest request, IPageSource? source, WantedSet wanted, SelectionSettings? settings = null)
     {

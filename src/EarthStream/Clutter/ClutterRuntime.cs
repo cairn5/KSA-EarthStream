@@ -217,6 +217,7 @@ internal static class ClutterRuntime
 
     private static void BuildResourcesPostfix(GroundClutterPlacementData __instance, StagingPool stagingPool, CommandBuffer commandBuffer)
     {
+        using var probe = FrameProbe.Time(FrameProbe.Section.Clutter);
         if (FailSoft.Disabled || _config == null)
             return;
         try

@@ -31,6 +31,9 @@ public sealed record EarthStreamConfig
     /// <summary>Most pages copied into the pool per frame.</summary>
     public int UploadsPerFrame { get; init; } = 16;
 
+    /// <summary>Log main-thread timing and GC pauses every 5 s (<see cref="EarthStream.FrameProbe"/>), for stutter.</summary>
+    public bool FrameProbe { get; init; }
+
     public int IoThreads { get; init; } = 2;
 
     /// <summary>Camera page budget (also clamped to what the pool can hold).</summary>
@@ -389,6 +392,9 @@ public sealed record EarthStreamConfig
                     break;
                 case "poolPages":
                     config = config with { PoolPages = ReadInt(key, value, config.PoolPages, 64, 8192, warnings) };
+                    break;
+                case "frameProbe":
+                    config = config with { FrameProbe = ReadBool(key, value, config.FrameProbe, warnings) };
                     break;
                 case "uploadsPerFrame":
                     config = config with { UploadsPerFrame = ReadInt(key, value, config.UploadsPerFrame, 1, 64, warnings) };

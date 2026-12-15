@@ -490,6 +490,7 @@ internal static class HeightRuntime
 
     private static void OnPreRenderPrefix(CommandBuffer commandBuffer, int frameIndex)
     {
+        using var probe = FrameProbe.Time(FrameProbe.Section.Heights);
         HeightGpu? gpu = _gpu;
         if (gpu == null || _uploadsStopped)
             return;
@@ -576,6 +577,7 @@ internal static class HeightRuntime
 
     private static void ApplyVehicleSolversPrefix()
     {
+        using var probe = FrameProbe.Time(FrameProbe.Section.Solvers);
         if (!_armed)
         {
             if (_gaveUp)

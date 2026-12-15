@@ -319,6 +319,7 @@ internal static class BuildingRuntime
 
     private static void UpdateRenderDataPostfix(Celestial __instance, IViewport viewport, int frameIndex)
     {
+        using var probe = FrameProbe.Time(FrameProbe.Section.Buildings);
         if (_failed || !Enabled || _entries.Length == 0 || FailSoft.Disabled)
             return;
         try

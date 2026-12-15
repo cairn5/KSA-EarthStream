@@ -68,7 +68,7 @@ public sealed record SelectionSettings
 
 /// <summary>
 /// Builds the wanted set: a quadtree walk per face driven by screen-space error, plus explicit requests.
-/// Pure and main-thread; a frame's selection is typically a few hundred to a few thousand node visits.
+/// Pure and main-thread; best-first, so a frame visits about the budget's worth of nodes (times a small factor).
 /// </summary>
 public static class PageSelector
 {
@@ -81,8 +81,7 @@ public static class PageSelector
     }
 
     [ThreadStatic] private static List<Visit>? _visits;
-    [ThreadStatic] private static Stack<(PageKey Key, double PathMin)>? _stack;
-    [ThreadStatic] private static List<double>? _cuts;
+    [ThreadStatic] private static PriorityQueue<(PageKey Key, double PathMin), double>? _heap;
     [ThreadStatic] private static Queue<PageKey>? _footprintQueue;
     [ThreadStatic] private static HashSet<ulong>? _footprintSeen;
 
@@ -95,22 +94,42 @@ public static class PageSelector
     /// <returns>The pixels-per-texel threshold actually used (larger than the setting if the budget forced it).</returns>
     public static double SelectFromCamera(CameraView camera, SelectionSettings settings, IPageSource? catalog, WantedSet output)
     {
+        // Best-first: nodes come off the heap in falling PathMin order, and a child's PathMin never exceeds its
+        // parent's, so the nodes popped before the (MaxPages+1)th node with data are exactly the ones the
+        // exhaustive walk would keep, and the cut is the same value. The walk stops there instead of visiting the
+        // whole tree inside the horizon down to MaxLevel (stutter 15 Dec: ~48 ms a frame at 300 m, oblique).
         var visits = _visits ??= new List<Visit>();
+        var heap = _heap ??= new PriorityQueue<(PageKey Key, double PathMin), double>();
         visits.Clear();
+        heap.Clear();
         double threshold = settings.MaxPixelsPerTexel;
-        Traverse(camera, settings, catalog, threshold, visits);
+        var w = new Walk(camera, settings);
+        int keep = Math.Max(0, settings.MaxPages);
+        for (int f = 0; f < CubeMap.FaceCount; f++) heap.Enqueue((new PageKey(f, 0, 0, 0), double.PositiveInfinity), double.NegativeInfinity);
 
-        // Over budget: raise the threshold to the exact value that fits. A node is selected at threshold t iff
-        // every ancestor's error exceeds t, i.e. iff its PathMin > t, so one traversal at the base threshold
-        // answers every larger threshold: keep the MaxPages nodes with the largest PathMin.
-        if (visits.Count > settings.MaxPages)
+        while (heap.TryDequeue(out var item, out _))
         {
-            var cuts = _cuts ??= new List<double>();
-            cuts.Clear();
-            foreach (var v in visits) cuts.Add(v.PathMin);
-            cuts.Sort();
-            threshold = Math.Max(threshold, cuts[cuts.Count - 1 - Math.Max(0, settings.MaxPages)]);
+            var (node, pathMin) = item;
+            if (!w.Visible(node, out double error)) continue;
+            if (catalog == null || catalog.HasPage(node))
+            {
+                if (visits.Count == keep)
+                {
+                    // The (MaxPages+1)th page with data: its PathMin is the cut; it and every node after it fall out.
+                    threshold = Math.Max(threshold, pathMin);
+                    break;
+                }
+                visits.Add(new Visit { Key = node, Error = (float)error, PathMin = pathMin });
+            }
+            if (error <= settings.MaxPixelsPerTexel || node.Level >= settings.MaxLevel) continue;
+            double childPathMin = Math.Min(pathMin, error);
+            for (int i = 0; i < 4; i++)
+            {
+                var child = node.Child(i);
+                if (catalog == null || catalog.MayHaveData(child)) heap.Enqueue((child, childPathMin), -childPathMin);
+            }
         }
+        heap.Clear();
 
         foreach (var v in visits)
             if (v.PathMin > threshold) output.Add(v.Key, PagePriority.Now(v.Key.Level, v.Error));
@@ -119,46 +138,72 @@ public static class PageSelector
     }
 
     /// <summary>
-    /// Depth-first walk from the six level-0 faces. Visits a node if it is not behind the horizon and may have
-    /// data; records it if it has data; descends while its error exceeds <paramref name="threshold"/>.
+    /// The exhaustive walk <see cref="SelectFromCamera"/> replaced (every node inside the horizon down to MaxLevel,
+    /// then the budget cut). Kept as the reference the tests compare the best-first walk with.
     /// </summary>
-    private static void Traverse(CameraView camera, SelectionSettings s, IPageSource? catalog, double threshold, List<Visit> visits)
+    internal static double SelectFromCameraExhaustive(CameraView camera, SelectionSettings settings, IPageSource? catalog, WantedSet output)
     {
-        double radius = s.PlanetRadius;
-        double camDistance = Math.Max(camera.PositionCcf.Length, radius + 0.01);
-        var camDir = camera.PositionCcf.LengthSquared > 0 ? camera.PositionCcf / camera.PositionCcf.Length : new Vec3d(1, 0, 0);
-        // The horizon stays on the mean sphere (the mountain margin covers terrain); screen error is measured
-        // to the local ground, and a camera "below" a stale elevation sample is treated as standing on it.
-        double horizon = HorizonAngle(camDistance, radius, s.HorizonMarginMeters);
-        double elevation = double.IsFinite(camera.GroundElevationMeters) ? Math.Max(camera.GroundElevationMeters, -0.5 * radius) : 0;
-        double groundRadius = radius + elevation;
-        double errorCamDistance = Math.Max(camDistance, groundRadius + 0.01);
-        double pixelsPerRadian = camera.PixelsPerRadian;
-
-        var stack = _stack ??= new Stack<(PageKey, double)>();
-        stack.Clear();
+        var visits = new List<Visit>();
+        double threshold = settings.MaxPixelsPerTexel;
+        var w = new Walk(camera, settings);
+        var stack = new Stack<(PageKey, double)>();
         for (int f = CubeMap.FaceCount - 1; f >= 0; f--) stack.Push((new PageKey(f, 0, 0, 0), double.PositiveInfinity));
-
         while (stack.Count > 0)
         {
             var (node, pathMin) = stack.Pop();
-            var b = PageGeometry.GetBounds(node);
-            double gap = Math.Max(0, PageGeometry.AngleBetweenUnit(camDir, b.CentreDirection) - b.CapAngle);
-            if (gap > horizon) continue;
-
-            double distance = DistanceToCap(errorCamDistance, groundRadius, gap, s.MinDistanceMeters);
-            double error = PageGeometry.MaxTexelSize(node, radius) / distance * pixelsPerRadian;
-
+            if (!w.Visible(node, out double error)) continue;
             if (catalog == null || catalog.HasPage(node))
                 visits.Add(new Visit { Key = node, Error = (float)error, PathMin = pathMin });
-
-            if (error <= threshold || node.Level >= s.MaxLevel) continue;
+            if (error <= threshold || node.Level >= settings.MaxLevel) continue;
             double childPathMin = Math.Min(pathMin, error);
             for (int i = 3; i >= 0; i--)
             {
                 var child = node.Child(i);
                 if (catalog == null || catalog.MayHaveData(child)) stack.Push((child, childPathMin));
             }
+        }
+        if (visits.Count > settings.MaxPages)
+        {
+            var cuts = new List<double>();
+            foreach (var v in visits) cuts.Add(v.PathMin);
+            cuts.Sort();
+            threshold = Math.Max(threshold, cuts[cuts.Count - 1 - Math.Max(0, settings.MaxPages)]);
+        }
+        foreach (var v in visits)
+            if (v.PathMin > threshold) output.Add(v.Key, PagePriority.Now(v.Key.Level, v.Error));
+        return threshold;
+    }
+
+    /// <summary>The per-frame constants of the walk: horizon culling and screen error of a node.</summary>
+    private readonly struct Walk
+    {
+        private readonly Vec3d _camDir;
+        private readonly double _horizon, _groundRadius, _errorCamDistance, _pixelsPerRadian, _radius, _minDistance;
+
+        public Walk(CameraView camera, SelectionSettings s)
+        {
+            _radius = s.PlanetRadius;
+            double camDistance = Math.Max(camera.PositionCcf.Length, _radius + 0.01);
+            _camDir = camera.PositionCcf.LengthSquared > 0 ? camera.PositionCcf / camera.PositionCcf.Length : new Vec3d(1, 0, 0);
+            // The horizon stays on the mean sphere (the mountain margin covers terrain); screen error is measured
+            // to the local ground, and a camera "below" a stale elevation sample is treated as standing on it.
+            _horizon = HorizonAngle(camDistance, _radius, s.HorizonMarginMeters);
+            double elevation = double.IsFinite(camera.GroundElevationMeters) ? Math.Max(camera.GroundElevationMeters, -0.5 * _radius) : 0;
+            _groundRadius = _radius + elevation;
+            _errorCamDistance = Math.Max(camDistance, _groundRadius + 0.01);
+            _pixelsPerRadian = camera.PixelsPerRadian;
+            _minDistance = s.MinDistanceMeters;
+        }
+
+        /// <summary>False if the node is behind the horizon; else its worst texel size on screen, in pixels.</summary>
+        public bool Visible(PageKey node, out double error)
+        {
+            var b = PageGeometry.GetBounds(node);
+            double gap = Math.Max(0, PageGeometry.AngleBetweenUnit(_camDir, b.CentreDirection) - b.CapAngle);
+            if (gap > _horizon) { error = 0; return false; }
+            double distance = DistanceToCap(_errorCamDistance, _groundRadius, gap, _minDistance);
+            error = PageGeometry.MaxTexelSize(node, _radius) / distance * _pixelsPerRadian;
+            return true;
         }
     }
 

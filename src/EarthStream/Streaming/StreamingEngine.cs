@@ -72,6 +72,12 @@ public sealed class StreamingEngine : IDisposable
     public double LastThreshold { get; private set; }
     /// <summary>Wanted pages that came from the camera (before the prefetch merge).</summary>
     public int LastCameraWanted { get; private set; }
+
+    /// <summary>Stopwatch ticks of the last <see cref="Tick"/>'s parts: selection, prefetch merge, residency, clip.</summary>
+    public long LastSelectTicks { get; private set; }
+    public long LastMergeTicks { get; private set; }
+    public long LastResidencyTicks { get; private set; }
+    public long LastClipTicks { get; private set; }
     /// <summary>Camera page budget used by the last tick (C - H - F).</summary>
     public int LastCameraBudget { get; private set; }
 
@@ -116,15 +122,24 @@ public sealed class StreamingEngine : IDisposable
     public FrameUpdate Tick(in StreamingView view, in PrefetchInput prefetch)
     {
         _timer.Restart();
+        long t0 = Stopwatch.GetTimestamp();
         _wanted.Clear();
         SelectionSettings fitted = _residency.FitSelection(_selection, _merger.Floor);
         LastCameraBudget = fitted.MaxPages;
         LastThreshold = PageSelector.SelectFromCamera(view.Camera, fitted, _source, _wanted);
         LastCameraWanted = _wanted.Count;
+        long t1 = Stopwatch.GetTimestamp();
         _merger.AddTo(_wanted, prefetch, _residency.LatencyEstimateSeconds, _selection.MaxPixelsPerTexel, _residency.StreamingCapacity);
         LastWantedCount = _wanted.Count;
+        long t2 = Stopwatch.GetTimestamp();
         FrameUpdate update = _residency.Update(_wanted);
+        long t3 = Stopwatch.GetTimestamp();
         UpdateClip(view);
+        long t4 = Stopwatch.GetTimestamp();
+        LastSelectTicks = t1 - t0;
+        LastMergeTicks = t2 - t1;
+        LastResidencyTicks = t3 - t2;
+        LastClipTicks = t4 - t3;
         LastTickMilliseconds = _timer.Elapsed.TotalMilliseconds;
         return update;
     }
