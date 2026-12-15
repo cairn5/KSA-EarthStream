@@ -3,6 +3,7 @@ using Brutal.ImGuiApi;
 using EarthStream.Bake.Cache;
 using EarthStream.Bake.Layers;
 using EarthStream.Bake.Schedule;
+using EarthStream.Clutter;
 using EarthStream.Gpu;
 using EarthStream.OnDemand;
 
@@ -73,6 +74,18 @@ internal static class OnDemandWindow
                 + $"block cache {cache.BlockCacheBytes(layer.CacheGroup) / 1048576.0:F0} MB"));
         }
 
+        bool vegetation = cache.Groups.Contains(VegetationLayer.Group, StringComparer.OrdinalIgnoreCase);
+        if (vegetation)
+        {
+            ImGui.Separator();
+            PageCacheLayerStats st = cache.Pages.Stats(VegetationLayer.LayerName);
+            ImGui.Text($"Tree mask ({VegetationLayer.LayerName}): {VegetationRuntime.Status}");
+            ImGui.Text(string.Create(CultureInfo.InvariantCulture,
+                $"  cached {st.Pages} pages, {st.Bytes / 1048576.0:F1} MB on disk, {st.NoData} no-data; "
+                + $"fetched {cache.BytesFetched(VegetationLayer.Group) / 1048576.0:F1} MB this session, "
+                + $"block cache {cache.BlockCacheBytes(VegetationLayer.Group) / 1048576.0:F0} MB"));
+        }
+
         ImGui.Separator();
         bool offline = OnDemandRuntime.Offline;
         if (ImGui.Checkbox("Offline (cached pages only, no network)", ref offline))
@@ -94,6 +107,11 @@ internal static class OnDemandWindow
                 ImGui.SameLine();
                 DeleteButton("Delete aerial cache", "aerials");
             }
+            if (vegetation)
+            {
+                ImGui.SameLine();
+                DeleteButton("Delete tree mask cache", VegetationLayer.Group);
+            }
             ImGui.SameLine();
             DeleteButton("Delete all caches", "all");
             if (_armed != null)
@@ -105,6 +123,8 @@ internal static class OnDemandWindow
         ImGui.Separator();
         foreach (OnDemandPageSource source in OnDemandRuntime.Sources)
             ImGui.Text(source.Layer.Attribution);
+        if (VegetationRuntime.Attribution is { } veg)
+            ImGui.Text(veg);
     }
 
     private static void DeleteButton(string label, string group)

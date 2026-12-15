@@ -68,13 +68,21 @@ public static class Cli
         }
     }
 
-    /// <summary>The game's layers: Sentinel-2 with the mod.toml's s2Source (section 10.9), and the aerials matched to it.</summary>
+    /// <summary>The game's layers: Sentinel-2 with the mod.toml's s2Source (section 10.9), the aerials matched to it, and the
+    /// vegetation (tree mask) layer, whose pages the game uses when onDemandVegetation is on.</summary>
     private static IReadOnlyList<IOnDemandLayer> MakeLayers(Hooks hooks, ModSettings settings)
     {
         if (hooks.Layers?.Invoke() is { } fake) return fake;
         var s2 = new Sentinel2Layer(settings.S2Source);
-        return [s2, new AerialLayer(belowLayer: s2.Name)];
+        return [s2, new AerialLayer(belowLayer: s2.Name), new VegetationLayer()];
     }
+
+    private static LayerChoice Choice(IOnDemandLayer l) => l.Name switch
+    {
+        AerialLayer.LayerName => LayerChoice.Aerial,
+        VegetationLayer.LayerName => LayerChoice.Vegetation,
+        _ => LayerChoice.S2,
+    };
 
     private static CacheLayer[] CacheLayers(IEnumerable<IOnDemandLayer> layers) =>
         layers.Select(l => new CacheLayer(l.Name, l.CacheGroup, l.BakeVersion)).ToArray();
@@ -114,7 +122,7 @@ public static class Cli
         var all = MakeLayers(hooks, settings);
 
         // Layers in the plan: Sentinel-2 first (the aerial bake matches against it).
-        var chosen = all.Where(l => a.Layers.Contains(l.Name == AerialLayer.LayerName ? LayerChoice.Aerial : LayerChoice.S2)
+        var chosen = all.Where(l => a.Layers.Contains(Choice(l))
                                      || hooks.Layers != null).ToList();
         var planLayers = new List<PlanLayer>();
         var ranges = new List<(int Min, int Max)?>();
@@ -124,7 +132,8 @@ public static class Cli
             var pl = new PlanLayer(l.Name, l.CacheGroup, l.MinLevel, l.MaxLevel, l.MayCover, l.BakeVersion);
             int max = aerial && !a.MaxLevelGiven ? 16 : a.MaxLevel;
             planLayers.Add(pl);
-            ranges.Add(PagePlan.LevelRange(pl, a.MinLevel, max));
+            // The tree mask has one level (L13), wanted whatever the imagery levels are.
+            ranges.Add(Choice(l) == LayerChoice.Vegetation ? (l.MinLevel, l.MaxLevel) : PagePlan.LevelRange(pl, a.MinLevel, max));
         }
         for (int i = 0; i < planLayers.Count; i++)
             if (ranges[i] == null) error.WriteLine($"note: {planLayers[i].Name} has no levels in {a.MinLevel}..{(a.MaxLevelGiven ? a.MaxLevel.ToString(ci) : "default")} (its own range is L{planLayers[i].MinLevel}..L{planLayers[i].MaxLevel}); skipped.");

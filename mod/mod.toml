@@ -139,6 +139,23 @@ clutterOther = [0.30, 0.70, 1.0]
 # clutter.json carries its own value from tools\clutter\config\clutter.toml (the aerials 1, Gulf Landsat 0.4, so the
 # 800 km Landsat footprint keeps most of its trees); this key overrides it, e.g.
 # clutterLayerStrength = { gulf_landsat202507 = 0.4, starbase_noaa2022 = 1.0 }
+# The on-demand tree mask below is the layer "ondemand_vegetation" here (default 1).
+
+# ---- Tree mask on demand (design 08 vegetation tier). Needs clutterMask and onDemand. ----
+# true = fetch the Meta/WRI High Resolution Canopy Height Maps (CC BY 4.0, ~1.2 m, 2018-2020 imagery) round the camera,
+# bake them into L13 tree-mask pages (cache group "vegetation", about 1.1 km each) and keep stock trees only where the
+# map has trees (canopy 1-3 m counts as low scrub, 3-10 m and up as forest), everywhere on land, not only under the
+# hand-baked masks. The Starbase masks (NOAA, NAIP and the Landsat window) still win inside their own boxes; the
+# regional Gulf Landsat mask gives way to it. Every window update regenerates the Earth clutter (a short re-scatter).
+# Off by default until it has been flown in game. Cost: about 1 MB fetched and 10 KB of disk per 1 km page.
+onDemandVegetation = false
+# The window's edge in L13 pages, 4..24 (14 = about 15 km square, ~23 MB of video memory).
+vegetationWindowPages = 14
+# No tree-mask bakes or window moves above this height over the ground, km (clutter is not drawn far above it).
+vegetationMaxAltitudeKm = 15.0
+# Per ecotype: the cap under the canopy map (replaces the cap above there; 1 = a full forest keeps every stock tree),
+# or a negative number to leave that ecotype to the other masks (a canopy map cannot see grass).
+vegetationCap = { Tree = 1.0, SmallTree = 1.0, Shrub = 1.0, Grass = -1, Other = 1.0 }
 
 # ---- Buildings (research 06, M7). Visual only: no colliders, nothing in saves. Off in safe mode. ----
 # The merged Starbase set from tools\buildings\merge_buildings.py: OSM footprints, with the fitted LoD2 roofs where

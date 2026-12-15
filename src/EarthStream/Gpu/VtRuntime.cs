@@ -82,6 +82,9 @@ internal static class VtRuntime
     /// <summary>The finest level the camera's selection wants at the nadir this frame, -1 if none.</summary>
     public static int NadirWantedLevel { get; private set; } = -1;
 
+    /// <summary>The camera's height above the game's terrain under it, km (NaN when the camera is not over the body).</summary>
+    public static double CameraHeightKm { get; private set; } = double.NaN;
+
     /// <summary>Settings the EarthStream window may change at run time.</summary>
     public static float Opacity { get => Block.Opacity; set => Block.Opacity = value; }
     public static float LevelBias { get => Block.LevelBias; set => Block.LevelBias = value; }
@@ -198,6 +201,7 @@ internal static class VtRuntime
         {
             using var pumpProbe = FrameProbe.Time(FrameProbe.Section.OnDemandPump);
             OnDemandRuntime.Pump(engine, _source, prefetch);
+            Clutter.VegetationRuntime.Pump(); // last frame's nadir: the window follows the camera
         }
         var tickProbe = FrameProbe.Time(FrameProbe.Section.Tick);
 
@@ -220,6 +224,7 @@ internal static class VtRuntime
                 engine.LastTickMilliseconds, face, NadirLevel(engine, u, v), update.DeferredLoads, engine.Residency.DeferredCount);
             Nadir = new NadirPoint(face, u, v);
             NadirWantedLevel = engine.WantedLevelAt(face, u, v);
+            CameraHeightKm = (cameraCcf.Length() - body!.MeanRadius - (double.IsFinite(view.GroundElevationMeters) ? view.GroundElevationMeters : 0)) / 1000.0;
             PredictorRuntime.AfterTick(engine, update);
         }
         else
@@ -227,6 +232,7 @@ internal static class VtRuntime
             update = engine.TickIdle();
             Nadir = new NadirPoint(-1, 0, 0);
             NadirWantedLevel = -1;
+            CameraHeightKm = double.NaN;
         }
 
         tickProbe.Dispose();

@@ -31,6 +31,9 @@ namespace EarthStream.Clutter;
 /// <item>H3 postfix on <c>GroundClutterPlacementData.BuildEcotypeData</c>: writes the directory handle + 1 and the
 /// ecotype's policy into the UBO's unused <c>TextureHandles.Padding1/2</c>, but only if every placement pipeline of
 /// this build spliced, so render and collision generation always agree. Otherwise it writes nothing: stock.</item>
+/// <item>The on-demand vegetation window (<see cref="VegetationRuntime"/>) is one more, dynamic region: each new window
+/// is uploaded in <see cref="Reapply"/>'s command buffer together with a new directory, before the UBOs that carry the
+/// new directory handle, and the old images are retired.</item>
 /// <item>H4 postfix on <c>GroundClutterPlacementData.Dispose</c>: releases the images with the last user.</item>
 /// <item>Postfix on <c>GroundClutterRenderer.BuildFrameResources</c>: remembers the renderer for the run-time toggle,
 /// which re-uploads the UBOs and regenerates clutter with the game's own debug-UI sequence.</item>
@@ -51,6 +54,10 @@ internal static class ClutterRuntime
     private static WeakReference<GroundClutterRenderer>? _renderer;
     private static bool _installed;
     private static volatile bool _pendingApply;
+    private static readonly object VegetationLock = new();
+    private static ClutterMask? _pendingVegetation;
+    private static bool _vegetationDirty;
+    private static bool _vegetationWanted;
 
     /// <summary>The variants BuildFrameResources compiles: Generate with and without SNAP_TO_MESH, GenerateCollision.</summary>
     private static readonly string[] RequiredVariants =
@@ -65,6 +72,12 @@ internal static class ClutterRuntime
     public static IReadOnlyDictionary<string, ClutterPolicy> CurrentPolicies => Policies;
     public static bool Installed => _installed;
 
+    /// <summary>True when clutter masks are on the GPU and the vegetation window can be shown (H2 has run).</summary>
+    public static bool HasGpu => _gpu != null;
+
+    /// <summary>The vegetation window on the GPU, if any (for the status line).</summary>
+    public static ClutterRegion? VegetationRegion => _gpu?.VegetationRegion;
+
     private static string VariantKey(string id, bool options) => options ? id + "+options" : id;
 
     public static void Install(Harmony harmony, EarthStreamConfig config, string library)
@@ -72,8 +85,9 @@ internal static class ClutterRuntime
         _config = config;
         _library = library;
         Enabled = config.ClutterMask;
+        _vegetationWanted = VegetationRuntime.Wanted(config);
         foreach ((string key, ClutterPolicy p) in config.ClutterPolicies)
-            Policies[key] = p;
+            Policies[key] = p with { VegetationCap = config.VegetationCapFor(key) };
 
         Type placement = typeof(GroundClutterPlacementData);
         MethodInfo? buildPipeline = AccessTools.DeclaredMethod(typeof(ComputePipelineWrapper), nameof(ComputePipelineWrapper.BuildPipeline),
@@ -96,10 +110,12 @@ internal static class ClutterRuntime
         // The masks are small (a few MB deflated); read them now, off the main thread, and wait for them in H2.
         string pyramid = config.PyramidPath;
         IReadOnlyDictionary<string, float> strengths = config.ClutterLayerStrength;
+        // With the vegetation window on, one directory slot stays free for it.
+        int maxStatic = _vegetationWanted ? ClutterDirectory.MaxRegions - 1 : ClutterDirectory.MaxRegions;
         _load = Task.Run(() =>
         {
             var warnings = new List<string>();
-            List<LoadedMask> masks = ClutterMasks.Load(pyramid, warnings, strengths);
+            List<LoadedMask> masks = ClutterMasks.Load(pyramid, warnings, strengths, maxStatic);
             foreach (string w in warnings)
                 Log.Warning("Clutter mask: " + w);
             return masks;
@@ -238,7 +254,14 @@ internal static class ClutterRuntime
             {
                 failure = ex.InnerException?.Message ?? ex.Message;
             }
-            if (masks == null || masks.Count == 0)
+            if ((masks == null || masks.Count == 0) && _vegetationWanted)
+            {
+                // No hand-baked masks (or they failed to load), but the canopy map can still thin the trees.
+                if (failure != null || masks == null)
+                    Log.WarnOnce("clutter-nomasks", $"Clutter mask: the hand-baked masks did not load ({failure ?? "still loading after 20 s"}); only the vegetation window applies.");
+                masks = [];
+            }
+            else if (masks == null || masks.Count == 0)
             {
                 // Wait once per run, not once per placement (each wait would hold the render thread).
                 _loadGaveUp = true;
@@ -248,7 +271,13 @@ internal static class ClutterRuntime
                 return;
             }
             global::Core.Renderer renderer = Program.GetRenderer() ?? throw new InvalidOperationException("no renderer");
-            _gpu = ClutterGpu.Create(renderer, Program.Instance.TextureSystem, masks, stagingPool, commandBuffer);
+            (ClutterMask, float)? vegetation;
+            lock (VegetationLock)
+            {
+                vegetation = _pendingVegetation is { } v ? (v, VegetationStrength) : null;
+                _vegetationDirty = false;
+            }
+            _gpu = ClutterGpu.Create(renderer, Program.Instance.TextureSystem, masks, vegetation, stagingPool, commandBuffer);
             Log.Info($"Clutter masks uploaded: {string.Join(", ", _gpu.Regions.Select(r => $"{r.Name} L{r.Level} {r.Width}x{r.Height} (priority {r.Priority})"))}; "
                      + $"{_gpu.Bytes / 1e6:F1} MB, directory handle {_gpu.DirectoryHandle}.");
         }
@@ -270,6 +299,7 @@ internal static class ClutterRuntime
         if (FailSoft.Disabled) { why = "EarthStream off after an error"; return false; }
         if (!PlanetShaderSwap.IsActive) { why = "Planet.frag is stock, so no imagery is drawn"; return false; }
         if (_gpu == null || _gpu.DirectoryHandle < 0) { why = "no masks on the GPU"; return false; }
+        if (_gpu.Regions.Count == 0) { why = "no mask yet (the vegetation window is still empty)"; return false; }
         foreach (string key in RequiredVariants)
         {
             if (!Spliced.TryGetValue(key, out bool ok) || !ok)
@@ -385,6 +415,24 @@ internal static class ClutterRuntime
             _pendingApply = true;
     }
 
+    /// <summary>The vegetation window's thinning strength: <c>clutterLayerStrength { ondemand_vegetation = x }</c>, default 1.</summary>
+    private static float VegetationStrength =>
+        _config?.ClutterLayerStrength.TryGetValue(Bake.Layers.VegetationLayer.LayerName, out float s) == true ? s : 1f;
+
+    /// <summary>
+    /// A new vegetation window (null = none) from <see cref="VegetationRuntime"/>: uploaded, with a new directory, and
+    /// clutter regenerated at the next GUI frame (or at the clutter renderer's next build when it has none yet).
+    /// </summary>
+    public static void SetVegetationMask(ClutterMask? mask)
+    {
+        lock (VegetationLock)
+        {
+            _pendingVegetation = mask;
+            _vegetationDirty = true;
+        }
+        _pendingApply = true;
+    }
+
     /// <summary>EarthStream switched off after an error: put stock clutter back at the next GUI frame.</summary>
     public static void OnFailSoft() => _pendingApply = true;
 
@@ -429,6 +477,30 @@ internal static class ClutterRuntime
         {
             CommandBuffer commandBuffer = stagingPool.NextCommandBuffer();
             commandBuffer.Begin();
+            // A new vegetation window first: PopulateEcotypeDataBuffer runs H3, which writes the new directory's handle.
+            if (_gpu != null)
+            {
+                ClutterMask? vegetation = null;
+                bool dirty;
+                lock (VegetationLock)
+                {
+                    dirty = _vegetationDirty;
+                    vegetation = _pendingVegetation;
+                    _vegetationDirty = false;
+                }
+                if (dirty)
+                {
+                    try
+                    {
+                        _gpu.SetVegetation(renderer, vegetation is { } v ? (v, VegetationStrength) : null, stagingPool, commandBuffer);
+                    }
+                    catch (Exception ex)
+                    {
+                        // The old window and directory stay; the UBOs below still point at them.
+                        Log.WarnOnce("clutter-vegetation", $"Uploading the vegetation window failed; the previous one stays: {ex.Message}");
+                    }
+                }
+            }
             foreach (ClutterEcotypeRenderData r in renderData)
                 r.PopulateEcotypeDataBuffer(stagingPool, commandBuffer);
             foreach (ClutterEcotypePhysicalData p in physicalData)

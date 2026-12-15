@@ -33,6 +33,44 @@ internal static class ClutterSelfTest
         HookTargets(options, check);
         MaskAddressing(options, check);
         LayerStrength(options, check);
+        Vegetation(options, check);
+    }
+
+    /// <summary>
+    /// The on-demand vegetation tier's keys: shipped off, its keys are not taken for ecotypes, vegetationCap parses
+    /// (negative = skip), and the caps survive the policy word (bits 25..31) next to the stock policy bits.
+    /// </summary>
+    private static void Vegetation(Options options, Action<bool, string> check)
+    {
+        var warnings = new List<string>();
+        EarthStream.Config.EarthStreamConfig c = EarthStream.Config.EarthStreamConfig.Parse(
+            "[EarthStream]\nonDemandVegetation = true\nvegetationWindowPages = 10\nvegetationMaxAltitudeKm = 8\n"
+            + "vegetationCap = { Tree = 0.8, Shrub = -0.5, Grass = 3 }\n", warnings);
+        check(c.OnDemandVegetation && c.VegetationWindowPages == 10 && c.VegetationMaxAltitudeKm == 8
+              && c.VegetationCapFor("tree") == 0.8f && c.VegetationCapFor("Shrub") < 0 && c.VegetationCapFor("Grass") < 0
+              && c.VegetationCapFor("SmallTree") == 1f && c.VegetationCapFor("Unknown") == 1f && warnings.Count == 1
+              && !c.ClutterPolicies.Keys.Any(k => k.Contains("egetation", StringComparison.OrdinalIgnoreCase)),
+            $"vegetation keys parse (Grass = 3 refused with a warning: {warnings.Count}); defaults fill the rest; no ecotype policy from them");
+
+        EarthStream.Config.EarthStreamConfig shipped = EarthStream.Config.EarthStreamConfig.Parse(
+            File.ReadAllText(Path.Combine(options.ModDir, "mod.toml")), warnings = []);
+        check(!shipped.OnDemandVegetation && warnings.Count == 0 && shipped.VegetationCapFor("Grass") < 0 && shipped.VegetationCapFor("Tree") == 1f,
+            "mod.toml ships onDemandVegetation = false, Grass skips the canopy map, Tree keeps a full forest");
+
+        bool packs = true;
+        foreach (ClutterPolicy p in new[]
+                 {
+                     new ClutterPolicy(0.62f, 0.95f, 0.3f, true), new ClutterPolicy(0.62f, 0.95f, 0.3f, true, 0.5f),
+                     new ClutterPolicy(0.15f, 0.45f, 1f, true, -1f), new ClutterPolicy(0.3f, 0.7f, 1f, true, 0f),
+                 })
+        {
+            ClutterPolicy q = ClutterPolicy.Unpack(p.Pack());
+            packs &= q.SkipsVegetation == p.SkipsVegetation && (p.SkipsVegetation || Math.Abs(q.VegetationCap - p.VegetationCap) <= 0.51f / 63f)
+                     && Math.Abs(q.Cap - p.Cap) <= 0.01f && Math.Abs(q.Lo - p.Lo) <= 0.01f && Math.Abs(q.Hi - p.Hi) <= 0.01f;
+        }
+        check(packs && new ClutterPolicy(0.62f, 0.95f, 0.3f, true).Pack() == new ClutterPolicy(0.62f, 0.95f, 0.3f, true, 1f).Pack()
+                    && (new ClutterPolicy(0.62f, 0.95f, 0.3f, true).Pack() >> 25) == 0,
+            "policy word: vegetation cap and skip bit round-trip; the default cap 1 packs exactly as before (bits 25..31 zero)");
     }
 
     /// <summary>

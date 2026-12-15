@@ -254,13 +254,24 @@ internal static class DebugWindow
         if (ImGui.Checkbox("Thin trees/shrubs/grass under imagery", ref on))
             ClutterRuntime.SetEnabled(on); // regenerates clutter on the next frame
         foreach (ClutterRegion r in ClutterRuntime.Regions)
-            ImGui.Text(string.Create(CultureInfo.InvariantCulture, $"  {r.Name}: L{r.Level} {r.Width}x{r.Height} (priority {r.Priority}, strength {r.ClampedStrength:0.##})"));
+            ImGui.Text(string.Create(CultureInfo.InvariantCulture, $"  {r.Name}: L{r.Level} {r.Width}x{r.Height} (priority {r.Priority}, strength {r.ClampedStrength:0.##}{(r.Vegetation ? ", canopy map" : "")})"));
+        bool vegetation = VegetationRuntime.Scheduler != null;
+        if (vegetation)
+            ImGui.Text($"Tree mask on demand: {VegetationRuntime.Status}");
         foreach ((string ecotype, ClutterPolicy p) in ClutterRuntime.CurrentPolicies.OrderBy(kv => kv.Key, StringComparer.Ordinal))
         {
             float cap = p.Cap;
             if (ImGui.SliderFloat($"{ecotype} cap##clutter", ref cap, 0f, 1f))
                 ClutterRuntime.SetPolicy(ecotype, p with { Cap = cap }, regenerate: false);
             if (ImGui.IsItemDeactivatedAfterEdit()) // apply once, on release
+                ClutterRuntime.SetPolicy(ecotype, ClutterRuntime.CurrentPolicies[ecotype], regenerate: true);
+            if (!vegetation || p.SkipsVegetation)
+                continue;
+            // The cap under the canopy map: the share of the stock trees kept where the map has full canopy.
+            float vcap = p.VegetationCap;
+            if (ImGui.SliderFloat($"{ecotype} cap under the canopy map##clutterveg", ref vcap, 0f, 1f))
+                ClutterRuntime.SetPolicy(ecotype, p with { VegetationCap = vcap }, regenerate: false);
+            if (ImGui.IsItemDeactivatedAfterEdit())
                 ClutterRuntime.SetPolicy(ecotype, ClutterRuntime.CurrentPolicies[ecotype], regenerate: true);
         }
     }

@@ -335,6 +335,19 @@
         {"name": "lc39-300m-01", "lat": 28.5949, "lon": -80.6043, "alt": 300, "heading": 180, "pitch": -20},
         {"name": "lc39-300m-02", "lat": 28.5814, "lon": -80.6043, "alt": 300, "heading": 180, "pitch": -20}
       ]
+    },
+    {
+      "name": "vegetation-pads",
+      "description": "On-demand tree mask (step 2 gap, docs/reviews/step2-gap-vegetation.md): deploy with -Set onDemandVegetation=true (and clutterMask, onDemand on). LC-39A and Vandenberg SLC-4E at 1 km (nadir) and 300 m (pitch -25, looking at the pad). Each pose waits for the imagery and vegetation bakes to go idle; the mask is applied a few seconds after (clutter regenerates). Expect: no stock trees on the pads, roads, lagoons or open grass; trees kept in the real woods (LC-39A: along the roads and west of the pad; SLC-4E: the creek lines south-west of the pad). Compare with the same scenario and onDemandVegetation=false. The on-demand status line carries a vegetation part (pages shown, baking, failed).",
+      "sun": { "elevationDeg": 35, "phase": "morning", "lat": 28.6083, "lon": -80.6041, "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
+      "timing": { "settleFrames": 300 },
+      "logOnDemand": true,
+      "poses": [
+        { "name": "lc39a-1km-nadir", "lat": 28.6083, "lon": -80.6041, "alt": 1000, "heading": 0, "pitch": -90, "waitOnDemandIdleSeconds": 120 },
+        { "name": "lc39a-300m-west", "lat": 28.6083, "lon": -80.599, "alt": 300, "heading": 270, "pitch": -25, "waitOnDemandIdleSeconds": 120 },
+        { "name": "slc4e-1km-nadir", "lat": 34.6321, "lon": -120.6106, "alt": 1000, "heading": 0, "pitch": -90, "waitOnDemandIdleSeconds": 120 },
+        { "name": "slc4e-300m-north", "lat": 34.628, "lon": -120.6106, "alt": 300, "heading": 0, "pitch": -25, "waitOnDemandIdleSeconds": 120 }
+      ]
     }
   ]
 }

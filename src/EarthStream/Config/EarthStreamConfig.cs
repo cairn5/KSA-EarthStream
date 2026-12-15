@@ -290,6 +290,39 @@ public sealed record EarthStreamConfig
     /// <summary>No network: only what is already cached shows (a toggle in the on-demand window too).</summary>
     public bool FetchOffline { get; init; }
 
+    /// <summary>
+    /// Tree masks on demand (design 08 §1 vegetation tier): the Meta/WRI canopy height map baked into L13 clutter-mask
+    /// pages (cache group "vegetation") round the camera, fed to the clutter mask as one more region under the hand-baked
+    /// site masks. Needs <see cref="ClutterMask"/> and <see cref="OnDemand"/>. Off by default until an in-game run.
+    /// </summary>
+    public bool OnDemandVegetation { get; init; }
+
+    /// <summary>Edge of the vegetation window in L13 pages (about 1.1 km each): 14 = about 15 km, ~23 MB of VRAM.</summary>
+    public int VegetationWindowPages { get; init; } = 14;
+
+    /// <summary>No vegetation bakes or window moves while the camera is higher than this above the ground, km.</summary>
+    public double VegetationMaxAltitudeKm { get; init; } = 15;
+
+    /// <summary>
+    /// Per ecotype: the cap used under the canopy map instead of the policy's own cap (0..1), or a negative value for an
+    /// ecotype that ignores the canopy map (grass: a canopy map cannot see grass). Ecotypes not listed use "Other".
+    /// mod.toml: vegetationCap = { Tree = 1.0, Grass = -1 }.
+    /// </summary>
+    public IReadOnlyDictionary<string, float> VegetationCaps { get; init; } = DefaultVegetationCaps();
+
+    public static Dictionary<string, float> DefaultVegetationCaps() => new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Tree"] = 1f,
+        ["SmallTree"] = 1f,
+        ["Shrub"] = 1f,
+        ["Grass"] = -1f,
+        [ClutterOtherKey] = 1f,
+    };
+
+    /// <summary>The vegetation cap of an ecotype: its own entry, else "Other", else 1.</summary>
+    public float VegetationCapFor(string ecotype) =>
+        VegetationCaps.TryGetValue(ecotype, out float c) ? c : VegetationCaps.TryGetValue(ClutterOtherKey, out float o) ? o : 1f;
+
     /// <summary>Master switch for the Planet.frag splice. Off = the game stays fully stock.</summary>
     public bool ShaderInjection { get; init; } = true;
 
@@ -533,6 +566,18 @@ public sealed record EarthStreamConfig
                 case "fetchOffline":
                     config = config with { FetchOffline = ReadBool(key, value, config.FetchOffline, warnings) };
                     break;
+                case "onDemandVegetation":
+                    config = config with { OnDemandVegetation = ReadBool(key, value, config.OnDemandVegetation, warnings) };
+                    break;
+                case "vegetationWindowPages":
+                    config = config with { VegetationWindowPages = ReadInt(key, value, config.VegetationWindowPages, 4, 24, warnings) };
+                    break;
+                case "vegetationMaxAltitudeKm":
+                    config = config with { VegetationMaxAltitudeKm = Math.Round(Math.Clamp(ReadFloat(key, value, (float)config.VegetationMaxAltitudeKm, warnings), 1f, 200f), 3) };
+                    break;
+                case "vegetationCap":
+                    config = config with { VegetationCaps = ReadVegetationCaps(key, value, config.VegetationCaps, warnings) };
+                    break;
                 case "buildingsInProbes":
                     config = config with { BuildingsInProbes = ReadBool(key, value, config.BuildingsInProbes, warnings) };
                     break;
@@ -689,6 +734,26 @@ public sealed record EarthStreamConfig
                 result[layer] = (float)x;
             else
                 warnings.Add($"'{key}.{layer}' = {v.SerializedValue} is not a number 0..1; ignored");
+        }
+        return result;
+    }
+
+    private static IReadOnlyDictionary<string, float> ReadVegetationCaps(string key, TomlValue value, IReadOnlyDictionary<string, float> fallback,
+        List<string> warnings)
+    {
+        if (value is not TomlTable table)
+        {
+            warnings.Add($"'{key}' should be an inline table like {{ Tree = 1.0, Grass = -1 }}; keeping the defaults");
+            return fallback;
+        }
+        var result = new Dictionary<string, float>(fallback, StringComparer.OrdinalIgnoreCase);
+        foreach ((string ecotype, TomlValue v) in table)
+        {
+            double? n = v switch { TomlDouble d => d.Value, TomlLong l => l.Value, _ => null };
+            if (n is { } x && double.IsFinite(x) && x <= 1)
+                result[ecotype] = x < 0 ? -1f : (float)x;
+            else
+                warnings.Add($"'{key}.{ecotype}' = {v.SerializedValue} is not a number up to 1 (negative = ignore the canopy map); ignored");
         }
         return result;
     }

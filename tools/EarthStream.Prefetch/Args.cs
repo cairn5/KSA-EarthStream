@@ -8,7 +8,7 @@ public sealed class UsageException(string message) : Exception(message);
 public enum CommandKind { Area, Route, Status, Delete }
 
 /// <summary>A layer the tool can prefetch.</summary>
-public enum LayerChoice { S2, Aerial }
+public enum LayerChoice { S2, Aerial, Vegetation }
 
 /// <summary>Everything a command line says (<see cref="Parser"/>); defaults that depend on the layer are applied later.</summary>
 public sealed record PrefetchArgs
@@ -32,7 +32,7 @@ public sealed record PrefetchArgs
     public string? ModToml { get; init; }
     public bool DryRun { get; init; }
 
-    /// <summary>Delete: "worldcover", "aerials" or "all".</summary>
+    /// <summary>Delete: "worldcover", "aerials", "vegetation" or "all".</summary>
     public string? Group { get; init; }
 
     public double? CacheMaxGB { get; init; }
@@ -46,9 +46,10 @@ public static class Parser
                         [--cache-root <dir>] [--mod-toml <file>] [--dry-run]
         prefetch route  --points "lat,lon;lat,lon;..." --corridor-km <km> [same options as area]
         prefetch status [--cache-root <dir>] [--mod-toml <file>]
-        prefetch delete --group worldcover|aerials|all [--cache-root <dir>] [--mod-toml <file>]
+        prefetch delete --group worldcover|aerials|vegetation|all [--cache-root <dir>] [--mod-toml <file>]
         Other options: --cache-max-gb <n> (page cache cap, default from mod.toml or 20), --threads <n> (bake threads, default 4).
-        Layers: s2 = Sentinel-2 (L5..L12, the default), aerial = NOAA/NAIP aerials (L11..L18; up to L16 unless --max-level is given).
+        Layers: s2 = Sentinel-2 (L5..L12, the default), aerial = NOAA/NAIP aerials (L11..L18; up to L16 unless --max-level is given),
+        vegetation = the tree mask from the Meta/WRI canopy height map (L13 only; baked whatever the level options).
         Exit codes: 0 done, 1 bad command line, 2 cache in use by another process, 3 cache cap reached, 4 some pages failed, 130 stopped.
         """;
 
@@ -114,9 +115,9 @@ public static class Parser
             case CommandKind.Delete:
                 Reject(values, "delete", "--lat", "--lon", "--radius-km", "--points", "--corridor-km", "--min-level", "--max-level", "--layers");
                 if (dryRun) throw new UsageException("--dry-run does not apply to delete");
-                string group = (values.GetValueOrDefault("--group") ?? throw new UsageException("delete needs --group worldcover|aerials|all")).ToLowerInvariant();
-                if (group is not ("worldcover" or "aerials" or "all"))
-                    throw new UsageException($"unknown group '{group}' (worldcover, aerials or all)");
+                string group = (values.GetValueOrDefault("--group") ?? throw new UsageException("delete needs --group worldcover|aerials|vegetation|all")).ToLowerInvariant();
+                if (group is not ("worldcover" or "aerials" or "vegetation" or "all"))
+                    throw new UsageException($"unknown group '{group}' (worldcover, aerials, vegetation or all)");
                 return result with { Group = group };
         }
 
@@ -181,7 +182,8 @@ public static class Parser
             {
                 "s2" or "sentinel2" or "sentinel-2" => LayerChoice.S2,
                 "aerial" or "aerials" => LayerChoice.Aerial,
-                _ => throw new UsageException($"unknown layer '{part}' (s2 or aerial)"),
+                "vegetation" or "trees" or "canopy" => LayerChoice.Vegetation,
+                _ => throw new UsageException($"unknown layer '{part}' (s2, aerial or vegetation)"),
             };
             if (!list.Contains(l)) list.Add(l);
         }

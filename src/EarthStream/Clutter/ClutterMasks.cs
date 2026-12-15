@@ -3,8 +3,11 @@ using EarthStream.Core.Packs;
 
 namespace EarthStream.Clutter;
 
-/// <summary>One loaded mask with the layer it belongs to and its thinning strength (0..1).</summary>
-internal sealed record LoadedMask(string Layer, int Priority, string File, ClutterMask Mask, float Strength = 1f);
+/// <summary>
+/// One loaded mask with the layer it belongs to and its thinning strength (0..1). <paramref name="Window"/>: a hand-baked
+/// site window (clutter.json "window"), kept above the on-demand canopy map in the directory.
+/// </summary>
+internal sealed record LoadedMask(string Layer, int Priority, string File, ClutterMask Mask, float Strength = 1f, bool Window = false);
 
 /// <summary>
 /// Finds and reads the clutter masks of every albedo layer under the pyramid folder (format.md §3b):
@@ -18,7 +21,9 @@ internal static class ClutterMasks
     /// "strength", else 1. <paramref name="strengthOverrides"/> (mod.toml clutterLayerStrength, by layer name) win over
     /// both, for every mask of that layer.
     /// </summary>
-    public static List<LoadedMask> Load(string pyramid, List<string> warnings, IReadOnlyDictionary<string, float>? strengthOverrides = null)
+    /// <param name="maxRegions">Most masks kept (the directory's slots, less one when the vegetation window needs one).</param>
+    public static List<LoadedMask> Load(string pyramid, List<string> warnings, IReadOnlyDictionary<string, float>? strengthOverrides = null,
+        int maxRegions = ClutterDirectory.MaxRegions)
     {
         var found = new List<LoadedMask>();
         if (!Directory.Exists(pyramid))
@@ -47,14 +52,14 @@ internal static class ClutterMasks
             float o = 1f;
             bool overridden = strengthOverrides != null
                 && (strengthOverrides.TryGetValue(name, out o) || strengthOverrides.TryGetValue(Path.GetFileName(dir), out o));
-            ClutterSidecar sidecar = overridden ? ClutterSidecar.Default : ReadSidecar(Path.Combine(dir, ClutterSidecar.FileName), warnings);
+            ClutterSidecar sidecar = ReadSidecar(Path.Combine(dir, ClutterSidecar.FileName), warnings);
             foreach (string file in Directory.EnumerateFiles(dir, "*" + ClutterMask.Extension).Order(StringComparer.OrdinalIgnoreCase))
             {
                 try
                 {
                     string fileName = Path.GetFileName(file);
                     float strength = overridden ? o : sidecar.StrengthOf(fileName);
-                    found.Add(new LoadedMask(name, info.Priority, fileName, ClutterMask.Read(file), strength));
+                    found.Add(new LoadedMask(name, info.Priority, fileName, ClutterMask.Read(file), strength, sidecar.IsWindow(fileName)));
                 }
                 catch (Exception ex)
                 {
@@ -66,10 +71,11 @@ internal static class ClutterMasks
         // mask; the directory holds at most 8.
         found = found.OrderByDescending(m => m.Priority).ThenBy(m => m.Layer, StringComparer.Ordinal)
             .ThenByDescending(m => m.Mask.Level).ThenBy(m => m.File, StringComparer.Ordinal).ToList();
-        if (found.Count > ClutterDirectory.MaxRegions)
+        maxRegions = Math.Clamp(maxRegions, 0, ClutterDirectory.MaxRegions);
+        if (found.Count > maxRegions)
         {
-            warnings.Add($"{found.Count} masks found; only the {ClutterDirectory.MaxRegions} highest-priority ones are used");
-            found = found.Take(ClutterDirectory.MaxRegions).ToList();
+            warnings.Add($"{found.Count} masks found; only the {maxRegions} highest-priority ones are used");
+            found = found.Take(maxRegions).ToList();
         }
         return found;
     }
