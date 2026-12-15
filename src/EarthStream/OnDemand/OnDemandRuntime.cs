@@ -422,6 +422,7 @@ internal static class OnDemandRuntime
                 return "ok";
             }
             if (c.Equals("probe:end", StringComparison.OrdinalIgnoreCase)) return FrameProbe.EndCapture();
+            if (c.StartsWith("arenatest:", StringComparison.OrdinalIgnoreCase)) return Buildings.MeshArenaTest.Command(c["arenatest:".Length..].Trim());
             return $"unknown command '{command}'";
         }
         catch (Exception ex)

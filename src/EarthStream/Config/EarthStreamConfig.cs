@@ -142,6 +142,12 @@ public sealed record EarthStreamConfig
     /// <summary>Use the set's site atlas (materials\materials.json, M7b) when it has one; false = the plain M7a material.</summary>
     public bool BuildingsMaterials { get; init; } = true;
 
+    /// <summary>MB of the game's shared mesh memory reserved at load for meshes made at run time (design 11 §3); 0 = none.</summary>
+    public int MeshArenaMB { get; init; }
+
+    /// <summary>Draw the made-up city that stress-tests the mesh arena (development only; needs meshArenaMB).</summary>
+    public bool MeshArenaTest { get; init; }
+
     /// <summary>The slab KSAStarship puts at "Starbase OLM A": its three ground pieces (not the floodlight masts).</summary>
     public static readonly IReadOnlyList<string> DefaultHideGroundObjects =
         ["KSAStarbasePad_Subpart_BaseEdge", "KSAStarbasePad_Subpart_BaseTileA", "KSAStarbasePad_Subpart_BaseTileB"];
@@ -591,6 +597,12 @@ public sealed record EarthStreamConfig
                     break;
                 case "buildingsInProbes":
                     config = config with { BuildingsInProbes = ReadBool(key, value, config.BuildingsInProbes, warnings) };
+                    break;
+                case "meshArenaMB":
+                    config = config with { MeshArenaMB = (int)Math.Clamp(ReadFloat(key, value, config.MeshArenaMB, warnings), 0f, 512f) };
+                    break;
+                case "meshArenaTest":
+                    config = config with { MeshArenaTest = ReadBool(key, value, config.MeshArenaTest, warnings) };
                     break;
                 case "buildingsMaterials":
                     config = config with { BuildingsMaterials = ReadBool(key, value, config.BuildingsMaterials, warnings) };

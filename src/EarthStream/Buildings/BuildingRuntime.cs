@@ -34,6 +34,7 @@ internal static class BuildingRuntime
     private const double SiteGateM = 60_000;        // nothing is drawn beyond this distance from the site origin
     private const double SampleGateM = 200_000;     // terrain sampling starts within this distance
     private const double NoFrustumCullM = 2_000;    // near tiles are never frustum-culled: their shadows fall into view
+    private const int ArenaSlots = 256;
     private const int SamplesPerFrame = 300;
     private const int ReadyWarnFrames = 600;
     private const double PadClearanceMarginM = 5.0;
@@ -137,6 +138,7 @@ internal static class BuildingRuntime
             return;
         }
 
+        MeshArenaTest.Configure(config);
         _set = set;
         _lod = new BuildingLodSettings(
             config.BuildingsLod0M > 0 ? config.BuildingsLod0M : set.Lod.Lod0MaxM,
@@ -156,6 +158,7 @@ internal static class BuildingRuntime
     {
         try
         {
+            MeshArena.Shutdown();
             _harmony?.UnpatchAll(HarmonyId);
         }
         catch (Exception ex)
@@ -180,6 +183,8 @@ internal static class BuildingRuntime
             return;
         try
         {
+            if (_config.MeshArenaMB > 0)
+                MeshArena.Reserve(_config.MeshArenaMB, ArenaSlots, MakeMaterial("EarthStream_Arena"));
             LoadMeshes(_set);
         }
         catch (Exception ex)
@@ -326,6 +331,7 @@ internal static class BuildingRuntime
         {
             if (__instance.Id != _config.Body)
                 return;
+            MeshArenaTest.Frame(__instance, viewport, frameIndex);
             Frame(__instance, viewport, frameIndex);
         }
         catch (Exception ex)
@@ -428,7 +434,7 @@ internal static class BuildingRuntime
     /// east, north (rotated planet-fixed → planet-centred ecliptic) and the base point relative to the camera, in
     /// double, then packed to float. No terrain is sampled per frame.
     /// </summary>
-    private static float4x4 ModelMatrix(Celestial body, Camera camera, doubleQuat ccf2Cce, SurfaceFrame f)
+    internal static float4x4 ModelMatrix(Celestial body, Camera camera, doubleQuat ccf2Cce, SurfaceFrame f)
     {
         double3 up = ToD(f.Up).Transform(ccf2Cce);
         double3 east = ToD(f.East).Transform(ccf2Cce);
