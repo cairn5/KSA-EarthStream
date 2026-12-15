@@ -356,6 +356,7 @@ public sealed class PageBaker : IDisposable
     {
         if (req.Bands.Count != 3) throw new ArgumentException($"{req.Name}: three channels expected");
         if (req.Files.Count != 1 && req.Files.Count != req.Bands.Count) throw new ArgumentException($"{req.Name}: one file, or one file per channel");
+        if (req.AlphaBand != null && req.Files.Count != 1) throw new ArgumentException($"{req.Name}: an alpha band needs a single file");
         var files = await Task.WhenAll(req.Files.Select(f => OpenFileAsync(f, ct))).ConfigureAwait(false);
         if (files.Any(f => f == null)) return null;
         var cogs = files.Select(f => f!).ToArray();
@@ -373,6 +374,8 @@ public sealed class PageBaker : IDisposable
             if (req.Encoding == SampleEncoding.Srgb8 && f.FullResolution.SampleType != SampleType.UInt8)
                 throw new InvalidDataException($"{f.Source.Id}: sRGB8 source with {f.FullResolution.SampleType} samples");
         }
+        if (req.AlphaBand is { } ab && (ab < 0 || ab >= first.FullResolution.SamplesPerPixel))
+            throw new InvalidDataException($"{first.Source.Id}: alpha band {ab} of {first.FullResolution.SamplesPerPixel}");
         int epsg = req.Epsg ?? first.Epsg ?? throw new InvalidDataException($"{first.Source.Id}: no EPSG code and none given");
         var transform = first.FullResolution.Transform ?? throw new InvalidDataException($"{first.Source.Id}: not georeferenced");
         return new OpenRaster(req, cogs, new Georef(epsg, req.Shift, req.Epoch), transform);
@@ -443,6 +446,7 @@ public sealed class PageBaker : IDisposable
                     if (nd is { } ndv && v == ndv) { valid = false; ndCount++; }
                 }
                 if (req.NoDataAllChannels) valid = ndCount < 3;
+                if (req.AlphaBand is { } ab) valid = Sample(bufs[0], (y - y0) * w + (x - x0), ab) > 0;
                 int o = ((y - p.RowLo) * ww + (x - p.ColLo)) * 4;
                 if (!valid) continue; // zeros: transparent
                 any = true;

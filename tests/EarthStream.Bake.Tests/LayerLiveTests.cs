@@ -191,6 +191,19 @@ public static class LayerLiveTests
         new("s2_jorat_L9", "s2", 9, 46.58, 6.70, 1),
         new("s2_jorat_L10", "s2", 10, 46.58, 6.70, 1),
         new("s2_jorat_L11", "s2", 11, 46.58, 6.70, 1),
+        // Gap aerials (docs/reviews/step2-gap-aerials.md): NOAA ERI at the Cape and Vandenberg, LINZ at Mahia.
+        new("aerial_lc39a_L16", "aerial", 16, 28.6083, -80.6041, 0),
+        new("aerial_lc39a_L17", "aerial", 17, 28.6083, -80.6041, 0),
+        new("aerial_lc39a_L18", "aerial", 18, 28.6083, -80.6041, 0),
+        new("aerial_slc40_L16", "aerial", 16, 28.5621, -80.5772, 0),
+        new("aerial_slc40_L17", "aerial", 17, 28.5621, -80.5772, 0),
+        new("aerial_slc40_L18", "aerial", 18, 28.5621, -80.5772, 0),
+        new("aerial_slc4e_L16", "aerial", 16, 34.6321, -120.6106, 0),
+        new("aerial_slc4e_L17", "aerial", 17, 34.6321, -120.6106, 0),
+        new("aerial_slc4e_L18", "aerial", 18, 34.6321, -120.6106, 0),
+        new("aerial_mahia_L16", "aerial", 16, -39.2615, 177.8649, 0),
+        new("aerial_mahia_L17", "aerial", 17, -39.2615, 177.8649, 0),
+        new("aerial_mahia_L18", "aerial", 18, -39.2615, 177.8649, 0),
     ];
 
     [Test]
@@ -236,7 +249,7 @@ public static class LayerLiveTests
                             }
                             foreach (var s in r?.Sources ?? [])
                                 for (int t = 0; t < s.Alpha.Length; t++)
-                                    if (s.Alpha[t] > 0.5f && s.Source.StartsWith("Noaa", StringComparison.Ordinal)) gains.Add(0.2126f * s.Gain[t * 3] + 0.7152f * s.Gain[t * 3 + 1] + 0.0722f * s.Gain[t * 3 + 2]);
+                                    if (s.Alpha[t] > 0.5f && s.Source != "naip") gains.Add(0.2126f * s.Gain[t * 3] + 0.7152f * s.Gain[t * 3 + 1] + 0.0722f * s.Gain[t * 3 + 2]);
                     }
                     else top = ctx.GetPageAsync(s2.Name, k, default).GetAwaiter().GetResult()?.Rgba;
                     // Sentinel-2 under the page: its own page, or its L12 ancestor resampled to these texels.
@@ -245,7 +258,7 @@ public static class LayerLiveTests
                     if (under != null) File.WriteAllBytes(Path.Combine(dir, $"under_{k.X}_{k.Y}.rgba"), under);
                     manifest.Add(new { face = k.Face, level = k.Level, x = k.X, y = k.Y, top = top != null, under = under != null });
                 }
-            string gainText = gains.Count > 0 ? $"NOAA median luminance gain {Median(gains):F3} (p10 {Pct(gains, 0.1):F3}, p90 {Pct(gains, 0.9):F3}) over {gains.Count} texels" : "";
+            string gainText = gains.Count > 0 ? $"finest-source median luminance gain {Median(gains):F3} (p10 {Pct(gains, 0.1):F3}, p90 {Pct(gains, 0.9):F3}) over {gains.Count} texels" : "";
             gainText += string.Concat(srcAlpha.Select(kv => $"; mean alpha {kv.Key} {kv.Value.Sum / kv.Value.N:F3}"));
             File.WriteAllText(Path.Combine(dir, "manifest.json"), JsonSerializer.Serialize(new { area.Name, area.Layer, area.Level, area.Lat, area.Lon, pages = manifest, gain = gainText }));
             Console.WriteLine($"      {area.Name}: {sw.ElapsedMilliseconds} ms; fetched so far {(fetcher.DiskCacheBytesUsed - disk0) / 1e6:F1} MB new in the cache; {gainText}");

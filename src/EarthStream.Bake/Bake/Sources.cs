@@ -40,7 +40,13 @@ public sealed record RasterRequest(string Name, IReadOnlyList<string> Files, IRe
     /// <summary>CRS of the raster. Null: the file's own EPSG code.</summary>
     public int? Epsg { get; init; }
 
-    /// <summary>Datum shift from page lat/lon (WGS84) to the raster's datum; only for NAD83 sources.</summary>
+    /// <summary>
+    /// 0-based band holding an alpha mask (NOAA ERI, LINZ): a pixel is data when it is above 0 there, whatever
+    /// <see cref="NoData"/> says. Single-file rasters only. Null: no alpha band.
+    /// </summary>
+    public int? AlphaBand { get; init; }
+
+    /// <summary>Datum shift from page lat/lon (WGS84) to the raster's datum: NAD83 or NZGD2000 sources.</summary>
     public DatumShift Shift { get; init; } = DatumShift.None;
 
     /// <summary>Decimal year of the imagery, for a time-dependent <see cref="Shift"/>.</summary>

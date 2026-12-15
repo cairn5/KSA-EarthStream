@@ -149,8 +149,10 @@ public sealed class CogFile
             RasterBuffer.Fill(buf, lv.NoDataSample);
             return buf;
         }
-        if (lv.Compression is not (TiffCompression.None or TiffCompression.Lzw or TiffCompression.Deflate or TiffCompression.AdobeDeflate))
-            throw new NotSupportedException($"{Source.Id}: TIFF compression {(int)lv.Compression} ({lv.Compression}) is not supported; only none (1), LZW (5) and DEFLATE (8, 32946) are");
+        if (lv.Compression is not (TiffCompression.None or TiffCompression.Lzw or TiffCompression.Deflate or TiffCompression.AdobeDeflate or TiffCompression.WebP))
+            throw new NotSupportedException($"{Source.Id}: TIFF compression {(int)lv.Compression} ({lv.Compression}) is not supported; only none (1), LZW (5), DEFLATE (8, 32946) and WebP (50001: lossless VP8L, lossy VP8 key frames) are");
+        if (lv.Compression == TiffCompression.WebP && (bps != 1 || (lv.Planar != TiffPlanar.Chunky && samples > 1)))
+            throw new NotSupportedException($"{Source.Id}: WebP tiles must be 8-bit and pixel-interleaved");
         if (lv.Predictor is not (1 or 2 or 3))
             throw new NotSupportedException($"{Source.Id}: TIFF predictor {lv.Predictor} is not supported");
         if (lv.Predictor == 3 && !lv.SampleType.IsFloat())
@@ -161,7 +163,12 @@ public sealed class CogFile
         if (raw.Length < count) throw new InvalidDataException($"{Source.Id}: L{lv.Index} chunk {chunk} at {offset} (+{count}) is past the end of the file");
 
         int produced;
-        try { produced = Codecs.Decompress(lv.Compression, raw, buf); }
+        try
+        {
+            produced = lv.Compression == TiffCompression.WebP
+                ? WebP.Decode(raw.Span, buf, lv.TileWidth, lv.TileHeight, samples)
+                : Codecs.Decompress(lv.Compression, raw, buf);
+        }
         catch (InvalidDataException e) { throw new InvalidDataException($"{Source.Id}: L{lv.Index} chunk {chunk}: {e.Message}", e); }
 
         int validRows = Math.Min(lv.TileHeight, lv.Height - tileY * lv.TileHeight);
