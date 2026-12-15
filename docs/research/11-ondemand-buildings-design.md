@@ -48,7 +48,7 @@ The data we host must be offered under ODbL. The mod's code stays MIT.
 
 ## 2. Roads
 
-**A new imagery layer, no new drawing code.** Roads are baked as ordinary ground pages that are transparent except on the road. The existing compositor puts them over the layer below.
+**A new imagery layer, no new drawing code.** Roads are baked as ordinary ground pages that are transparent except on the road. The existing compositor (`CoverageFillSource`) already fills the transparent parts of a page from a coarser layer below [V]. It also splits layers into base and detail, with the shader joining the two; which side roads belong on is settled in this step.
 
 - **Priority 60:** above Sentinel-2 (50), below the aerials (100). Where an aerial page exists it covers the road layer, so the photo wins (F3) without a special rule.
 - **Levels L12 to L17** (texels of 13 m to 0.4 m at a face centre). Sentinel-2 stops at L12, so close up this gives sharp roads over blurred ground.
@@ -117,7 +117,7 @@ Our own site sets (Starbase today) win inside their area, and KSAStarship's excl
 
 ## 4. Plants from the photo
 
-Today a canopy map with one threshold decides where stock trees stand. Two changes, both in the existing mask page (which has spare channels):
+Today a canopy map with one threshold decides where stock trees stand. Two changes to the existing mask page. The page has a spare channel [V]; the mask image on the graphics card holds only two, so it has to be widened:
 
 1. **Height classes from Meta's map:** 0.3-1 m scrub, 1-3 m shrub, 3-8 m small tree, over 8 m tree. Each thins a different stock plant type.
 2. **Position from the photo:** within a canopy cell, greenness and texture of the aerial or Sentinel-2 page decide where plants stand. NAIP's infrared band is used where the file has it.
