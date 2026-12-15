@@ -145,6 +145,9 @@ public sealed record EarthStreamConfig
     /// <summary>Buildings from map data anywhere on Earth, made while the game runs (design 11 §3). Needs onDemand and meshArenaMB.</summary>
     public bool OnDemandBuildings { get; init; } = true;
 
+    /// <summary>Roofs of on-demand buildings show the aerial photo where there is one; false = palette colours everywhere.</summary>
+    public bool PhotoRoofs { get; init; } = true;
+
     /// <summary>MB of the game's shared mesh memory reserved at load for meshes made at run time (design 11 §3); 0 = none.</summary>
     public int MeshArenaMB { get; init; } = 96;
 
@@ -650,6 +653,9 @@ public sealed record EarthStreamConfig
                     break;
                 case "onDemandBuildings":
                     config = config with { OnDemandBuildings = ReadBool(key, value, config.OnDemandBuildings, warnings) };
+                    break;
+                case "photoRoofs":
+                    config = config with { PhotoRoofs = ReadBool(key, value, config.PhotoRoofs, warnings) };
                     break;
                 case "meshArenaMB":
                     config = config with { MeshArenaMB = (int)Math.Clamp(ReadFloat(key, value, config.MeshArenaMB, warnings), 0f, 512f) };

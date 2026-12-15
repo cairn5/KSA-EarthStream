@@ -63,7 +63,7 @@ Design: `docs/research/11-ondemand-buildings-design.md`. Notes: `docs/reviews/st
 | Buildings | Built and tested offline, **not flown yet**. |
 | Dense plants | Built and tested offline, **not flown yet**. |
 | Night lights | Built and tested offline on NASA's 2016 map, **not flown yet**. |
-| Photo roofs | Next. |
+| Photo roofs | Built and tested offline, **not flown yet**. |
 | AI model | After that: first judge from flights whether it is needed. |
 
 **Where to test** (Oliver, 15 Dec): the game's own launch sites (LC-39A, Vandenberg, Starbase, Kourou, Mahia, Baikonur), London for a dense city, Houston for a spread-out one.

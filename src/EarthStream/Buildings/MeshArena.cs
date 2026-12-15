@@ -35,12 +35,17 @@ internal static class MeshArena
     public sealed class Block
     {
         internal Slot Slot = null!;
+        internal Slot? RoofSlot;
         internal MeshVertex[] Vertices = [];
         internal uint[] Indices = [];
         internal long VertexAt, IndexAt, Copied, RetiredAt;
         public BlockState State { get; internal set; }
         /// <summary>Adds instances of this block; valid only while <see cref="State"/> is Live.</summary>
         public PartModel Model => Slot.Model;
+        /// <summary>The roofs, when the block was added with them apart; null = they are in <see cref="Model"/>.</summary>
+        public PartModel? Roofs => RoofSlot?.Model;
+        /// <summary>The texture the roofs are drawn with from this frame on.</summary>
+        public int RoofTexture { set => SetHandle!(RoofSlot!.Texture!, value); }
         public long Bytes { get; internal set; }
     }
 
@@ -49,12 +54,14 @@ internal static class MeshArena
         public required PartModel Model;
         public required DeviceMeshInterleaved Mesh;
         public required MeshReference Reference;
+        public TextureReference? Texture; // roof slots: the slot's own, its handle set by whoever draws
     }
 
     private static Harmony? _harmony;
     private static long _vertexBase, _indexBase;
     private static RangeAllocator? _vertices, _indices;
-    private static readonly Stack<Slot> FreeSlots = new();
+    private static readonly Stack<Slot> FreeSlots = new(), FreeRoofSlots = new();
+    private static Action<TextureReference, int>? SetHandle;
     private static readonly Queue<Block> Uploads = new();
     private static readonly Queue<Block> Retired = new();
     private static BufferEx[]? _staging;
@@ -72,7 +79,8 @@ internal static class MeshArena
     /// Reserves the space and makes the slots. Only from a <c>ModLibrary.Bind</c> prefix: later the shared buffers have
     /// their final size. False (and nothing reserved) when the game is past that point or has changed.
     /// </summary>
-    public static bool Reserve(int megabytes, int slots, PbrMaterialReference material)
+    /// <param name="roof">The material of roofs with a texture of their own; null = none.</param>
+    public static bool Reserve(int megabytes, int slots, PbrMaterialReference material, PbrMaterialReference? roof = null)
     {
         if (_vertices != null || megabytes <= 0) return _vertices != null;
         if (DeviceMeshInterleaved.Shared.IsBuilt)
@@ -93,7 +101,29 @@ internal static class MeshArena
         // The draw command counts in whole vertices and indices, so the space starts on a multiple of each.
         _vertexBase = Claim(ref DeviceMeshInterleaved.Shared.RunningVertexBufferSize, vertices.Capacity, MeshVertex.Size);
         _indexBase = Claim(ref DeviceMeshInterleaved.Shared.RunningIndexBufferSize, indices.Capacity, sizeof(uint));
-        for (int i = 0; i < slots; i++) FreeSlots.Push(MakeSlot(i, material));
+        for (int i = 0; i < slots; i++) FreeSlots.Push(MakeSlot($"EarthStream_Arena{i}", material));
+        if (roof != null)
+        {
+            MethodInfo? setter = AccessTools.PropertySetter(typeof(TextureReference), nameof(TextureReference.BindlessHandle));
+            if (setter == null) Log.Warning("Mesh arena: TextureReference.BindlessHandle has no setter in this game build; no photo roofs.");
+            else
+            {
+                SetHandle = AccessTools.MethodDelegate<Action<TextureReference, int>>(setter);
+                for (int i = 0; i < slots; i++)
+                {
+                    var texture = new TextureReference { Id = $"EarthStream_RoofPhoto{i}" };
+                    Slot slot = MakeSlot($"EarthStream_ArenaRoof{i}", new PbrMaterialReference
+                    {
+                        Id = $"EarthStream_Roof{i}",
+                        DiffuseReference = new DataReference<TextureReference> { Value = texture },
+                        NormalReference = roof.NormalReference,
+                        PBRMap = roof.PBRMap,
+                    });
+                    slot.Texture = texture;
+                    FreeRoofSlots.Push(slot);
+                }
+            }
+        }
         _harmony = new Harmony(HarmonyId);
         _harmony.Patch(preRender, prefix: new HarmonyMethod(typeof(MeshArena), nameof(OnPreRenderPrefix)));
         (_vertices, _indices) = (vertices, indices);
@@ -120,7 +150,10 @@ internal static class MeshArena
         }
     }
 
-    private static Slot MakeSlot(int i, PbrMaterialReference material)
+    /// <summary>Roofs can be drawn with a texture of their own.</summary>
+    public static bool HasRoofs => SetHandle != null;
+
+    private static Slot MakeSlot(string id, PbrMaterialReference material)
     {
         // Not built by its constructor: that wants host vertices and would claim space of its own.
         var mesh = (DeviceMeshInterleaved)RuntimeHelpers.GetUninitializedObject(typeof(DeviceMeshInterleaved));
@@ -128,10 +161,10 @@ internal static class MeshArena
         mesh.VertexStride = ByteSize.Of(MeshVertex.Size);
         mesh.IndicesStride = ByteSize.Of(sizeof(uint));
         mesh.IndexType = VkIndexType.UInt32;
-        var reference = new MeshReference { Id = $"EarthStream_Arena{i}", Simple = false, Interleaved = true, DeviceMeshesInterleaved = [mesh] };
+        var reference = new MeshReference { Id = id, Simple = false, Interleaved = true, DeviceMeshesInterleaved = [mesh] };
         var template = new PartModelModule.Template
         {
-            Key = $"EarthStream_Arena{i}", // before anything reads Hash
+            Key = id, // before anything reads Hash
             Mesh = new DataReference<MeshReference> { Value = reference },
             Material = new DataReference<PbrMaterialReference> { Value = material },
             RayTracing = PartModelModule.RaytracingMode.Disabled,
@@ -145,8 +178,11 @@ internal static class MeshArena
     /// The arrays are read until the block is live and must not change.
     /// </summary>
     /// <param name="radius">Largest distance of a vertex from the block's origin, for shadow culling.</param>
-    public static Block? TryAdd(MeshVertex[] vertices, uint[] indices, double radius)
+    /// <param name="roofStart">Index from which on the triangles are roofs with a texture of their own; -1 = none.</param>
+    public static Block? TryAdd(MeshVertex[] vertices, uint[] indices, double radius, int roofStart = -1)
     {
+        bool roofs = roofStart >= 0 && roofStart < indices.Length;
+        if (roofs && FreeRoofSlots.Count == 0) return null;
         if (!Ready || FreeSlots.Count == 0 || indices.Length == 0) return null;
         long v = _vertices!.Allocate((long)vertices.Length * MeshVertex.Size);
         if (v < 0) return null;
@@ -157,19 +193,27 @@ internal static class MeshArena
             return null;
         }
         Slot slot = FreeSlots.Pop();
-        slot.Mesh.VerticesOffset = ByteSize.Of(_vertexBase + v);
-        slot.Mesh.VerticesSize = ByteSize.Of((long)vertices.Length * MeshVertex.Size);
-        slot.Mesh.IndicesOffset = ByteSize.Of(_indexBase + n);
-        slot.Mesh.IndicesSize = ByteSize.Of((long)indices.Length * sizeof(uint));
-        slot.Mesh.IndexCount = indices.Length;
-        slot.Reference.BoundingSphereRadius = slot.Reference.BoundsRadius = radius;
+        Slot? roofSlot = roofs ? FreeRoofSlots.Pop() : null;
+        int walls = roofs ? roofStart : indices.Length;
+        Point(slot, 0, walls);
+        if (roofSlot != null) Point(roofSlot, walls, indices.Length - walls);
         var block = new Block
         {
-            Slot = slot, Vertices = vertices, Indices = indices, VertexAt = v, IndexAt = n,
+            Slot = slot, RoofSlot = roofSlot, Vertices = vertices, Indices = indices, VertexAt = v, IndexAt = n,
             Bytes = (long)vertices.Length * MeshVertex.Size + (long)indices.Length * sizeof(uint),
         };
         Uploads.Enqueue(block);
         return block;
+
+        void Point(Slot to, int first, int count)
+        {
+            to.Mesh.VerticesOffset = ByteSize.Of(_vertexBase + v);
+            to.Mesh.VerticesSize = ByteSize.Of((long)vertices.Length * MeshVertex.Size);
+            to.Mesh.IndicesOffset = ByteSize.Of(_indexBase + n + (long)first * sizeof(uint));
+            to.Mesh.IndicesSize = ByteSize.Of((long)count * sizeof(uint));
+            to.Mesh.IndexCount = count;
+            to.Reference.BoundingSphereRadius = to.Reference.BoundsRadius = radius;
+        }
     }
 
     /// <summary>Takes a block away; the caller must not add instances of it again.</summary>
@@ -190,6 +234,7 @@ internal static class MeshArena
         try
         {
             Record(commandBuffer, frameIndex);
+            RoofTextures.Record(commandBuffer, frameIndex);
         }
         catch (Exception ex)
         {
@@ -209,6 +254,7 @@ internal static class MeshArena
             _vertices!.Free(old.VertexAt);
             _indices!.Free(old.IndexAt);
             FreeSlots.Push(old.Slot);
+            if (old.RoofSlot != null) FreeRoofSlots.Push(old.RoofSlot);
         }
         while (Uploads.TryPeek(out Block? gone) && gone.State == BlockState.Retired) Uploads.Dequeue();
         if (!Uploads.TryPeek(out _)) return;

@@ -27,7 +27,11 @@ public sealed record CityBuilding(string Id, IReadOnlyList<LatLon>[] Rings, doub
 }
 
 /// <summary>Triangles of one block, in <see cref="Frame"/> (x up, y east, z north).</summary>
-public sealed record CityBlockMesh(MeshVertex[] Vertices, uint[] Indices, SurfaceFrame Frame, double Radius, int Buildings, int Skipped);
+public sealed record CityBlockMesh(MeshVertex[] Vertices, uint[] Indices, SurfaceFrame Frame, double Radius, int Buildings, int Skipped)
+{
+    /// <summary>Where the roofs begin in <see cref="Indices"/> when they use the tile's photo; -1 = they are in the city texture.</summary>
+    public int RoofStart { get; init; } = -1;
+}
 
 /// <summary>
 /// Turns mapped buildings into one mesh: walls with storeys from a texture band, flat roofs or simple gables, each
@@ -41,25 +45,46 @@ public static class CityMesh
     private const double PixelsPerM = BandRows / (Storeys * StoreyM);
     private const double PlinthM = 8;
 
+    /// <summary>A tile's roof photo reaches this far past the tile on each side, in tiles: roofs overhang it.</summary>
+    public const double RoofMargin = 1.0 / 16;
+
+    /// <summary>A place in the roof photo of a map tile: 0..1, right and down, held at the edge.</summary>
+    public static (double U, double V) RoofTexture(double lat, double lon, int tileX, int tileY)
+    {
+        var (x, y) = CityGrid.Position(lat, lon);
+        return (Math.Clamp((x - tileX + RoofMargin) / (1 + 2 * RoofMargin), 0, 1), Math.Clamp((y - tileY + RoofMargin) / (1 + 2 * RoofMargin), 0, 1));
+    }
+
     /// <param name="centre">The block's middle: its frame stands on the ground there.</param>
     /// <param name="ground">Terrain height over the mean radius at a unit direction, metres.</param>
     /// <param name="roof">Roof colour cell of a building, 0..31.</param>
     /// <param name="minBaseM">Buildings whose ground is lower are under the sea: left out.</param>
+    /// <param name="photoTile">Roofs take their colour from this map tile's photo (<see cref="RoofTexture"/>), as a part of their own.</param>
     /// <returns>Null when the terrain is not there yet.</returns>
     public static CityBlockMesh? Build(IReadOnlyList<CityBuilding> buildings, LatLon centre, double meanRadius,
-        Func<Vec3d, double> ground, Func<CityBuilding, int> roof, double minBaseM = BasePlacement.MinBaseM)
+        Func<Vec3d, double> ground, Func<CityBuilding, int> roof, double minBaseM = BasePlacement.MinBaseM, (int X, int Y)? photoTile = null)
     {
         double middle = ground(SurfaceFrame.DirCcf(centre.Lat, centre.Lon));
         if (!BasePlacement.LandmarkReadyAnyDatum(middle)) return null;
         var frame = SurfaceFrame.At(centre, meanRadius, middle);
         var mesh = new Builder();
+        if (photoTile is { } tile)
+            mesh.Photo = p =>
+            {
+                // Straight down, not along the block's own up: the two differ by metres at a block's edge.
+                var (lat, lon) = CubeMap.DirectionToLatLon(frame.ToCcf(0, p.X, p.Y).Normalized());
+                return RoofTexture(lat, lon, tile.X, tile.Y);
+            };
         int built = 0, skipped = 0;
         foreach (var b in buildings)
         {
             if (Add(mesh, b, frame, meanRadius, middle, ground, roof(b), minBaseM)) built++;
             else skipped++;
         }
-        return new CityBlockMesh([.. mesh.Vertices], [.. mesh.Indices], frame, Math.Sqrt(mesh.RadiusSquared), built, skipped);
+        return new CityBlockMesh([.. mesh.Vertices], [.. mesh.Indices, .. mesh.Roofs], frame, Math.Sqrt(mesh.RadiusSquared), built, skipped)
+        {
+            RoofStart = photoTile == null ? -1 : mesh.Indices.Count,
+        };
     }
 
     private static bool Add(Builder mesh, CityBuilding b, SurfaceFrame frame, double meanRadius, double middle, Func<Vec3d, double> ground, int roof, double minBaseM)
@@ -142,6 +167,9 @@ public static class CityMesh
     {
         public readonly List<MeshVertex> Vertices = [];
         public readonly List<uint> Indices = [];
+        public readonly List<uint> Roofs = [];
+        /// <summary>Set: where a point of a roof is in the tile's photo.</summary>
+        public Func<(double X, double Y), (double U, double V)>? Photo;
         public double RadiusSquared;
 
         /// <summary>A wall from the ground to the eaves, in pieces of at most eight storeys. Returns the texture position at its end.</summary>
@@ -183,7 +211,7 @@ public static class CityMesh
                     var (u, v) = RoofUv(p, roof);
                     Add(height, p, 1, 0, 0, u, v);
                 }
-            foreach (int t in triangles) Indices.Add(o + (uint)t);
+            foreach (int t in triangles) Roofs.Add(o + (uint)t);
         }
 
         /// <summary>Two slopes over a box and the two wall triangles under them; the ridge runs the long way.</summary>
@@ -209,7 +237,7 @@ public static class CityMesh
                     var (u, v) = RoofUv(at, roof);
                     Add(h, at, up, ny, nz, u, v);
                 }
-                Indices.AddRange([o, o + 1, o + 2, o, o + 2, o + 3]);
+                Roofs.AddRange([o, o + 1, o + 2, o, o + 2, o + 3]);
             }
 
             void End((double X, double Y) p, (double X, double Y) q, (double X, double Y) ridge)
@@ -227,8 +255,13 @@ public static class CityMesh
         }
 
         /// <summary>A roof's place in its colour cell: it wanders with the position, so the shader always has a direction.</summary>
-        private static (float U, float V) RoofUv((double X, double Y) p, int roof)
+        private (float U, float V) RoofUv((double X, double Y) p, int roof)
         {
+            if (Photo != null)
+            {
+                var (pu, pv) = Photo(p);
+                return ((float)pu, (float)pv);
+            }
             const double cellW = (double)TextureWidth / RoofColumns, cellH = (double)BandRows / RoofRows;
             double x = (roof % RoofColumns + 0.5) * cellW + Math.Clamp(p.X * 0.015, -0.3 * cellW, 0.3 * cellW);
             double y = RoofBand * BandRows + (roof / RoofColumns + 0.5) * cellH + Math.Clamp(-p.Y * 0.015, -0.3 * cellH, 0.3 * cellH);

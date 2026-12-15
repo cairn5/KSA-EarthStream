@@ -124,6 +124,16 @@ internal static class BuildingMaterials
         return material;
     }
 
+    /// <summary>What the photo roofs share: flat, rough, not metal. Their colour textures are their own.</summary>
+    public static PbrMaterialReference MakeRoof(string folder)
+    {
+        PbrMaterialReference material = BuildingRuntime.MakeMaterial("EarthStream_Roofs");
+        if (AccessTools.PropertySetter(typeof(SerializedId), nameof(SerializedId.Mod)) is { } setMod
+            && LoadFile(Path.Combine(folder, "city_roof_pbr.png"), "EarthStream_city_roof_pbr", "city_roof_pbr.png", 0, 0, setMod) is { } pbr)
+            material.PBRMap = new DataReference<TextureReference> { Value = pbr };
+        return material;
+    }
+
     /// <summary>
     /// Once, before the first building is drawn: every atlas texture must have been bound by <c>ModLibrary.Bind</c>;
     /// if one is not, the material goes back to the default textures for the session.

@@ -179,3 +179,12 @@ Trees have crowns of 8 to 18 m, so a full grid covers about 70 to 75 % of the gr
 - **Not flown.** Brightness, bloom, frame time of the glow term, and the lit windows.
 - The map is from 2016, so Starbase is dark in it. The 2025 map needs our own hosted copy.
 - No lights on water, and none on Earth seen from the Moon.
+
+## 8. Photo roofs (15 Dec)
+
+- Each map tile with aerial photo gets one BC1 texture: 2048 px within 2 km (about 0.8 m a pixel in London's latitude), 512 px out to 8 km. At most 12 and 160 of them, about 60 MB.
+- `RoofPainter` makes it on a bake thread from photo pages the ground has already fetched. Nothing is fetched for a roof. Gaps get the building's palette colour.
+- The roofs are a second part of each block's mesh, with a slot and a texture handle of their own (`MeshArena`, `RoofTextures`). Walls stay as they were.
+- A block is first drawn with palette roofs and made again once its tile has a photo. Tiles with no photo at all (London today) keep palette roofs and use no video memory.
+- Rejected: reading the ground's own page pool in the part shader. That shader draws every rocket part and cannot see our parameter block.
+- A photo is taken at a slight angle, so on tall buildings it can be a few metres off the roof.

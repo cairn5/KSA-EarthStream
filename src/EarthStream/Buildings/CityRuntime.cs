@@ -54,7 +54,7 @@ internal static class CityRuntime
         public long NotBefore;
     }
 
-    private sealed record Placed(MeshArena.Block Mesh, SurfaceFrame Frame, double Radius);
+    private sealed record Placed(MeshArena.Block Mesh, SurfaceFrame Frame, double Radius, bool PaletteRoofs);
 
     private static Harmony? _harmony;
     private static EarthStreamConfig _config = new();
@@ -75,7 +75,7 @@ internal static class CityRuntime
 
     /// <summary>Nothing wanted is still being built or copied (blocks waiting to be tried again do not count). Main thread.</summary>
     public static bool Idle => !Installed || _failed || !Enabled
-        || _order.All(b => b.Empty || (b.Shown != null && b.Coming == null && !b.Stale) || b.NotBefore > Stopwatch.GetTimestamp());
+        || RoofTextures.Settled && _order.All(b => b.Empty || (b.Shown != null && b.Coming == null && !b.Stale) || b.NotBefore > Stopwatch.GetTimestamp());
 
     /// <summary>Must run before the game's <c>ModLibrary.Bind</c>.</summary>
     public static void Install(EarthStreamConfig config, string modDir)
@@ -121,7 +121,9 @@ internal static class CityRuntime
         if (_failed || MeshArena.Ready) return;
         try
         {
-            _failed = !MeshArena.Reserve(_config.MeshArenaMB, Slots, BuildingMaterials.MakeCity(_textures));
+            _failed = !MeshArena.Reserve(_config.MeshArenaMB, Slots, BuildingMaterials.MakeCity(_textures),
+                _config.PhotoRoofs ? BuildingMaterials.MakeRoof(_textures) : null);
+            RoofTextures.On = !_failed && MeshArena.HasRoofs;
             Status = _failed ? "off: no mesh memory (see the log)" : "on";
         }
         catch (Exception ex)
@@ -186,6 +188,11 @@ internal static class CityRuntime
             }
             float4x4 model = BuildingRuntime.ModelMatrix(body, camera, ccf2Cce, shown.Frame);
             shown.Mesh.Model.AddInstance(new PartModel.PerInstanceData { ModelMatrix = model, StateBitFlag = Lit(b.Key, shown.Frame.Up) ? 0 : NoGlow }, viewport, frameIndex);
+            if (shown.Mesh.Roofs is { } roofs && RoofTextures.Handle(b.Key.X, b.Key.Y) is >= 0 and var photo)
+            {
+                shown.Mesh.RoofTexture = photo;
+                roofs.AddInstance(new PartModel.PerInstanceData { ModelMatrix = model, StateBitFlag = NoGlow }, viewport, frameIndex);
+            }
             drawn++;
         }
         if (main) Drawn = drawn;
@@ -220,6 +227,10 @@ internal static class CityRuntime
             Blocks.Remove(b.Key);
         }
         _order = [.. Blocks.Values.Where(b => b.Wanted).OrderBy(b => b.Score)];
+        // Landmark blocks reach farthest, so every tile in use has one; its score is the tile's distance.
+        RoofTextures.Want(_order.Where(b => b.Key.Quarter == CityGrid.Landmarks).Select(b => ((b.Key.X, b.Key.Y), b.Score * LandmarkRangeM)));
+        foreach (Block b in _order) // a photo has come: the roofs are made again to show it
+            if (b.Shown is { } s && b.Coming == null && s.PaletteRoofs && RoofTextures.Handle(b.Key.X, b.Key.Y) >= 0) b.Stale = true;
 
         // The ground may have changed under a block (heights that arrived since): look at one block a turn.
         if (_order.Count == 0) return;
@@ -308,7 +319,7 @@ internal static class CityRuntime
                 (b.Shown, b.Coming) = (live, null);
             }
             if (b.Built == null || b.Coming != null) continue;
-            if (MeshArena.TryAdd(b.Built.Vertices, b.Built.Indices, b.Built.Radius) is not { } placed)
+            if (MeshArena.TryAdd(b.Built.Vertices, b.Built.Indices, b.Built.Radius, b.Built.RoofStart) is not { } placed)
             {
                 // Full: the block farthest for its range makes room, if it is farther than this one.
                 Block? far = _order.LastOrDefault(o => o.Shown != null || o.Coming != null);
@@ -322,10 +333,11 @@ internal static class CityRuntime
                 b.NotBefore = Later(FullFor);
                 continue;
             }
-            b.Coming = new Placed(placed, b.Built.Frame, b.Built.Radius);
+            b.Coming = new Placed(placed, b.Built.Frame, b.Built.Radius, b.Built.RoofStart < 0);
             b.Built = null;
         }
 
+        RoofTextures.Pump(_tiles!);
         _pads ??= FindPads(body);
         foreach (Block b in _order)
         {
@@ -337,7 +349,7 @@ internal static class CityRuntime
         if (_frame % 60 == 0)
             Status = string.Create(CultureInfo.InvariantCulture,
                 $"on: {_order.Count(b => b.Shown != null)} of {_order.Count} blocks, {_order.Count(b => b.Empty)} empty, {building} building, {Drawn} drawn, "
-                + $"{MeshArena.UsedBytes / 1048576.0:F1} of {MeshArena.CapacityBytes / 1048576.0:F0} MB");
+                + $"{MeshArena.UsedBytes / 1048576.0:F1} of {MeshArena.CapacityBytes / 1048576.0:F0} MB") + (RoofTextures.On ? ", " + RoofTextures.Status : "");
     }
 
     // ---- building a block (bake threads) ----
@@ -346,6 +358,7 @@ internal static class CityRuntime
     {
         OnDemandCache cache = OnDemandRuntime.Cache!;
         var photo = new PhotoColours(cache.Pages, [.. OnDemandRuntime.Sources.Select(s => s.Layer)]);
+        (int, int)? photoTile = RoofTextures.Handle(key.X, key.Y) >= 0 ? (key.X, key.Y) : null;
         double meanRadius = body.MeanRadius;
         double lowest = Heights.HeightRuntime.Armed ? BasePlacement.MinBaseHeightsM : BasePlacement.MinBaseM;
         var done = new TaskCompletionSource<CityBlockMesh?>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -359,7 +372,7 @@ internal static class CityRuntime
                 // No building gives an empty mesh; null means the terrain is not there yet.
                 done.SetResult(here.Count == 0 ? new CityBlockMesh([], [], default, 0, 0, 0)
                     : CityMesh.Build(here, centre, meanRadius, dir => body.GetTerrainHeightFromDirCcf(new double3(dir.X, dir.Y, dir.Z), accurate: true),
-                        photo.RoofCell, lowest));
+                        photo.RoofCell, lowest, photoTile));
             }
             catch (Exception ex)
             {
@@ -392,7 +405,7 @@ internal static class CityRuntime
     }
 
     /// <summary>The colour of the ground photo at a building, from pages already in the cache (nothing is fetched for it).</summary>
-    private sealed class PhotoColours(PageCache pages, IOnDemandLayer[] layers)
+    internal sealed class PhotoColours(PageCache pages, IOnDemandLayer[] layers)
     {
         private readonly Dictionary<(string, ulong), byte[]?> _open = [];
 

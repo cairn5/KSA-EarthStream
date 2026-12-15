@@ -33,6 +33,48 @@ public static class CityMeshTests
     }
 
     [Test]
+    public static void PhotoRoofsAreAPartOfTheirOwnAtTheirPlaceInTheTile()
+    {
+        var (tx, ty) = CityGrid.Position(Centre.Lat, Centre.Lon);
+        var tile = ((int)tx, (int)ty);
+        CityBuilding[] town = [Box(0, 0, 30, 12, 6), Box(60, 40, 10, 10, 5)];
+        var plain = CityMesh.Build(town, Centre, CubeMap.EarthRadiusMeters, _ => 35, _ => 3)!;
+        var photo = CityMesh.Build(town, Centre, CubeMap.EarthRadiusMeters, _ => 35, _ => 3, photoTile: tile)!;
+        Assert.Equal(-1, plain.RoofStart);
+        Assert.Equal(plain.Indices.Length, photo.Indices.Length);
+        Assert.True(photo.RoofStart > 0 && photo.RoofStart % 3 == 0 && photo.RoofStart < photo.Indices.Length, "walls, then roofs");
+        for (int i = 0; i < photo.Indices.Length; i++)
+        {
+            var v = photo.Vertices[photo.Indices[i]];
+            Assert.Equal(i >= photo.RoofStart, v.Nx > 0.5f);
+            if (i < photo.RoofStart) continue;
+            var (lat, lon) = CubeMap.DirectionToLatLon(photo.Frame.ToCcf(0, v.Y, v.Z).Normalized());
+            var (x, y) = CityGrid.Position(lat, lon);
+            const double span = 1 + 2 * CityMesh.RoofMargin;
+            Assert.Near((x - tile.Item1 + CityMesh.RoofMargin) / span, v.U, 1e-5);
+            Assert.Near((y - tile.Item2 + CityMesh.RoofMargin) / span, v.V, 1e-5);
+        }
+    }
+
+    [Test]
+    public static void Bc1KeepsAPictureAndItsMips()
+    {
+        const int n = 64;
+        var rgba = new byte[n * n * 4];
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+                (rgba[(y * n + x) * 4], rgba[(y * n + x) * 4 + 1], rgba[(y * n + x) * 4 + 2], rgba[(y * n + x) * 4 + 3]) = ((byte)(x * 3 + 20), (byte)(200 - y * 2), (byte)(90 + x), 255);
+        byte[] was = [.. rgba], to = new byte[Bc1.ChainBytes(n)];
+        Bc1.EncodeChain(rgba, n, to);
+        byte[] back = Bc1.Decode(to, n);
+        double error = 0;
+        for (int i = 0; i < was.Length; i++) error += Math.Abs(was[i] - back[i]);
+        Assert.True(error / (n * n * 3) < 4, $"mean error {error / (n * n * 3):F2}");
+        byte[] last = Bc1.Decode(to.AsSpan(to.Length - Bc1.LevelBytes(1)), 1);
+        for (int c = 0; c < 3; c++) Assert.Near(Enumerable.Range(0, n * n).Average(i => was[i * 4 + c]), last[c], 8);
+    }
+
+    [Test]
     public static void DamagedOutlinesNeitherThrowNorHang()
     {
         var random = new Random(5);

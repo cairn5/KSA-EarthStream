@@ -1,5 +1,5 @@
-"""The wall and roof texture of the on-demand buildings (design 11 section 3): mod/Textures/city_diffuse.png, city_pbr.png
-and city_night.png (the glow of lit windows).
+"""The wall and roof texture of the on-demand buildings (design 11 section 3): mod/Textures/city_diffuse.png, city_pbr.png,
+city_night.png (the glow of lit windows) and city_roof_pbr.png (occlusion, roughness, metal of every photo roof).
 
 1024 x 2048. Bands 0-6, 256 rows each, are walls, eight storeys of 32 rows with the ground floor at the bottom; they
 repeat sideways. Band 7 holds 32 plain roof colours, 8 x 4 cells. The order must match WallStyle and CityMesh.cs.
@@ -120,6 +120,7 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     Image.fromarray(diffuse).save(OUT / "city_diffuse.png", optimize=True)
     Image.fromarray(pbr).save(OUT / "city_pbr.png", optimize=True)
+    Image.new("RGB", (4, 4), (255, 230, 0)).save(OUT / "city_roof_pbr.png")
     Image.fromarray((glow * 255).astype(np.uint8)).convert("RGB").save(OUT / "city_night.png", optimize=True)
 
 
