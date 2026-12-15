@@ -85,6 +85,12 @@ public static class LayerLiveTests
         var water = new WaterRule();
         foreach (var k in new[] { Scenario.Olm16, Scenario.Olm16East, Scenario.Olm16Sibling, Scenario.Align16, Scenario.Olm15, Scenario.Olm14, Scenario.Olm12, Scenario.Coast10, Scenario.Coast9 })
             water.PageFactorAsync(k, u => rec.Wrap(u, fetcher.Open), default).GetAwaiter().GetResult();
+        // The finer water mask of the glint rule, on the L11 pages under the aerial scenarios' ladder windows.
+        foreach (var k in new[] { Scenario.Olm16, Scenario.Olm16East, Scenario.Olm16Sibling, Scenario.Align16, Scenario.Olm15, Scenario.Olm14 })
+        {
+            var (i0, j0, w, h) = LadderGrid.WindowFor(k, LadderField.Margin);
+            foreach (var pk in new LadderGrid(k.Face, i0, j0, w, h).Pages()) water.WaterMaskAsync(pk, u => rec.Wrap(u, fetcher.Open), default).GetAwaiter().GetResult();
+        }
         rec.Save(Path.Combine(outDir, "water_starbase.esrec"));
         Console.WriteLine($"      water recorded {rec.Bytes / 1e6:F2} MB, {water.ChunksComputed} chunks");
         return rec;

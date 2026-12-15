@@ -82,8 +82,8 @@ public static class SourcesTests
         Assert.Equal(3, wc.BakeVersion);
         Assert.Equal("ondemand_s2ei", ei.Name);
         Assert.Equal("worldcover", ei.CacheGroup);
-        Assert.Equal(3, new AerialLayer(belowLayer: wc.Name).BakeVersion);
-        Assert.Equal(1003, new AerialLayer(belowLayer: ei.Name).BakeVersion);
+        Assert.Equal(6, new AerialLayer(belowLayer: wc.Name).BakeVersion);
+        Assert.Equal(1006, new AerialLayer(belowLayer: ei.Name).BakeVersion);
         // L5..L8 stay the mosaic; L9..L12 Earth Index with its gain.
         var src = Sentinel2Layer.CatalogueWithEarthIndex(8);
         Assert.True(src.ForLevel(8) is Sentinel2MosaicSource);

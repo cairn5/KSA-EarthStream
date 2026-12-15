@@ -487,6 +487,54 @@ public sealed class WaterRule
         throw new InvalidDataException($"{map.Source.Id}: no level of {3 * CellsPerDegree} px");
     }
 
+    /// <summary>Finest cells per degree <see cref="WaterMaskAsync"/> reads: the land-cover map's /4 overview (about 37 m).</summary>
+    public const int MaskCellsPerDegree = 3000;
+
+    private readonly ConcurrentDictionary<ulong, Lazy<Task<bool[]?>>> _masks = new();
+
+    /// <summary>
+    /// Water (class 80, or no map tile) at every texel centre of a 256 x 256 page, nearest cell of the land-cover map at
+    /// about the page's own texel size but no finer than <see cref="MaskCellsPerDegree"/>; null when there is none.
+    /// For the L11 grid of the aerials' glint rule, which the distance grid above (150 m) is too coarse for. Memoised.
+    /// </summary>
+    public Task<bool[]?> WaterMaskAsync(PageKey key, Func<string, IRangeSource> open, CancellationToken ct)
+    {
+        if (_masks.Count > 512) _masks.Clear();
+        var lazy = _masks.GetOrAdd(key.Value, _ => new Lazy<Task<bool[]?>>(() => WaterMaskCoreAsync(key, open, CancellationToken.None)));
+        var t = lazy.Value;
+        if (t.IsFaulted || t.IsCanceled) _masks.TryRemove(new KeyValuePair<ulong, Lazy<Task<bool[]?>>>(key.Value, lazy));
+        return t.WaitAsync(ct);
+    }
+
+    private async Task<bool[]?> WaterMaskCoreAsync(PageKey key, Func<string, IRangeSource> open, CancellationToken ct)
+    {
+        var (lat, lon) = GroundFields.LatLon(key, 1);
+        var water = new bool[lat.Length];
+        bool any = false;
+        foreach (var tile in Enumerable.Range(0, lat.Length).GroupBy(i => (La: FloorTo3(lat[i]), Lo: FloorTo3(lon[i]))))
+        {
+            var map = await OpenMapAsync(MapTileUrl(tile.Key.La, tile.Key.Lo), open, ct);
+            if (map == null)
+            {
+                foreach (int i in tile) water[i] = true;
+                any = true;
+                continue;
+            }
+            int level = 0;
+            while (level + 1 < map.Levels.Count && map.Levels[level].Width > 3 * MaskCellsPerDegree) level++;
+            var lv = map.Levels[level];
+            double perDegree = lv.Width / 3.0;
+            var cells = tile.Select(i => (Texel: i,
+                X: Math.Clamp((int)((lon[i] - tile.Key.Lo) * perDegree), 0, lv.Width - 1),
+                Y: Math.Clamp((int)((tile.Key.La + 3 - lat[i]) * perDegree), 0, lv.Height - 1))).ToList();
+            int x0 = cells.Min(c => c.X), y0 = cells.Min(c => c.Y), w = cells.Max(c => c.X) - x0 + 1, h = cells.Max(c => c.Y) - y0 + 1;
+            var buf = await map.ReadWindowAsync(level, x0, y0, w, h, ct);
+            foreach (var c in cells)
+                if (buf.Data[(c.Y - y0) * w + (c.X - x0)] == 80) { water[c.Texel] = true; any = true; }
+        }
+        return any ? water : null;
+    }
+
     private Task<CogFile?> OpenMapAsync(string url, Func<string, IRangeSource> open, CancellationToken ct)
     {
         var lazy = _maps.GetOrAdd(url, u => new Lazy<Task<CogFile?>>(async () =>

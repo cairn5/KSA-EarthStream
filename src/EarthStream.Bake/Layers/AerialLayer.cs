@@ -58,8 +58,9 @@ public sealed class AerialLayer : IOnDemandLayer
     /// water where stock has land), so 5. Over a layer other than <see cref="Sentinel2Layer.LayerName"/> (Earth Index,
     /// section 10.9) the ladder gain differs, so the version is offset by 1000 and the cached pages of the other choice
     /// are rebaked rather than mixed. (4/1004 was the water build before the new sources merged.)
+    /// 6 (8 with the stock map): sun glint on water gives way to the layer below (<see cref="LadderField"/>).
     /// </summary>
-    public int BakeVersion => (BelowLayer == Sentinel2Layer.LayerName ? 3 : 1003) + (Water.RuleVersion == WaterRule.StockVersion ? 2 : 0);
+    public int BakeVersion => (BelowLayer == Sentinel2Layer.LayerName ? 6 : 1006) + (Water.RuleVersion == WaterRule.StockVersion ? 2 : 0);
 
     public string Attribution => string.Join("; ", Catalogue.Sources.Select(s => s.Attribution).Distinct());
 
@@ -297,6 +298,10 @@ public sealed class AerialLayer : IOnDemandLayer
             tasks.Add(FillBelowAsync(gb, pk, context, ct));
         }
         await Task.WhenAll(tasks);
+        // Sun glint on water: the land-cover map is only read where the photo is much brighter than the layer below.
+        if (LadderField.MayGlint(gx, gb))
+            foreach (var pk in gb.Pages())
+                if (await Water.WaterMaskAsync(pk, context.Open, ct) is { } mask) gb.PutWater(pk, mask);
         double u = (i0 + w / 2.0 + 0.5) / LadderGrid.FaceTexels, v = (j0 + h / 2.0 + 0.5) / LadderGrid.FaceTexels;
         double texel = CubeMap.TexelSize(LadderGrid.Level, Math.Clamp(u, 0, 1), Math.Clamp(v, 0, 1));
         return LadderField.Build(gx, gb, texel);

@@ -24,6 +24,9 @@ public sealed class LadderGrid(int face, int i0, int j0, int width, int height)
     /// <summary>Near-infrared water index where the layer has one (aerials), else 0 (treated as land).</summary>
     public float[] Ndwi { get; } = new float[width * height];
 
+    /// <summary>1 where the land-cover map says water, else 0 (all 0 until filled: only the glint rule reads it).</summary>
+    public float[] Water { get; } = new float[width * height];
+
     /// <summary>The L11 page keys whose payload overlaps the window (on this face).</summary>
     public IEnumerable<PageKey> Pages()
     {
@@ -54,6 +57,15 @@ public sealed class LadderGrid(int face, int i0, int j0, int width, int height)
                 Ndwi[o] = t.Ndwi;
             }
         }
+    }
+
+    /// <summary>Copies a 256 x 256 page's water mask into <see cref="Water"/>.</summary>
+    public void PutWater(PageKey key, bool[] mask)
+    {
+        int baseI = key.X * PageLayout.PayloadSize - I0, baseJ = key.Y * PageLayout.PayloadSize - J0;
+        for (int r = Math.Max(0, -baseJ); r < PageLayout.PayloadSize && baseJ + r < Height; r++)
+            for (int c = Math.Max(0, -baseI); c < PageLayout.PayloadSize && baseI + c < Width; c++)
+                Water[(baseJ + r) * Width + baseI + c] = mask[(r + PageLayout.Gutter) * PageLayout.PageSize + c + PageLayout.Gutter] ? 1f : 0f;
     }
 
     /// <summary>The L11 window around a page (L ≥ 11) with <paramref name="margin"/> L11 texels on every side.</summary>
@@ -96,6 +108,16 @@ public sealed class LadderGrid(int face, int i0, int j0, int width, int height)
 /// luminance ratio is within <see cref="ChangedRatio"/> of the first-pass gain (changed ground: new buildings, a
 /// newer photo than the satellite's). Confidence is the masked fraction of the low-pass over <see cref="FullSupport"/>,
 /// so where the mask is thin (sea, changed ground) G falls back towards 1, which is the source's own colour.
+/// <para>
+/// Sun glint: aerial frames over water can be near white with a hard edge per frame (NAIP over the Indian River). There
+/// the photo gives way to the layer below, through the same weight as the footprint edge:
+/// <code>
+///   feather *= 1 - water * smoothstep(GlintRatioLo, GlintRatioHi, X / B) * smoothstep(GlintLumaLo, GlintLumaHi, X - B)
+/// </code>
+/// X and B are the two layers' luminance, a small Gaussian over water texels only, so a bridge or a bright shore does
+/// not count. Both tests are needed: dark water a little brighter in the photo is not glint. Glint texels are also left
+/// out of the gain.
+/// </para>
 /// </summary>
 public sealed class LadderField
 {
@@ -106,6 +128,10 @@ public sealed class LadderField
     public const double ChangedRatio = 1.5;
     public const double FullSupport = 0.3;
     public const double FeatherM = 250.0;
+    public const double GlintRatioLo = 1.5, GlintRatioHi = 2.5;
+    public const double GlintLumaLo = 0.03, GlintLumaHi = 0.08;
+    public const double GlintSigmaTexels = 1.5;
+    public const int GlintRadius = 5;
 
     /// <summary>L11 texels a window needs around the points it is sampled at: two passes of the low-pass plus the bilinear tap.</summary>
     public const int Margin = 2 * Radius + 4;
@@ -137,7 +163,8 @@ public sealed class LadderField
         {
             yx[i] = Luma(x.Rgb, i);
             yb[i] = Luma(below.Rgb, i);
-            bool ok = x.Alpha[i] >= 0.99f && below.Alpha[i] >= 0.99f && x.Ndwi[i] < 0f && yx[i] > 0.003f && yb[i] > 0.003f;
+            bool ok = x.Alpha[i] >= 0.99f && below.Alpha[i] >= 0.99f && x.Ndwi[i] < 0f && yx[i] > 0.003f && yb[i] > 0.003f
+                      && !(below.Water[i] > 0f && IsBright(yx[i], yb[i]));
             m[i] = ok ? 1f : 0f;
         }
         // Pass 1: the plain ratio, only to find changed ground.
@@ -184,7 +211,50 @@ public sealed class LadderField
         var feather = new float[n];
         for (int i = 0; i < n; i++)
             feather[i] = outside[i] ? 0f : GroundFields.Smoothstep(0.0, FeatherM, float.IsPositiveInfinity(dIn[i]) ? 1e9 : dIn[i] - 0.5 * texelMetres);
+        var glint = Glint(x, below, yx, yb);
+        if (glint != null)
+            for (int i = 0; i < n; i++) feather[i] *= 1f - glint[i];
         return new LadderField(x, gain, feather, conf);
+    }
+
+    /// <summary>Whether one texel alone is bright enough over the layer below to be glint, were it water.</summary>
+    private static bool IsBright(float yx, float yb) => yx - yb > GlintLumaLo && yx > yb * GlintRatioLo;
+
+    /// <summary>Whether any texel of the window could be glint: only then is the land-cover map worth reading.</summary>
+    public static bool MayGlint(LadderGrid x, LadderGrid below)
+    {
+        for (int i = 0; i < x.Alpha.Length; i++)
+            if (x.Alpha[i] >= 0.5f && below.Alpha[i] >= 0.99f && IsBright(Luma(x.Rgb, i), Luma(below.Rgb, i))) return true;
+        return false;
+    }
+
+    /// <summary>The glint weight per texel, or null when there is none.</summary>
+    private static float[]? Glint(LadderGrid x, LadderGrid below, float[] yx, float[] yb)
+    {
+        int w = x.Width, h = x.Height, n = w * h;
+        var m = new float[n];
+        bool any = false;
+        for (int i = 0; i < n; i++)
+        {
+            if (below.Water[i] <= 0f || x.Alpha[i] < 0.5f || below.Alpha[i] < 0.99f) continue;
+            m[i] = 1f;
+            any |= IsBright(yx[i], yb[i]);
+        }
+        if (!any) return null;
+        var a = new float[n];
+        var b = new float[n];
+        for (int i = 0; i < n; i++) { a[i] = yx[i] * m[i]; b[i] = yb[i] * m[i]; }
+        var la = GroundFields.Gaussian(a, w, h, GlintSigmaTexels, GlintRadius);
+        var lb = GroundFields.Gaussian(b, w, h, GlintSigmaTexels, GlintRadius);
+        var lm = GroundFields.Gaussian(m, w, h, GlintSigmaTexels, GlintRadius);
+        var g = new float[n];
+        for (int i = 0; i < n; i++)
+        {
+            if (m[i] == 0f || lm[i] < 1e-4f) continue;
+            float mx = la[i] / lm[i], mb = lb[i] / lm[i];
+            g[i] = GroundFields.Smoothstep(GlintRatioLo, GlintRatioHi, mx / MathF.Max(mb, 1e-4f)) * GroundFields.Smoothstep(GlintLumaLo, GlintLumaHi, mx - mb);
+        }
+        return g;
     }
 
     /// <summary>LP[num m] / LP[den m] where defined (else 1), and LP[m] as the support.</summary>

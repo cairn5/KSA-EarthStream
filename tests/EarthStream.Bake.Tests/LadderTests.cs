@@ -56,6 +56,27 @@ public static class LadderTests
     }
 
     [Test]
+    public static void LadderGlintOnWaterGivesWay()
+    {
+        // The right half of the window is glint (white in the photo, dark below). Where the map says water the photo
+        // loses its weight; the same brightness on land (new concrete) keeps it, and so does water without glint.
+        var (x, b) = Synthetic(200, 80, Texture, 0.8f);
+        for (int j = 0; j < 80; j++)
+            for (int i = 0; i < 200; i++)
+            {
+                int o = j * 200 + i;
+                if (j < 40) b.Water[o] = 1f;
+                if (i >= 100) for (int c = 0; c < 3; c++) x.Rgb[o * 3 + c] = 0.6f;
+            }
+        Assert.True(LadderField.MayGlint(x, b));
+        var f = LadderField.Build(x, b, 25);
+        Assert.Near(0.0, f.Feather[20 * 200 + 150], 0.001, "glint kept");
+        Assert.Near(1.0, f.Feather[60 * 200 + 150], 0.001, "bright land lost");
+        Assert.Near(1.0, f.Feather[20 * 200 + 50], 0.001, "plain water lost");
+        Assert.Near(0.8, f.GainAt(1050, 1020).G, 0.02, "glint pulled the gain");
+    }
+
+    [Test]
     public static void LadderFallsBackToOneWithoutSupport()
     {
         var (x, b) = Synthetic(80, 80, Texture, 0.6f);
