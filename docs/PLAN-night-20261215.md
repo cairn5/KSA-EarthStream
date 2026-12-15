@@ -96,7 +96,8 @@ It stays off by default, and off in the main profile, until Oliver has said yes:
 
 1. Fly a fixed set by day: Starbase, Cape Canaveral, Houston and Galveston, the Thames estuary, the Great Lakes, Mahia, at 1, 10, 50 and 100 km.
 2. Fix what the pictures show. Known from 15 Dec: one fill colour for all water, so straight seams where it meets photos; the game's waves and glint start at the game's coast, about 2 km off the real one; brown or pale water keeps the game's sand texture.
-3. First candidate: take the fill colour from the Sentinel-2 water nearby, blurred widely, instead of one constant.
+3. **Do this after A3, and fly the set twice, with heights on demand off and on** (Oliver: control over the mesh may help the ocean masking). With the real ground, water is carved to 0.3 m below sea level out to the real coast, so the game's own ocean, waves and glint can reach it, and real land that the game has under water stands above it. Both parts are built (`WaterCoverageRule`, `heightsOceanMask`) but only checked at Starbase. If it holds elsewhere, the photo tricks at the coast (the water fill on game land) are only needed where heights are missing. It does not help lakes above sea level: the game draws no water there.
+4. Colour, for lakes and for coasts without heights: take the fill colour from the Sentinel-2 water nearby, blurred widely, instead of one constant.
 
 ## D. A start on props and launch sites (only once A has passed)
 
