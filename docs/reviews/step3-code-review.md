@@ -145,3 +145,37 @@ Trees have crowns of 8 to 18 m, so a full grid covers about 70 to 75 % of the gr
 - **Not flown.** Planned for the night of 15 Dec: look, frame time, and the cost of regrowing the plants when the mask window moves.
 - Scrub under 1 m (LC-39A) cannot come from this map: its heights are whole metres. The photo's greenness would have to give it.
 - Beyond 3.5 km only the game's sparse trees stand on the forest photo.
+
+## 7. Night lights (15 Dec)
+
+### What was built
+
+| Height | Light |
+|---|---|
+| orbit down | NASA's night map (Black Marble 2016, about 500 m, from GIBS, no login), in six nested 2048 px windows round the camera |
+| below 18 km | the same light standing under street lamps, placed along the roads of the Overture map by class |
+| buildings | lit windows through the part shader's own glow map, switched on block by block between sunset and 5 degrees below |
+
+- `NightWindow` (window maths), `NightTiles` + `GreyPng` (fetch and decode), `StreetLightLayer` (lamp pages at L13), `NightRuntime` + `NightMapGpu` (game side).
+- `EsNightLights` in `EarthStream.glsl`, spliced after the game's sum of all light. Air, cloud and bloom are the game's.
+- Parameter block layout 5: night in slots 64..72.
+- Config `nightLights`, `nightGain`; a switch and a brightness slider in the on-demand window.
+
+### Decisions
+
+- **The lamps do not change how much light there is.** A lamp page holds the lamp light and its mean within about 250 m; NASA's value is multiplied by light / mean. In the offline pictures the close view keeps 91 % of the map's light in London and 89 % in Houston. A country road that NASA sees as dark stays dark.
+- **Dimmer near the ground** (a tenth of the orbit brightness below 3 km): the game's exposure is fixed, so a brightness that reads from orbit would glare in the street. These numbers are guesses until flown.
+- **Lit windows are white, not warm.** The glow colour the shader offers is all or nothing per texel, so at a distance whole walls would light up.
+- GIBS answers "bad request" to byte ranges, so its tiles are fetched whole and kept under `<cache>\night`. "Delete all caches" deletes them.
+
+### Checks
+
+- Window addressing against the tile each place comes from, 4000 random places, date line included.
+- PNG filters, cached and offline tiles, mean of light / mean (1 within 5 % on a street grid).
+- Offline pictures of London, Houston and LC-39A from the real data: streets, dark parks and the Thames are right.
+
+### Not checked yet
+
+- **Not flown.** Brightness, bloom, frame time of the glow term, and the lit windows.
+- The map is from 2016, so Starbase is dark in it. The 2025 map needs our own hosted copy.
+- No lights on water, and none on Earth seen from the Moon.

@@ -12,6 +12,7 @@
 //   after detailWorldNormal             detailWorldNormal = EsSuppressNormal(detailWorldNormal, meshTextureNormal, esVt);
 //   after the material ao blend         EsSuppressMaterial(roughness, metallic, ao, esVt);
 //   after surfaceColor                  surfaceColor = EsSurfaceHook(surfaceColor, averageLuminosity, esVt);
+//   after finalColor                    finalColor.rgb += EsNightLights(directionToSun);
 //
 // Parameters arrive in the unused tail of the per-viewport UVOffsets UBO: rows ES_FIRST_ROW..127 of
 // biomeMaterialOffsets[128][16]. The engine only copies rows [0, 2 * numBiomeMaterials), Earth uses 14.
@@ -53,14 +54,19 @@
 #define ES_CLIP_ORIGIN_COUNT    42
 #define ES_SLOT_FACE_ANCHOR_UV  58  // 58 + face: the anchor's uv on that face's plane, xy hi, zw lo
 #define ES_FACE_ANCHOR_UV_COUNT 6
+#define ES_SLOT_NIGHT           64  // x map handle (2D array, a level a layer), y gain, zw camera longitude, latitude (radians)
+#define ES_SLOT_NIGHT_STREET    65  // x street lamp window handle (ES_NO_HANDLE = none), y face, z size (texels), w fade
+#define ES_SLOT_NIGHT_STREET_ORIGIN 66 // xy the window's first texel on the L13 grid
+#define ES_SLOT_NIGHT_LEVELS    67  // 67..72, map levels 2..7: xy camera in the window (pixels), z corner tile (x + 4 y), w opacity
+#define ES_NIGHT_LEVEL_COUNT    6
 
 #define ES_MAGIC                0x31305345u   // "ES01" little-endian
-#define ES_LAYOUT_VERSION       4u
+#define ES_LAYOUT_VERSION       5u
 #define ES_NO_HANDLE            -1.0
 
 #define ES_FLAG_BODY_ACTIVE     1u            // this viewport's nearby body is the EarthStream body
 #define ES_FLAG_VT_ENABLED      2u            // the VT slots are valid
-#define ES_FLAG_NIGHT_ENABLED   4u            // night lights (M9, not yet used)
+#define ES_FLAG_NIGHT_ENABLED   4u            // night lights: slots 64..72 are valid
 
 #define ES_DEBUG_OFF            0u
 #define ES_DEBUG_CHECKER        1u
@@ -659,7 +665,90 @@ void EsSuppressMaterial(inout float roughness, inout float metallic, inout float
     ao = mix(1.0, ao, vt.materialKeep);
 }
 
+// ---- Night lights (design 11 section 5) ----
+
+#define ES_NIGHT_MIN_LEVEL 2        // NightWindow.cs: levels 2..7 of NASA's 0.5625 / 2^z degree map, 2048 px windows of
+#define ES_NIGHT_SIZE      2048.0   // 512 px tiles that stay at tile mod 4 in the image
+#define ES_NIGHT_TILE      512.0
+
+// NASA's brightness (0..1 as drawn) at an angle from the camera's nadir, at a fractional map level. Finest level
+// first; what a window does not reach, or has not loaded, the next coarser one gives.
+float EsNightMap(int handle, vec2 angle, float wanted)
+{
+    float fine = clamp(wanted, float(ES_NIGHT_MIN_LEVEL), float(ES_NIGHT_MIN_LEVEL + ES_NIGHT_LEVEL_COUNT - 1));
+    int first = int(ceil(fine));
+    float value = 0.0, left = 1.0;
+    for (int level = first; level >= ES_NIGHT_MIN_LEVEL && left > 0.01; level--)
+    {
+        vec4 window = EsSlot(ES_SLOT_NIGHT_LEVELS + level - ES_NIGHT_MIN_LEVEL);
+        if (window.w <= 0.0)
+            continue;
+        vec2 p = window.xy + angle * (640.0 * exp2(float(level)) / 6.28318530718);
+        vec2 edge = min(p, vec2(ES_NIGHT_SIZE) - p);
+        float weight = window.w * smoothstep(1.0, 64.0, min(edge.x, edge.y));
+        if (level == first)
+            weight *= 1.0 - (float(first) - fine);
+        if (weight <= 0.0)
+            continue;
+        int corner = int(window.z + 0.5);
+        vec2 image = (p + vec2(float(corner & 3), float(corner >> 2)) * ES_NIGHT_TILE) / ES_NIGHT_SIZE; // the sampler repeats
+        value += left * weight * textureLod(sampler2DArray(globalTextureArrays[handle], linearRepeatSampler),
+                                            vec3(image, float(level - ES_NIGHT_MIN_LEVEL)), 0.0).r;
+        left *= 1.0 - weight;
+    }
+    return value;
+}
+
+// Hook: after finalColor. Light given off by the ground at night. Air, cloud and bloom are the game's, later.
+vec3 EsNightLights(vec3 directionToSun)
+{
+    EsView v = EsLoadView(inCelestialPosition);
+    // Uniform for the whole draw: the mod sets the flag only while there is dark ground in view.
+    if (!v.isActive || (v.flags & ES_FLAG_NIGHT_ENABLED) == 0u)
+        return vec3(0.0);
+    vec4 head = EsSlot(ES_SLOT_NIGHT);
+    EsFaceCoord fc = EsFragmentFace(v);
+    vec3 delta = EsAnchoredDelta(v, inWorldPosition.xyz);
+    float footprint = sqrt(max(length(dFdx(delta)) * length(dFdy(delta)), 1e-18)); // radians a pixel
+
+    // Lamps come on from 3 degrees of sun to 6 below.
+    vec3 up = normalize(inWorldPosition.xyz - inCelestialPosition);
+    float night = 1.0 - smoothstep(-0.10, 0.05, dot(up, directionToSun));
+    if (night <= 0.0)
+        return vec3(0.0);
+
+    vec3 dir = v.anchorDirHi + delta;
+    vec2 angle = vec2(atan(dir.y, dir.x) - head.z, head.w - atan(dir.z, length(dir.xy)));
+    angle.x -= 6.28318530718 * round(angle.x / 6.28318530718);
+    float drawn = EsNightMap(int(head.x + 0.5), angle, -log2(footprint * 640.0 / 6.28318530718));
+    float light = pow(drawn, 2.2);
+
+    // Close up: the same light, standing under the street lamps instead of spread over 500 m.
+    vec4 street = EsSlot(ES_SLOT_NIGHT_STREET);
+    if (street.x >= 0.0 && int(street.y + 0.5) == fc.face)
+    {
+        const float scale = float(ES_PAGE_PAYLOAD) * 8192.0;
+        vec2 p = (fc.uvHi * scale - EsSlot(ES_SLOT_NIGHT_STREET_ORIGIN).xy) + (fc.uvLo + fc.uvDelta) * scale;
+        vec2 edge = min(p, vec2(street.z) - p);
+        float metres = footprint / max(v.invAnchorRadius, 1e-12);
+        float near = street.w * smoothstep(1.0, 120.0, min(edge.x, edge.y)) * (1.0 - smoothstep(6.0, 18.0, metres));
+        if (near > 0.0)
+        {
+            vec2 lamps = textureLod(sampler2D(globalTextures[int(street.x + 0.5)], linearRepeatSampler), p / street.z, 0.0).rg;
+            lamps *= lamps;
+            light *= mix(1.0, min(lamps.x / max(lamps.y, 0.004), 25.0), near);
+        }
+    }
+    vec3 tint = mix(vec3(1.0, 0.60, 0.28), vec3(1.0, 0.74, 0.46), drawn); // sodium outskirts, whiter centres
+    return tint * (min(light * head.y, 3.0) * night * global.camera.pbrExposure);
+}
+
 #else
+
+vec3 EsNightLights(vec3 directionToSun)
+{
+    return vec3(0.0);
+}
 
 EsVtSample EsSampleVirtualTexture(vec3 stockColor, vec3 sphereTextureNormal)
 {

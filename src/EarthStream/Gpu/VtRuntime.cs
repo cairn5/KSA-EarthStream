@@ -236,12 +236,15 @@ internal static class VtRuntime
         }
 
         tickProbe.Dispose();
-        using var uploadProbe = FrameProbe.Time(FrameProbe.Section.Upload);
+        var uploadProbe = FrameProbe.Time(FrameProbe.Section.Upload);
         // Record uploads every dirty table in this same command buffer, so once the clip stack has a face its
         // tables are on the GPU before any draw of this frame reads them.
         _gpu!.Record(commandBuffer, frameIndex, update, engine.Clip);
         Publish(engine, over && engine.Clip.Face >= 0);
         Clutter.VegetationRuntime.Record(commandBuffer, frameIndex);
+        uploadProbe.Dispose();
+        using var nightProbe = FrameProbe.Time(FrameProbe.Section.Night);
+        Night.NightRuntime.Frame(commandBuffer, frameIndex, over ? body : null, over ? new Vec3d(cameraCcf.X, cameraCcf.Y, cameraCcf.Z) : null);
     }
 
     /// <summary>
@@ -471,6 +474,8 @@ internal static class VtRuntime
             }
         }
 
+        if (stopping)
+            Try(() => Night.NightRuntime.Shutdown(reason, releaseGpu && ParamsChannel.Healthy));
         if (stopping)
             Try(OnDemandRuntime.Shutdown); // releases the cache root; while only asleep it keeps baking and stays registered
         Status = stopping ? $"off ({reason})" : $"asleep ({reason})";

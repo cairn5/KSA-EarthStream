@@ -155,7 +155,7 @@ internal sealed class VegetationWindowGpu : IDisposable
             SubresourceRange = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.ColorBit, BaseMipLevel = 0, LevelCount = 1, BaseArrayLayer = 0, LayerCount = 1 },
         };
         // Both directions wait for earlier copies too: consecutive bands write the same image.
-        VkPipelineStageFlags stages = VkPipelineStageFlags.ComputeShaderBit | VkPipelineStageFlags.TransferBit;
+        VkPipelineStageFlags stages = VkPipelineStageFlags.ComputeShaderBit | VkPipelineStageFlags.FragmentShaderBit | VkPipelineStageFlags.TransferBit;
         commandBuffer.PipelineBarrier(stages, stages, VkDependencyFlags.None, default, default, new ReadOnlySpan<VkImageMemoryBarrier>(in barrier));
     }
 

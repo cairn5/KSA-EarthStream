@@ -119,6 +119,8 @@ internal static class BuildingMaterials
             material.DiffuseReference = new DataReference<TextureReference> { Value = diffuse };
         if (Load("city_pbr.png") is { } pbr)
             material.PBRMap = new DataReference<TextureReference> { Value = pbr };
+        if (Load("city_night.png") is { } night)
+            material.EmissiveMap = new DataReference<TextureReference> { Value = night };
         return material;
     }
 

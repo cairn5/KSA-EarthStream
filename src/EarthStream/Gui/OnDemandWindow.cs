@@ -91,6 +91,15 @@ internal static class OnDemandWindow
             Buildings.CityRuntime.Enabled = city;
 
         ImGui.Separator();
+        ImGui.Text($"Night lights: {Night.NightRuntime.Status}");
+        bool night = Night.NightRuntime.Enabled;
+        if (ImGui.Checkbox("Draw night lights", ref night))
+            Night.NightRuntime.Enabled = night;
+        float gain = Night.NightRuntime.Gain;
+        if (ImGui.SliderFloat("Night brightness", ref gain, 0f, 4f))
+            Night.NightRuntime.Gain = gain;
+
+        ImGui.Separator();
         bool offline = OnDemandRuntime.Offline;
         if (ImGui.Checkbox("Offline (cached pages only, no network)", ref offline))
             OnDemandRuntime.Offline = offline;
@@ -133,6 +142,8 @@ internal static class OnDemandWindow
             ImGui.Text(source.Layer.Attribution);
         if (VegetationRuntime.Attribution is { } veg)
             ImGui.Text(veg);
+        foreach (string line in Night.NightRuntime.Attributions)
+            ImGui.Text(line);
     }
 
     private static void DrawNumbers(string name)

@@ -121,8 +121,8 @@ public sealed class RoadLayer(string groundLayer = Sentinel2Layer.LayerName, str
     /// <summary>A road on a page: its points in page image texels (centres at integers).</summary>
     internal sealed record Line(Style Style, (double X, double Y)[] Points);
 
-    /// <summary>Every road that comes within a road's width of the page, gutter included, whatever its class.</summary>
-    internal static List<Line> Collect(PageKey key, IReadOnlyList<MapTile> tiles)
+    /// <summary>Every road that comes within a road's width (and <paramref name="reach"/> texels) of the page, gutter included, whatever its class.</summary>
+    internal static List<Line> Collect(PageKey key, IReadOnlyList<MapTile> tiles, double reach = 0)
     {
         double n = key.PagesPerEdge;
         double texel = CubeMap.TexelSize(key.Level, (key.X + 0.5) / n, (key.Y + 0.5) / n);
@@ -131,7 +131,7 @@ public sealed class RoadLayer(string groundLayer = Sentinel2Layer.LayerName, str
             foreach (var f in tile.Features)
             {
                 if (f.Type != MapGeometry.Line || StyleOf(f.Properties) is not { } style) continue;
-                double margin = style.WidthM / texel + 2;
+                double margin = style.WidthM / texel + 2 + reach;
                 foreach (var part in f.Parts)
                 {
                     var points = new (double X, double Y)[part.Length];

@@ -174,6 +174,14 @@ vegetationMaxAltitudeKm = 15.0
 # or a negative number to leave that ecotype to the other masks (a canopy map cannot see grass).
 vegetationCap = { Tree = 1.0, SmallTree = 1.0, Shrub = 1.0, Grass = -1, Other = 1.0 }
 
+# ---- Night lights (design 11). Needs onDemand. ----
+# true = city lights on the night side: NASA's night map (2016, about 500 m; up to 10 MB fetched where you are, no login),
+# and below 18 km street lamps along mapped roads and lit windows, as bright in all as NASA's map says. About 50 MB of
+# video memory.
+nightLights = true
+# Their brightness, 0..10 (1 = as tuned).
+nightGain = 1.0
+
 # ---- Buildings (research 06, M7). Visual only: no colliders, nothing in saves. Off in safe mode. ----
 # The merged Starbase set from tools\buildings\merge_buildings.py: OSM footprints, with the fitted LoD2 roofs where
 # they passed. Each building stands on the game's own terrain (sampled under its footprint, with an 8 m plinth

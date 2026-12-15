@@ -1,4 +1,5 @@
-"""The wall and roof texture of the on-demand buildings (design 11 section 3): mod/Textures/city_diffuse.png and city_pbr.png.
+"""The wall and roof texture of the on-demand buildings (design 11 section 3): mod/Textures/city_diffuse.png, city_pbr.png
+and city_night.png (the glow of lit windows).
 
 1024 x 2048. Bands 0-6, 256 rows each, are walls, eight storeys of 32 rows with the ground floor at the bottom; they
 repeat sideways. Band 7 holds 32 plain roof colours, 8 x 4 cells. The order must match WallStyle and CityMesh.cs.
@@ -38,7 +39,7 @@ def noise(rng, rows, cols, cell):
     return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy
 
 
-def wall(rng, base, slot, win, sill, frame, share, mottled=0.04, floor_line=0.9, lines=None):
+def wall(rng, base, slot, win, sill, frame, share, mottled=0.04, floor_line=0.9, lines=None, glass_at=None):
     """A band: base colour, then a grid of windows `win` (w, h) px in slots, `sill` px over each floor."""
     col = np.ones((BAND, W, 3)) * np.array(base, float)
     rough = np.full((BAND, W), 0.85)
@@ -62,11 +63,25 @@ def wall(rng, base, slot, win, sill, frame, share, mottled=0.04, floor_line=0.9,
                 glass = np.array([150, 146, 138]) * rng.uniform(0.8, 1.1)   # blinds
             col[y0 + 1:y1 - 1, x0 + 1:x1 - 1] = glass
             rough[y0 + 1:y1 - 1, x0 + 1:x1 - 1] = 0.25
+            if glass_at is not None:
+                glass_at.append((s, k, y0 + 1, y1 - 1, x0 + 1, x1 - 1))
     return col, rough
+
+
+def lit(rng, windows, office):
+    """A band's glow: homes light single windows, offices runs of them on a floor."""
+    glow = np.zeros((BAND, W))
+    run = {}
+    for s, k, y0, y1, x0, x1 in windows:
+        on = run.setdefault((s, k // 6), rng.random() < 0.45) and rng.random() < 0.85 if office else rng.random() < 0.38
+        if on:
+            glow[y0:y1, x0:x1] = rng.uniform(0.5, 0.62) if office else rng.uniform(0.35, 0.65)
+    return glow
 
 
 def main():
     rng = np.random.default_rng(11)
+    glass_at = [[] for _ in range(7)]
 
     def bricks(c):
         c[::3] *= 0.9
@@ -77,18 +92,18 @@ def main():
         c[::STOREY] *= 0.82
 
     bands = [
-        wall(rng, (206, 202, 192), 32, (11, 18), 8, (230, 228, 222), 0.94),
-        wall(rng, (196, 176, 146), 32, (11, 18), 8, (222, 214, 200), 0.92),
-        wall(rng, (138, 88, 70), 32, (12, 16), 9, (214, 208, 198), 0.9, lines=bricks),
-        wall(rng, (166, 164, 158), 32, (20, 14), 10, (120, 122, 124), 0.97, lines=panels),
+        wall(rng, (206, 202, 192), 32, (11, 18), 8, (230, 228, 222), 0.94, glass_at=glass_at[0]),
+        wall(rng, (196, 176, 146), 32, (11, 18), 8, (222, 214, 200), 0.92, glass_at=glass_at[1]),
+        wall(rng, (138, 88, 70), 32, (12, 16), 9, (214, 208, 198), 0.9, lines=bricks, glass_at=glass_at[2]),
+        wall(rng, (166, 164, 158), 32, (20, 14), 10, (120, 122, 124), 0.97, lines=panels, glass_at=glass_at[3]),
     ]
-    glass, rough = wall(rng, (84, 98, 110), 16, (14, 26), 3, (120, 130, 138), 1.0)
+    glass, rough = wall(rng, (84, 98, 110), 16, (14, 26), 3, (120, 130, 138), 1.0, glass_at=glass_at[4])
     bands.append((glass, rough * 0.7))
     ribs = 1 + 0.07 * np.where(np.arange(W) % 8 < 4, 1, -1)
     sheets = 1 + 0.04 * rng.uniform(-1, 1, W // 32).repeat(32)
     metal = np.ones((BAND, W, 3)) * np.array((172, 175, 176.0)) * (ribs * sheets)[None, :, None] * (1 + 0.04 * noise(rng, BAND, W, 64))[..., None]
     bands.append((metal, np.full((BAND, W), 0.55)))
-    bands.append(wall(rng, (212, 205, 190), 64, (14, 14), 10, (238, 236, 230), 0.72))
+    bands.append(wall(rng, (212, 205, 190), 64, (14, 14), 10, (238, 236, 230), 0.72, glass_at=glass_at[6]))
 
     cells = np.zeros((BAND, W, 3))
     ch, cw = BAND // 4, W // 8
@@ -100,9 +115,12 @@ def main():
     diffuse = np.clip(np.concatenate([b[0] for b in bands]), 0, 255).astype(np.uint8)
     rough = np.concatenate([b[1] for b in bands])
     pbr = np.stack([np.full((H, W), 255), np.clip(rough * 255, 0, 255), np.zeros((H, W))], -1).astype(np.uint8)
+    night = np.random.default_rng(12) # its own, so that the walls stay as they are
+    glow = np.concatenate([lit(night, w, office=i in (3, 4)) for i, w in enumerate(glass_at)] + [np.zeros((BAND, W))])
     OUT.mkdir(parents=True, exist_ok=True)
     Image.fromarray(diffuse).save(OUT / "city_diffuse.png", optimize=True)
     Image.fromarray(pbr).save(OUT / "city_pbr.png", optimize=True)
+    Image.fromarray((glow * 255).astype(np.uint8)).convert("RGB").save(OUT / "city_night.png", optimize=True)
 
 
 if __name__ == "__main__":

@@ -106,6 +106,11 @@ public static class ParamsBuilder
             flags |= ParamsLayout.FlagVtEnabled;
             block.SetFloat(ParamsLayout.SlotHeader, 1, flags);
             WriteVt(block, vt);
+            if (vt.Night.Enabled)
+            {
+                block.SetFloat(ParamsLayout.SlotHeader, 1, flags | ParamsLayout.FlagNightEnabled);
+                WriteNight(block, vt.Night);
+            }
         }
     }
 
@@ -152,6 +157,15 @@ public static class ParamsBuilder
             // Page indices stay below 2^18 at L18, so they are exact floats.
             block.SetFloat4(ParamsLayout.SlotClipOrigins + t, o.X, o.Y, o.Valid ? 1f : 0f, o.Level);
         }
+    }
+
+    private static void WriteNight(ParamsBlock block, NightBlockState n)
+    {
+        block.SetFloat4(ParamsLayout.SlotNight, n.MapHandle, n.Gain, n.Longitude, n.Latitude);
+        block.SetFloat4(ParamsLayout.SlotNightStreet, n.StreetFade > 0 ? n.StreetHandle : ParamsLayout.NoHandle, n.StreetFace, n.StreetSize, n.StreetFade);
+        block.SetFloat4(ParamsLayout.SlotNightStreetOrigin, n.StreetX0, n.StreetY0, 0, 0);
+        for (int i = 0; i < ParamsLayout.NightLevelCount; i++)
+            block.SetFloat4(ParamsLayout.SlotNightLevels + i, n.Levels[i].X, n.Levels[i].Y, n.Levels[i].Corner, n.Levels[i].Alpha);
     }
 
     private static void WriteAnchor(ParamsBlock block, in Anchor a, Vec3d camToAnchor)
@@ -218,6 +232,9 @@ public sealed class VtBlockState
         public bool Valid;
     }
 
+    /// <summary>The night lights' part, filled by NightRuntime.</summary>
+    public NightBlockState Night { get; } = new();
+
     /// <summary>GPU resources exist, the first tables are uploaded and the camera is over the streamed body.</summary>
     public bool Ready { get; set; }
     public int PoolHandle { get; set; } = -1;
@@ -247,4 +264,25 @@ public sealed class VtBlockState
     public float StockMatchMip { get; set; } = 2f;
 
     public Origin[] Origins { get; } = new Origin[ParamsLayout.ClipOriginCount];
+}
+
+/// <summary>The night lights' state for the parameter block (slots 64..72).</summary>
+public sealed class NightBlockState
+{
+    public readonly record struct Level(float X, float Y, int Corner, float Alpha);
+
+    /// <summary>Set each frame there is dark ground in view and a map to light it with.</summary>
+    public bool Enabled { get; set; }
+    public int MapHandle { get; set; } = -1;
+    public float Gain { get; set; } = 1f;
+    public float Longitude { get; set; }
+    public float Latitude { get; set; }
+    public Level[] Levels { get; } = new Level[ParamsLayout.NightLevelCount];
+
+    public int StreetHandle { get; set; } = -1;
+    public int StreetFace { get; set; }
+    public int StreetX0 { get; set; }
+    public int StreetY0 { get; set; }
+    public int StreetSize { get; set; }
+    public float StreetFade { get; set; }
 }

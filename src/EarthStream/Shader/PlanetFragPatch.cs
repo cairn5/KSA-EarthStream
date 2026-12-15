@@ -53,6 +53,10 @@ public static class PlanetFragPatch
     /// <summary>Final albedo before lighting, after the stock biome-material blend.</summary>
     public const string SurfaceAnchor = "vec3 surfaceColor = blendedDiffuse.xyz;";
 
+    /// <summary>The sum of all light (Planet.frag:368); night lights are added after it, outside every shadow term.</summary>
+    public const string FinalColorAnchor =
+        "vec4 finalColor = vec4(lightColor * selfShadowFactor * combinedShadowFactor + environmentLighting * ao + punctualLighting, 1.0f);";
+
     public static IReadOnlyList<SpliceAnchor> Anchors(string library, ShaderVariant variant)
     {
         string overlays = variant == ShaderVariant.Passthrough ? "0" : "1";
@@ -81,6 +85,8 @@ public static class PlanetFragPatch
                 "    EsSuppressMaterial(roughness, metallic, ao, esVt); // EarthStream"),
             new SpliceAnchor("surface", SurfaceAnchor, SplicePosition.After,
                 "    surfaceColor = EsSurfaceHook(surfaceColor, averageLuminosity, esVt); // EarthStream"),
+            new SpliceAnchor("night", FinalColorAnchor, SplicePosition.After,
+                "    finalColor.rgb += EsNightLights(directionToSun); // EarthStream"),
         ];
     }
 

@@ -114,6 +114,8 @@ internal static class OnDemandRuntime
                 var cacheLayers = layers.Select(l => new CacheLayer(l.Name, l.CacheGroup, l.BakeVersion)).ToList();
                 if (Clutter.VegetationRuntime.Wanted(config))
                     cacheLayers.Add(Clutter.VegetationRuntime.CacheLayer);
+                if (Night.NightRuntime.Wanted(config))
+                    cacheLayers.Add(Night.NightRuntime.CacheLayer);
                 cache = OnDemandCache.Open(new OnDemandCacheOptions
                 {
                     Root = config.CacheRootPath,
@@ -315,6 +317,7 @@ internal static class OnDemandRuntime
             Status = $"off after an error ({where}: {ex.GetType().Name})";
         }
         Clutter.VegetationRuntime.Shutdown("the on-demand tier failed");
+        Night.NightRuntime.RequestStop("the on-demand tier failed");
         try
         {
             Log.Error($"On-demand imagery failed ({where}) and is off for this session; local and stock imagery stay: {ex}");
@@ -368,7 +371,7 @@ internal static class OnDemandRuntime
             long freed = 0;
             var sw = System.Diagnostics.Stopwatch.StartNew();
             // The vegetation layer's own scheduler holds bakes of its group too.
-            BakeScheduler[] schedulers = Clutter.VegetationRuntime.Scheduler is { } veg ? [scheduler, veg] : [scheduler];
+            BakeScheduler[] schedulers = [.. new[] { scheduler, Clutter.VegetationRuntime.Scheduler, Night.NightRuntime.Scheduler }.OfType<BakeScheduler>()];
             try
             {
                 foreach (BakeScheduler s in schedulers)
@@ -378,6 +381,7 @@ internal static class OnDemandRuntime
                         if (!s.WaitGroupIdle(g, TimeSpan.FromSeconds(30)))
                             Log.Warning($"On-demand: bakes of {g} did not stop within 30 s; deleting anyway.");
                 freed = group == null ? cache.DeleteAll() : cache.DeleteGroup(group);
+                freed += Night.NightRuntime.OnCacheDeleted(all: group == null);
                 LastDelete = string.Create(CultureInfo.InvariantCulture, $"deleted {label}: {freed / 1048576.0:F1} MB in {sw.Elapsed.TotalSeconds:F1} s");
                 Log.Info("On-demand: " + LastDelete + ".");
             }
@@ -416,7 +420,7 @@ internal static class OnDemandRuntime
             string c = command.Trim();
             if (c.Equals("status", StringComparison.OrdinalIgnoreCase)) return StatusLine();
             if (c.Equals("idle", StringComparison.OrdinalIgnoreCase))
-                return (_scheduler == null || !_active || (_scheduler.IsIdle && (Clutter.VegetationRuntime.Scheduler?.IsIdle ?? true) && Buildings.CityRuntime.Idle && _deleting == null && !_flushRequested)) ? "true" : "false";
+                return (_scheduler == null || !_active || (_scheduler.IsIdle && (Clutter.VegetationRuntime.Scheduler?.IsIdle ?? true) && Buildings.CityRuntime.Idle && Night.NightRuntime.Idle && _deleting == null && !_flushRequested)) ? "true" : "false";
             if (c.StartsWith("delete:", StringComparison.OrdinalIgnoreCase))
             {
                 string g = c["delete:".Length..].Trim();
@@ -459,6 +463,7 @@ internal static class OnDemandRuntime
                 + $"hits {s.Hits} deferred {s.Misses}{(LevelsAtNadir(l) is { } lv ? $", {lv}" : "")}"));
         }
         if (Clutter.VegetationRuntime.StatusLine() is { } veg) parts.Add(veg);
+        parts.Add($"night lights: {Night.NightRuntime.Status}");
         parts.Add($"ready events {ReadyEvents}");
         if (LastDelete != null) parts.Add(LastDelete);
         return string.Join("; ", parts);
@@ -509,6 +514,7 @@ internal static class OnDemandRuntime
             Status = "off (stopped)";
         }
         Clutter.VegetationRuntime.Shutdown("the on-demand tier stopped"); // before the cache closes
+        Night.NightRuntime.Shutdown("the on-demand tier stopped");
         try { scheduler?.Dispose(); }
         catch (Exception ex) { Log.Warning($"On-demand: stopping the bake threads failed: {ex.Message}"); }
         try { cache?.Dispose(); }

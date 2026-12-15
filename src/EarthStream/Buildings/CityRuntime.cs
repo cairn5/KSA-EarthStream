@@ -185,10 +185,22 @@ internal static class CityRuntime
                 if (camera.IsSphereOutsideFov(ego, shown.Radius)) continue;
             }
             float4x4 model = BuildingRuntime.ModelMatrix(body, camera, ccf2Cce, shown.Frame);
-            shown.Mesh.Model.AddInstance(new PartModel.PerInstanceData { ModelMatrix = model }, viewport, frameIndex);
+            shown.Mesh.Model.AddInstance(new PartModel.PerInstanceData { ModelMatrix = model, StateBitFlag = Lit(b.Key, shown.Frame.Up) ? 0 : NoGlow }, viewport, frameIndex);
             drawn++;
         }
         if (main) Drawn = drawn;
+    }
+
+    /// <summary>The part shader's "no emissive" bit (MeshIndirect.frag): windows dark.</summary>
+    private const int NoGlow = 1 << 6;
+
+    /// <summary>Whether a block's windows are lit: blocks switch on one after another between sunset and 5 degrees below.</summary>
+    private static bool Lit(Key key, Vec3d up)
+    {
+        if (Night.NightRuntime.Sun is not { } sun || !Night.NightRuntime.Enabled) return false;
+        uint hash = unchecked(((uint)key.X * 73856093u) ^ ((uint)key.Y * 19349663u) ^ ((uint)(key.Quarter + 2) * 83492791u));
+        hash ^= hash >> 13;
+        return Vec3d.Dot(up, sun) < -0.09 * (hash % 64 / 63.0);
     }
 
     /// <summary>Scores every block in reach, adds the new ones, forgets the far ones.</summary>

@@ -321,6 +321,15 @@ public sealed record EarthStreamConfig
     public bool OnDemandVegetation { get; init; } = true;
 
     /// <summary>
+    /// City lights on the night side: NASA's 2016 night map from orbit, street lamps along mapped roads and lit windows
+    /// close up (design 11 §5). Needs <see cref="OnDemand"/>.
+    /// </summary>
+    public bool NightLights { get; init; } = true;
+
+    /// <summary>Brightness of the night lights, 1 = as tuned.</summary>
+    public float NightGain { get; init; } = 1f;
+
+    /// <summary>
     /// Fill forest and scrub with plants of our own where the canopy map has them, between the game's sparse ones
     /// (design 11 §4). Needs <see cref="OnDemandVegetation"/>. Read when the game loads.
     /// </summary>
@@ -611,6 +620,12 @@ public sealed record EarthStreamConfig
                     break;
                 case "onDemandVegetation":
                     config = config with { OnDemandVegetation = ReadBool(key, value, config.OnDemandVegetation, warnings) };
+                    break;
+                case "nightLights":
+                    config = config with { NightLights = ReadBool(key, value, config.NightLights, warnings) };
+                    break;
+                case "nightGain":
+                    config = config with { NightGain = Math.Clamp(ReadFloat(key, value, config.NightGain, warnings), 0f, 10f) };
                     break;
                 case "forestFill":
                     config = config with { ForestFill = ReadBool(key, value, config.ForestFill, warnings) };

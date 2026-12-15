@@ -12,13 +12,13 @@ namespace EarthStream;
 /// <remarks>Off: every call is one bool test. On: a few Stopwatch reads per frame and no allocation per frame.</remarks>
 internal static class FrameProbe
 {
-    public enum Section { Vt, OnDemandPump, Tick, Upload, Heights, Solvers, Buildings, Clutter, Select, Merge, Residency, Clip, Params, Predictor, Gui, ClutterApply, Count }
+    public enum Section { Vt, OnDemandPump, Tick, Upload, Heights, Solvers, Buildings, Clutter, Select, Merge, Residency, Clip, Params, Predictor, Gui, ClutterApply, Night, Count }
 
     private const double HitchMs = 25.0;
     private const double ReportSeconds = 5.0;
     private const int MaxFrames = 2048;
 
-    private static readonly string[] Names = ["vt", "pump", "tick", "upload", "heights", "solvers", "buildings", "clutter", "tick.select", "tick.merge", "tick.residency", "tick.clip", "params", "predictor", "gui", "gui.clutter"];
+    private static readonly string[] Names = ["vt", "pump", "tick", "upload", "heights", "solvers", "buildings", "clutter", "tick.select", "tick.merge", "tick.residency", "tick.clip", "params", "predictor", "gui", "gui.clutter", "night"];
 
     /// <summary>Sections not nested in another one: their sum is EarthStream's share of a frame.</summary>
     private static readonly Section[] TopLevel = [Section.Vt, Section.Heights, Section.Solvers, Section.Buildings, Section.Clutter, Section.Params, Section.Predictor, Section.Gui];

@@ -62,6 +62,15 @@ public static class ParamsLayout
     /// <summary>Slots 58..63: the anchor's uv on face f's plane, f = 0..5: xy hi, zw lo (only meaningful where the mask bit is set).</summary>
     public const int SlotFaceAnchorUv = 58;
     public const int FaceAnchorUvCount = 6;
+    /// <summary>Night: x map handle (2D array, a level a layer), y gain, zw camera longitude and latitude (radians).</summary>
+    public const int SlotNight = 64;
+    /// <summary>Street lamp window: x handle (-1 = none), y face, z size (texels), w fade.</summary>
+    public const int SlotNightStreet = 65;
+    /// <summary>Street lamp window: xy first texel on the L13 grid.</summary>
+    public const int SlotNightStreetOrigin = 66;
+    /// <summary>Slots 67..72, map levels 2..7: xy camera in the window (pixels), z corner tile (x + 4 y), w opacity (0 = not there).</summary>
+    public const int SlotNightLevels = 67;
+    public const int NightLevelCount = EarthStream.Core.Night.NightWindow.Levels;
 
     /// <summary>Smallest cosine between the anchor and a face axis for that face's anchored path (bounds |p/q| ≤ 5).</summary>
     public const double AnchoredFaceMinDot = 0.2;
@@ -71,8 +80,8 @@ public static class ParamsLayout
     public const uint Magic = 0x31305345u; // "ES01" little-endian
     /// <summary>2: VT slots 10..13 and the clip-origin slots carry data. 3: slot 14 (two-class composite, magnification,
     /// material suppression, stock-match mip). 4: multi-face (research 07 §5.5): face-agnostic slots in 13, the
-    /// anchored-face mask in 15, per-face anchor uv in 58..63, whole-face L5/L6 tables at layers 42..53.</summary>
-    public const uint LayoutVersion = 4u;
+    /// anchored-face mask in 15, per-face anchor uv in 58..63, whole-face L5/L6 tables at layers 42..53. 5: night lights in 64..72.</summary>
+    public const uint LayoutVersion = 5u;
     /// <summary>Stored as the float -1: handles travel as exact float values (see <see cref="ParamsBlock"/>).</summary>
     public const float NoHandle = -1f;
 
