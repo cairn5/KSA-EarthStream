@@ -70,17 +70,28 @@ public static class Cli
 
     /// <summary>The game's layers: Sentinel-2 with the mod.toml's s2Source (section 10.9), the aerials matched to it, and the
     /// vegetation (tree mask) layer, whose pages the game uses when onDemandVegetation is on.</summary>
-    private static IReadOnlyList<IOnDemandLayer> MakeLayers(Hooks hooks, ModSettings settings)
+    private static IReadOnlyList<IOnDemandLayer> MakeLayers(PrefetchArgs a, Hooks hooks, ModSettings settings, bool needStock = false)
     {
         if (hooks.Layers?.Invoke() is { } fake) return fake;
-        var s2 = new Sentinel2Layer(settings.S2Source);
-        return [s2, new AerialLayer(belowLayer: s2.Name), new VegetationLayer()];
+        // As OnDemandRuntime does: the water rule is part of the pages' version, and the
+        // game deletes pages of another version (until 15 Dec it threw away everything this tool baked).
+        IStockLand? stock = null;
+        if (needStock && settings.StockSea)
+        {
+            string map = Path.Combine(a.GameDir ?? DefaultGameDir, StockSea.RelativePath);
+            stock = StockSea.TryOpen(map, out string? why) ?? throw new UsageException($"the game's height map could not be read ({why}); without it the game would throw these pages away. Pass --game-dir <the game's folder>.");
+        }
+        var s2 = new Sentinel2Layer(settings.S2Source) { Water = new WaterRule { Stock = stock } };
+        return [s2, new AerialLayer(belowLayer: s2.Name) { Water = new WaterRule { Stock = stock } }, new VegetationLayer(), new RoadLayer(s2.Name, mapRoot: settings.MapRoot.Length == 0 ? null : settings.MapRoot)];
     }
+
+    private const string DefaultGameDir = @"C:\Program Files\Ahwoo\Games\Kitten Space Agency";
 
     private static LayerChoice Choice(IOnDemandLayer l) => l.Name switch
     {
         AerialLayer.LayerName => LayerChoice.Aerial,
         VegetationLayer.LayerName => LayerChoice.Vegetation,
+        RoadLayer.LayerName => LayerChoice.Roads,
         _ => LayerChoice.S2,
     };
 
@@ -96,7 +107,7 @@ public static class Cli
     private static int Delete(PrefetchArgs a, string root, ModSettings settings, double capGb, TextWriter output, Hooks hooks)
     {
         // The same calls as the in-game buttons (OnDemandRuntime.RequestDelete): DeleteGroup per group, DeleteAll for all.
-        var layers = MakeLayers(hooks, settings);
+        var layers = MakeLayers(a, hooks, settings);
         using var cache = OnDemandCache.Open(new OnDemandCacheOptions
         {
             Root = root,
@@ -119,7 +130,7 @@ public static class Cli
     {
         var ci = CultureInfo.InvariantCulture;
         long capBytes = (long)(capGb * 1073741824.0);
-        var all = MakeLayers(hooks, settings);
+        var all = MakeLayers(a, hooks, settings, needStock: !a.DryRun);
 
         // Layers in the plan: Sentinel-2 first (the aerial bake matches against it).
         var chosen = all.Where(l => a.Layers.Contains(Choice(l))
@@ -167,7 +178,8 @@ public static class Cli
             long currentBytes;
             if (cache != null)
             {
-                cached = e => cache.Pages.Contains(planLayers[e.Layer].Name, e.Key) || cache.Pages.IsNoData(planLayers[e.Layer].Name, e.Key, planLayers[e.Layer].BakeVersion);
+                // Read, not only looked up: a page of an older version does not count (and goes).
+                cached = e => cache.Pages.TryGet(planLayers[e.Layer].Name, e.Key, planLayers[e.Layer].BakeVersion, out _) != PageCacheStatus.Miss;
                 currentBytes = cache.Pages.TotalBytes;
             }
             else

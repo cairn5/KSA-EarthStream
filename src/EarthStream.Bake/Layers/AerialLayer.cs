@@ -45,7 +45,7 @@ public sealed class AerialLayer : IOnDemandLayer
     /// <summary>The layer the aerials are matched to (the next rung down the ladder).</summary>
     public string BelowLayer { get; }
 
-    public WaterRule Water { get; } = new();
+    public WaterRule Water { get; init; } = new();
 
     public string Name => LayerName;
     public string CacheGroup => "aerials";

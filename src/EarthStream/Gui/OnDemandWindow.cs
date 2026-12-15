@@ -104,6 +104,11 @@ internal static class OnDemandWindow
                 ImGui.SameLine();
                 DeleteButton("Delete aerial cache", "aerials");
             }
+            if (OnDemandRuntime.Sources.Any(s => s.Layer.CacheGroup == "maps"))
+            {
+                ImGui.SameLine();
+                DeleteButton("Delete road cache", "maps");
+            }
             if (vegetation)
             {
                 ImGui.SameLine();
@@ -191,6 +196,7 @@ internal static class OnDemandWindow
     {
         "worldcover" => $"Sentinel-2 ({layer.Name})",
         "aerials" => $"Aerials ({layer.Name})",
+        "maps" => $"Roads ({layer.Name})",
         _ => layer.Name,
     };
 

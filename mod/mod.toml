@@ -99,6 +99,11 @@ frameProbe = false
 onDemandReplacesLocal = true
 # Fetch and bake aerial photos where published (NOAA, NAIP). Skipped with a log line if this build has no aerial layer.
 onDemandAerials = true
+# Roads and railways from OpenStreetMap (through Overture Maps, ODbL) painted into the ground (L13..L17, cache group
+# "maps") where no aerial photo shows them. Main roads from far off, then streets, then tracks and paths close up.
+onDemandRoads = true
+# Folder URL with the map archive (transportation.pmtiles). "" = Overture's newest release, looked up once a session.
+mapRoot = ""
 # Read the game's own height map (Earth_Height.ktx2, read only) to see where stock draws sea: open water fades to KSA's
 # ocean only there; where stock has land instead (inland lakes such as the Great Lakes, the strip between the real coast
 # and stock's coarse coast) the Sentinel-2 water stays, over a plain water colour where it has no data. false = the old

@@ -8,7 +8,7 @@ public sealed class UsageException(string message) : Exception(message);
 public enum CommandKind { Area, Route, Status, Delete }
 
 /// <summary>A layer the tool can prefetch.</summary>
-public enum LayerChoice { S2, Aerial, Vegetation }
+public enum LayerChoice { S2, Aerial, Vegetation, Roads }
 
 /// <summary>Everything a command line says (<see cref="Parser"/>); defaults that depend on the layer are applied later.</summary>
 public sealed record PrefetchArgs
@@ -30,9 +30,12 @@ public sealed record PrefetchArgs
     public IReadOnlyList<LayerChoice> Layers { get; init; } = [LayerChoice.S2];
     public string? CacheRoot { get; init; }
     public string? ModToml { get; init; }
+
+    /// <summary>The game's folder, for its height map; null = the usual install folder.</summary>
+    public string? GameDir { get; init; }
     public bool DryRun { get; init; }
 
-    /// <summary>Delete: "worldcover", "aerials", "vegetation" or "all".</summary>
+    /// <summary>Delete: "worldcover", "aerials", "vegetation", "maps" or "all".</summary>
     public string? Group { get; init; }
 
     public double? CacheMaxGB { get; init; }
@@ -46,17 +49,19 @@ public static class Parser
                         [--cache-root <dir>] [--mod-toml <file>] [--dry-run]
         prefetch route  --points "lat,lon;lat,lon;..." --corridor-km <km> [same options as area]
         prefetch status [--cache-root <dir>] [--mod-toml <file>]
-        prefetch delete --group worldcover|aerials|vegetation|all [--cache-root <dir>] [--mod-toml <file>]
-        Other options: --cache-max-gb <n> (page cache cap, default from mod.toml or 20), --threads <n> (bake threads, default 4).
+        prefetch delete --group worldcover|aerials|vegetation|maps|all [--cache-root <dir>] [--mod-toml <file>]
+        Other options: --cache-max-gb <n> (page cache cap, default from mod.toml or 20), --threads <n> (bake threads, default 4),
+        --game-dir <dir> (the game's folder: its height map decides where open water shows, and the game only uses pages baked with it).
         Layers: s2 = Sentinel-2 (L5..L12, the default), aerial = NOAA/NAIP aerials (L11..L18; up to L16 unless --max-level is given),
-        vegetation = the tree mask from the Meta/WRI canopy height map (L13 only; baked whatever the level options).
+        vegetation = the tree mask from the Meta/WRI canopy height map (L13 only; baked whatever the level options),
+        roads = roads from map data where no aerial shows them (L13..L17, so give --max-level).
         Exit codes: 0 done, 1 bad command line, 2 cache in use by another process, 3 cache cap reached, 4 some pages failed, 130 stopped.
         """;
 
     private static readonly HashSet<string> ValueOptions = new(StringComparer.Ordinal)
     {
         "--lat", "--lon", "--radius-km", "--points", "--corridor-km", "--min-level", "--max-level", "--layers",
-        "--cache-root", "--mod-toml", "--group", "--cache-max-gb", "--threads",
+        "--cache-root", "--mod-toml", "--group", "--cache-max-gb", "--threads", "--game-dir",
     };
 
     /// <exception cref="UsageException">The arguments are wrong.</exception>
@@ -103,6 +108,7 @@ public static class Parser
             DryRun = dryRun,
             CacheRoot = values.GetValueOrDefault("--cache-root"),
             ModToml = values.GetValueOrDefault("--mod-toml"),
+            GameDir = values.GetValueOrDefault("--game-dir"),
         };
         if (result.CacheRoot is { } cr && string.IsNullOrWhiteSpace(cr)) throw new UsageException("--cache-root is empty");
 
@@ -115,9 +121,9 @@ public static class Parser
             case CommandKind.Delete:
                 Reject(values, "delete", "--lat", "--lon", "--radius-km", "--points", "--corridor-km", "--min-level", "--max-level", "--layers");
                 if (dryRun) throw new UsageException("--dry-run does not apply to delete");
-                string group = (values.GetValueOrDefault("--group") ?? throw new UsageException("delete needs --group worldcover|aerials|vegetation|all")).ToLowerInvariant();
-                if (group is not ("worldcover" or "aerials" or "vegetation" or "all"))
-                    throw new UsageException($"unknown group '{group}' (worldcover, aerials, vegetation or all)");
+                string group = (values.GetValueOrDefault("--group") ?? throw new UsageException("delete needs --group worldcover|aerials|vegetation|maps|all")).ToLowerInvariant();
+                if (group is not ("worldcover" or "aerials" or "vegetation" or "maps" or "all"))
+                    throw new UsageException($"unknown group '{group}' (worldcover, aerials, vegetation, maps or all)");
                 return result with { Group = group };
         }
 
@@ -183,7 +189,8 @@ public static class Parser
                 "s2" or "sentinel2" or "sentinel-2" => LayerChoice.S2,
                 "aerial" or "aerials" => LayerChoice.Aerial,
                 "vegetation" or "trees" or "canopy" => LayerChoice.Vegetation,
-                _ => throw new UsageException($"unknown layer '{part}' (s2, aerial or vegetation)"),
+                "roads" or "road" => LayerChoice.Roads,
+                _ => throw new UsageException($"unknown layer '{part}' (s2, aerial, vegetation or roads)"),
             };
             if (!list.Contains(l)) list.Add(l);
         }

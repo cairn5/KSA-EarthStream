@@ -58,7 +58,7 @@ public sealed class Sentinel2Layer : IOnDemandLayer
         new EarthIndexSource(EarthIndexSource.DefaultInfo with { Tone = ReflectanceTone.EarthIndexV7, MinLevel = mosaicMaxLevel + 1 }, tiles),
     ]);
 
-    public WaterRule Water { get; } = new();
+    public WaterRule Water { get; init; } = new();
 
     public string Name => Source10m == S2Source.EarthIndex ? EarthIndexLayerName : LayerName;
     public string CacheGroup => "worldcover";

@@ -179,8 +179,20 @@ internal static class OnDemandRuntime
 
     private static StockSea? _stockSea;
 
-    /// <summary>Sentinel-2 always; the aerial layer when <c>onDemandAerials</c> and this build has it (found by name).</summary>
+    /// <summary>The imagery layers, and the roads over them when <c>onDemandRoads</c>.</summary>
     private static List<IOnDemandLayer> CreateLayers(EarthStreamConfig config)
+    {
+        var layers = CreateImageryLayers(config);
+        if (config.OnDemandRoads)
+        {
+            string? aerial = layers.Any(l => l.Name == AerialLayer.LayerName) ? AerialLayer.LayerName : null;
+            layers.Add(new RoadLayer(layers[0].Name, aerial, config.MapRoot.Length == 0 ? null : config.MapRoot));
+        }
+        return layers;
+    }
+
+    /// <summary>Sentinel-2 always; the aerial layer when <c>onDemandAerials</c> and this build has it (found by name).</summary>
+    private static List<IOnDemandLayer> CreateImageryLayers(EarthStreamConfig config)
     {
         // s2Source (section 10.9): WorldCover 2021 (default, cache layer ondemand_s2) or Earth Index V7 (ondemand_s2ei).
         var s2 = new Sentinel2Layer(config.S2Source == Sentinel2Source.EarthIndex ? S2Source.EarthIndex : S2Source.WorldCover);

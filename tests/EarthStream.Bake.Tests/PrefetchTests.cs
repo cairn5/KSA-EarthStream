@@ -426,6 +426,21 @@ public static class PrefetchTests
     }
 
     [Test]
+    public static void PrefetchRefusesToBakeWithoutTheGamesHeightMap()
+    {
+        // Its pages would carry another version than the game's, and the game deletes those.
+        string root = TempRoot();
+        try
+        {
+            var (code, _, err) = Run(["area", "--lat", "46.25", "--lon", "6.15", "--radius-km", "1", "--cache-root", root, "--game-dir", root]);
+            Assert.Equal(Cli.ExitUsage, code);
+            Assert.True(err.Contains("--game-dir"), err);
+            Assert.False(Directory.Exists(Path.Combine(root, "pages")), "nothing was baked");
+        }
+        finally { Cleanup(root); }
+    }
+
+    [Test]
     public static void PrefetchHoldsTheLockWhileRunning()
     {
         string root = TempRoot();

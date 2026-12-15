@@ -270,6 +270,12 @@ public sealed record EarthStreamConfig
     /// <summary>Fetch and bake aerial photos on demand where published (when the build has the aerial layer).</summary>
     public bool OnDemandAerials { get; init; } = true;
 
+    /// <summary>Roads and railways from map data painted into the ground where no aerial photo shows them (design 11 §2).</summary>
+    public bool OnDemandRoads { get; init; } = true;
+
+    /// <summary>Folder URL holding the map archives (transportation.pmtiles); "" = Overture's newest release.</summary>
+    public string MapRoot { get; init; } = "";
+
     /// <summary>
     /// The on-demand water rule reads the game's own height map (Content/Core/Textures/Earth_Height.ktx2) to see where
     /// stock draws sea: open water fades to stock only there, and where stock has land (inland lakes, the strip between
@@ -554,6 +560,13 @@ public sealed record EarthStreamConfig
                     break;
                 case "onDemandReplacesLocal":
                     config = config with { OnDemandReplacesLocal = ReadBool(key, value, config.OnDemandReplacesLocal, warnings) };
+                    break;
+                case "onDemandRoads":
+                    config = config with { OnDemandRoads = ReadBool(key, value, config.OnDemandRoads, warnings) };
+                    break;
+                case "mapRoot":
+                    // Empty is allowed here: it means Overture's newest release.
+                    config = config with { MapRoot = value is TomlString mr ? mr.Value.Trim() : ReadString(key, value, config.MapRoot, warnings) };
                     break;
                 case "onDemandAerials":
                     config = config with { OnDemandAerials = ReadBool(key, value, config.OnDemandAerials, warnings) };

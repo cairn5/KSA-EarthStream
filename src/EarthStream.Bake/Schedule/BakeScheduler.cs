@@ -300,7 +300,8 @@ public sealed class BakeScheduler : IDisposable
                         continue;
                     }
                     if (!l.MayCover(a) || _failed.ContainsKey((i, a.Value))) continue;
-                    if (_cache.Contains(l.Name, a) || _cache.IsNoData(l.Name, a, l.BakeVersion)) continue;
+                    // Nothing under a no-data page either (as in the camera walk): do not ask level by level.
+                    if (_cache.Contains(l.Name, a) || _cache.IsNoDataAtOrAbove(l.Name, a, l.BakeVersion, l.MinLevel)) continue;
                     wanted[(i, a.Value)] = error;
                 }
             }
@@ -510,6 +511,11 @@ public sealed class BakeScheduler : IDisposable
 
     /// <summary>True if the page failed with an error this session (it is not asked for again until the group is deleted).</summary>
     public bool IsFailed(string layer, PageKey key) => _layerIndex.TryGetValue(layer, out int i) && _failed.ContainsKey((i, key.Value));
+
+    private bool IsInFlight(int layer, PageKey key)
+    {
+        lock (_gate) return _jobs.TryGetValue((layer, key.Value), out var job) && job.State == JobState.InFlight;
+    }
 
     /// <summary>True if the page is waiting or baking.</summary>
     public bool IsPending(string layer, PageKey key)
@@ -851,6 +857,15 @@ public sealed class BakeScheduler : IDisposable
                     break;
             }
             if (!dep.MayCover(key)) return null;
+
+            // Another worker has it in hand: wait for that rather than bake it twice. No deadlock: layers depend on one
+            // another in one direction only, and a job in flight already has its thread.
+            if (owner.IsInFlight(i, key))
+            {
+                while (owner.IsInFlight(i, key)) await Task.Delay(50, token);
+                ct.ThrowIfCancellationRequested();
+                return await GetPageAsync(layerName, key, token);
+            }
 
             // Bake it here, first. Counts against its own group, which may be paused for deletion.
             if (!owner.EnterGroup(dep.CacheGroup))

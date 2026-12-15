@@ -51,7 +51,19 @@ Screens: `D:\KSAData\screens\20261215-14*`.
 - **`onDemandVegetation` is on by default.** A window update costs the main thread at most 0.3 ms (was 23 ms).
 - **Rules that keep it so:** bakes run on `BakeThreads` (lowest priority), never the .NET pool, and no `ConfigureAwait(false)` in EarthStream.Bake outside `RangeFetcher`. The main thread never waits for a lock a bake thread takes: use `Post*`, `TryState`, `TryContains`, or read on a pool thread.
 - **Open:** one frame of 27-40 ms in the first `hitch-vegetation` sweep, with the tree mask on or off (stock: 26 ms, one run); one of 119 ms in one `hitch-sweep` run. The main thread and the processor were idle in both, so it looks like the GPU or the presentation; not explained.
-- **Open, not a hitch:** the Indian River lagoon north of the Cape is drawn as pale striped land (`hitch-sweep` picture 05, 28.6 N 80.8 W). It was there before this work.
+- **Fixed since:** the pale Indian River lagoon was sun glint in the aerial photos.
+
+## Progress on design 11 (from 15 Dec)
+
+Design: `docs/research/11-ondemand-buildings-design.md`. Notes: `docs/reviews/step3-code-review.md`.
+
+| Step | State |
+|---|---|
+| Mesh arena, map reader, roads | Built and flown on the test profile. |
+| Buildings, then dense plants | Next. |
+| Night lights, photo roofs, AI model | After that. |
+
+**Before a test flight, fill the cache** with `tools/EarthStream.Prefetch` (`--layers s2,roads,vegetation`), then wait 6 s a pose: half the run time. The game must be closed.
 
 ## Step 3 goal
 

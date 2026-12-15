@@ -87,6 +87,7 @@ internal sealed class OnDemandPageSource(IOnDemandLayer layer, PageCache cache, 
                     break;
             }
             if (scheduler.IsFailed(layer.Name, key) || !layer.MayCover(key)) return PageLoadStatus.Missing;
+            if (cache.IsNoDataAtOrAbove(layer.Name, key, layer.BakeVersion, layer.MinLevel)) return PageLoadStatus.Missing;
 
             PagePriority priority = PageLoader.CurrentLoadPriority;
             bool ahead = priority.DueSeconds > 0 && double.IsFinite(priority.DueSeconds);

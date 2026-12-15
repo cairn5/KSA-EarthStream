@@ -14,6 +14,12 @@ public sealed record ModSettings
     public int FetchConcurrency { get; init; } = 6;
     public int BakeThreads { get; init; } = 4;
 
+    /// <summary>mod.toml <c>onDemandStockSea</c>: bake with the game's own height map, as the mod does.</summary>
+    public bool StockSea { get; init; } = true;
+
+    /// <summary>Where the map archives are; "" = Overture's newest release.</summary>
+    public string MapRoot { get; init; } = "";
+
     /// <summary>mod.toml <c>s2Source</c> (section 10.9): which Sentinel-2 10 m layer to fill. Unknown values keep WorldCover, as the mod does.</summary>
     public EarthStream.Bake.Layers.S2Source S2Source { get; init; } = EarthStream.Bake.Layers.S2Source.WorldCover;
 
@@ -35,6 +41,8 @@ public sealed record ModSettings
             switch (key)
             {
                 case "dataRoot": s = s with { DataRoot = Unquote(value) }; break;
+                case "onDemandStockSea": s = s with { StockSea = !value.Equals("false", StringComparison.OrdinalIgnoreCase) }; break;
+                case "mapRoot": s = s with { MapRoot = Unquote(value) }; break;
                 case "cacheRoot": s = s with { CacheRoot = Unquote(value) }; break;
                 case "cacheMaxGB" when TryDouble(value, out double a): s = s with { CacheMaxGB = a }; break;
                 case "blockCacheMaxGB" when TryDouble(value, out double b): s = s with { BlockCacheMaxGB = b }; break;
