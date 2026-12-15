@@ -351,6 +351,132 @@
         { "name": "slc4e-1km-nadir", "lat": 34.6321, "lon": -120.6106, "alt": 1000, "heading": 0, "pitch": -90, "waitOnDemandIdleSeconds": 120 },
         { "name": "slc4e-300m-north", "lat": 34.628, "lon": -120.6106, "alt": 300, "heading": 0, "pitch": -25, "waitOnDemandIdleSeconds": 120 }
       ]
+    },
+    {
+      "name": "sites-florida",
+      "description": "Step 2 gaps at Cape Canaveral: NOAA ERI aerials (Milton/Ian), tree mask, water. Deploy with -Set onDemandVegetation=true,clutterMask=true.",
+      "sun": {
+        "elevationDeg": 40,
+        "phase": "morning",
+        "lat": 28.6083,
+        "lon": -80.6041,
+        "ifUnreachable": "noon",
+        "overshootToleranceDeg": 2
+      },
+      "timing": {
+        "settleFrames": 240
+      },
+      "logOnDemand": true,
+      "poses": [
+        {
+          "name": "lc39a-1km-nadir",
+          "lat": 28.6083,
+          "lon": -80.6041,
+          "alt": 1000,
+          "heading": 0,
+          "pitch": -90,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "lc39a-300m-west",
+          "lat": 28.6083,
+          "lon": -80.599,
+          "alt": 300,
+          "heading": 270,
+          "pitch": -25,
+          "waitOnDemandIdleSeconds": 120
+        },
+        {
+          "name": "slc40-1km-nadir",
+          "lat": 28.562,
+          "lon": -80.5772,
+          "alt": 1000,
+          "heading": 0,
+          "pitch": -90,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "slc40-300m-south",
+          "lat": 28.57,
+          "lon": -80.5772,
+          "alt": 300,
+          "heading": 180,
+          "pitch": -25,
+          "waitOnDemandIdleSeconds": 120
+        }
+      ]
+    },
+    {
+      "name": "sites-vandenberg",
+      "description": "Step 2 gaps at Vandenberg SLC-4E: NOAA ERI 2023 aerials (0.3 m), tree mask. Deploy with -Set onDemandVegetation=true,clutterMask=true.",
+      "sun": {
+        "elevationDeg": 40,
+        "phase": "morning",
+        "lat": 34.6321,
+        "lon": -120.6106,
+        "ifUnreachable": "noon",
+        "overshootToleranceDeg": 2
+      },
+      "timing": {
+        "settleFrames": 240
+      },
+      "logOnDemand": true,
+      "poses": [
+        {
+          "name": "slc4e-1km-nadir",
+          "lat": 34.6321,
+          "lon": -120.6106,
+          "alt": 1000,
+          "heading": 0,
+          "pitch": -90,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "slc4e-300m-north",
+          "lat": 34.628,
+          "lon": -120.6106,
+          "alt": 300,
+          "heading": 0,
+          "pitch": -25,
+          "waitOnDemandIdleSeconds": 120
+        }
+      ]
+    },
+    {
+      "name": "sites-mahia",
+      "description": "Step 2 gaps at Mahia LC-1: LINZ Hawke's Bay 0.2 m aerials (WebP COG, NZTM, NZGD2000).",
+      "sun": {
+        "elevationDeg": 40,
+        "phase": "morning",
+        "lat": -39.2615,
+        "lon": 177.8649,
+        "ifUnreachable": "noon",
+        "overshootToleranceDeg": 2
+      },
+      "timing": {
+        "settleFrames": 240
+      },
+      "logOnDemand": true,
+      "poses": [
+        {
+          "name": "mahia-1km-nadir",
+          "lat": -39.2615,
+          "lon": 177.8649,
+          "alt": 1000,
+          "heading": 0,
+          "pitch": -90,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "mahia-300m-oblique",
+          "lat": -39.258,
+          "lon": 177.8649,
+          "alt": 300,
+          "heading": 180,
+          "pitch": -25,
+          "waitOnDemandIdleSeconds": 120
+        }
+      ]
     }
   ]
 }
