@@ -218,3 +218,13 @@ heightsLevelBias = -0.5
 heightsDebugTint = false
 # Debug: draw the game's own terrain-height markers (256 spheres at the physics ground height) round the camera.
 heightsDebugMarkers = false
+# Elevation on demand (design 10 section 10.8): Copernicus DEM GLO-30 (30 m) baked into height pages L5..L11 as
+# the camera needs them, so real ground shows anywhere, not only at Starbase. Needs heights = true and
+# onDemand = true. The hand-baked Starbase heights still win inside their coverage; GLO-30 fills their feather and
+# everything outside. GLO-30 is a surface model: forest and buildings are in the heights. Off by default: with it
+# off the heights are exactly as before.
+onDemandHeights = false
+# A baked page does not replace stock ground within this many metres of a landed, splashed or low craft (below the
+# altitude that follows), so the ground never moves under a craft at rest; it switches once the craft has left.
+onDemandHeightsGuardM = 2000
+onDemandHeightsGuardAltitudeM = 1000

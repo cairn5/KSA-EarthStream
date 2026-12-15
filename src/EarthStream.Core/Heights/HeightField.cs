@@ -35,10 +35,32 @@ public sealed class HeightField
         return Sample(_layers, face, u, v, int.MaxValue, _getPage, out heightM, out coverage);
     }
 
+    /// <summary>
+    /// Section 10.8: true when the answer at <paramref name="dirCcf"/> is a layer of priority above
+    /// <paramref name="priority"/> with full coverage, so no page of a lower layer can change it. Works whether or not
+    /// the field is <see cref="Active"/>.
+    /// </summary>
+    public bool FullyCoveredAbove(Vec3d dirCcf, int priority)
+    {
+        int face = CubeMap.DirectionToFaceUv(dirCcf, out double u, out double v);
+        foreach (var l in _layers.Layers)
+        {
+            if (!SampleLayer(_layers, l, face, u, v, int.MaxValue, _getPage, out _, out float c)) continue;
+            return l.Info.Priority > priority && c >= 1f;
+        }
+        return false;
+    }
+
     /// <summary>The level <see cref="TrySample"/> reads at a direction (ignoring load failures), or -1.</summary>
     public int FinestLevelAt(Vec3d dirCcf)
     {
         int face = CubeMap.DirectionToFaceUv(dirCcf, out double u, out double v);
+        if (_layers.HasDynamic)
+        {
+            int best = -1;
+            foreach (var l in _layers.Layers) best = Math.Max(best, _layers.FinestLevel(l.Index, face, u, v));
+            return best;
+        }
         int layer = _layers.LayerAt(face, u, v);
         return layer < 0 ? -1 : _layers.FinestLevel(layer, face, u, v);
     }
@@ -52,6 +74,7 @@ public sealed class HeightField
     {
         heightM = 0;
         coverage = 0;
+        if (layers.HasDynamic) return SampleComposite(layers, face, u, v, maxLevel, getPage, out heightM, out coverage);
         int layer = layers.LayerAt(face, u, v);
         if (layer < 0) return false;
         int finest = Math.Min(layers.FinestLevel(layer, face, u, v), maxLevel);
@@ -59,6 +82,64 @@ public sealed class HeightField
         {
             var key = PageKey.FromFaceUv(face, u, v, level);
             var page = getPage(layer, key);
+            if (page == null) continue;
+            HeightSampling.Bilinear(page, HeightSampling.ImageCoord(u, level, key.X), HeightSampling.ImageCoord(v, level, key.Y),
+                out heightM, out coverage);
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Section 10.8, only with an on-demand layer in the set: every layer that holds (u, v) contributes, highest priority
+    /// first, each weighted by the coverage the layers above it left ("over" with premultiplied coverage). Where the
+    /// first contributing layer has full coverage its answer is returned exactly, so inside the hand-baked Starbase
+    /// coverage the ground is bit for bit what it is without the on-demand layer; in its feather the on-demand heights
+    /// fill the rest, so the edge is a blend and not a cliff down to stock.
+    /// </summary>
+    internal static bool SampleComposite(HeightLayerSet layers, int face, double u, double v, int maxLevel,
+        Func<int, PageKey, byte[]?> getPage, out float heightM, out float coverage)
+    {
+        heightM = 0;
+        coverage = 0;
+        double accC = 0, accHC = 0;
+        bool any = false;
+        foreach (var l in layers.Layers)
+        {
+            if (!SampleLayer(layers, l, face, u, v, maxLevel, getPage, out float h, out float c)) continue;
+            if (!any)
+            {
+                heightM = h;   // kept when every contributor has coverage 0 (the modifier then answers stock)
+                if (c >= 1f) { coverage = c; return true; }
+            }
+            any = true;
+            double w = (1.0 - accC) * c;
+            accHC += w * h;
+            accC += w;
+            if (accC >= 1.0 - 1e-9) break;
+        }
+        if (!any) return false;
+        if (accC > 0)
+        {
+            heightM = (float)(accHC / accC);
+            coverage = (float)Math.Min(1.0, accC);
+        }
+        return true;
+    }
+
+    /// <summary>One layer at (u, v): its finest level up to <paramref name="maxLevel"/>, then coarser while a page fails. Never asks for an unpublished on-demand page.</summary>
+    internal static bool SampleLayer(HeightLayerSet layers, HeightLayer l, int face, double u, double v, int maxLevel,
+        Func<int, PageKey, byte[]?> getPage, out float heightM, out float coverage)
+    {
+        heightM = 0;
+        coverage = 0;
+        int finest = l.Dynamic is { } dyn ? dyn.FinestPublished(face, u, v, maxLevel) : Math.Min(layers.FinestLevel(l.Index, face, u, v), maxLevel);
+        if (finest < 0) return false;
+        for (int level = finest; level >= l.MinLevel; level--)
+        {
+            var key = PageKey.FromFaceUv(face, u, v, level);
+            if (l.Dynamic != null && !l.Dynamic.IsPublished(key)) continue;   // a failure would be cached for the session
+            var page = getPage(l.Index, key);
             if (page == null) continue;
             HeightSampling.Bilinear(page, HeightSampling.ImageCoord(u, level, key.X), HeightSampling.ImageCoord(v, level, key.Y),
                 out heightM, out coverage);

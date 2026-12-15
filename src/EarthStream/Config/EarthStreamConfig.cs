@@ -196,6 +196,25 @@ public sealed record EarthStreamConfig
     /// <summary>Draw the game's own terrain-height markers under the camera (the CPU height function) while heights are armed.</summary>
     public bool HeightsDebugMarkers { get; init; }
 
+    // ---- section 10.8: elevation on demand ----
+
+    /// <summary>
+    /// Elevation on demand (design 10 §1, build section 10.8): Copernicus DEM GLO-30 baked into height pages as the
+    /// camera needs them, under the hand-baked height layers (Starbase wins inside its coverage). Needs
+    /// <see cref="Heights"/> and <see cref="OnDemand"/>. Off by default: with it off the heights are exactly step 1's.
+    /// </summary>
+    public bool OnDemandHeights { get; init; }
+
+    /// <summary>
+    /// A baked elevation page is not switched in (stock to real) while any part of it is within this many metres of a
+    /// craft that rests or flies low (see <see cref="OnDemandHeightsGuardAltitudeM"/>), so a landed craft never feels the
+    /// ground move. 0..50,000.
+    /// </summary>
+    public double OnDemandHeightsGuardM { get; init; } = 2000;
+
+    /// <summary>Craft below this radar altitude (m), or landed, splashed or rolling, hold the guard. 0..100,000.</summary>
+    public double OnDemandHeightsGuardAltitudeM { get; init; } = 1000;
+
     /// <summary>
     /// Trajectory prediction and prefetch (M5b, research 07): while the controlled vehicle can reach the ground, a
     /// worker predicts its path and impact and the pages there are streamed ahead of arrival.
@@ -541,6 +560,15 @@ public sealed record EarthStreamConfig
                     break;
                 case "heightsDebugMarkers":
                     config = config with { HeightsDebugMarkers = ReadBool(key, value, config.HeightsDebugMarkers, warnings) };
+                    break;
+                case "onDemandHeights":   // section 10.8
+                    config = config with { OnDemandHeights = ReadBool(key, value, config.OnDemandHeights, warnings) };
+                    break;
+                case "onDemandHeightsGuardM":
+                    config = config with { OnDemandHeightsGuardM = Math.Round(Math.Clamp(ReadFloat(key, value, (float)config.OnDemandHeightsGuardM, warnings), 0f, 50000f), 3) };
+                    break;
+                case "onDemandHeightsGuardAltitudeM":
+                    config = config with { OnDemandHeightsGuardAltitudeM = Math.Round(Math.Clamp(ReadFloat(key, value, (float)config.OnDemandHeightsGuardAltitudeM, warnings), 0f, 100000f), 3) };
                     break;
                 default:
                     warnings.Add($"unknown key '{key}' in [{TableName}] ignored");

@@ -28,6 +28,7 @@ public sealed class HeightLayer
         Index = index;
         Pack = pack;
         Info = pack.Info;
+        Dynamic = null;
         _minLevelRects = new CoverageRect[CubeMap.FaceCount][];
         _box = new (double, double, double, double)?[CubeMap.FaceCount];
         for (int f = 0; f < CubeMap.FaceCount; f++)
@@ -37,18 +38,44 @@ public sealed class HeightLayer
         }
     }
 
+    /// <summary>
+    /// A layer whose pages appear during the session (section 10.8). It may cover any face, so its coverage box is the
+    /// whole face (no level is anchored on it), and it holds a point where a published page holds it.
+    /// </summary>
+    internal HeightLayer(int index, DynamicHeightLayer dynamic)
+    {
+        Index = index;
+        Pack = null;
+        Dynamic = dynamic;
+        Info = dynamic.Info;
+        _minLevelRects = new CoverageRect[CubeMap.FaceCount][];
+        _box = new (double, double, double, double)?[CubeMap.FaceCount];
+        for (int f = 0; f < CubeMap.FaceCount; f++)
+        {
+            _minLevelRects[f] = [];
+            _box[f] = (0.0, 0.0, 1.0, 1.0);
+        }
+    }
+
     /// <summary>Position in <see cref="HeightLayerSet.Layers"/> (priority order).</summary>
     public int Index { get; }
-    public PackLayer Pack { get; }
+    /// <summary>The pack layer; null for a <see cref="Dynamic"/> layer.</summary>
+    public PackLayer? Pack { get; }
+    /// <summary>The on-demand layer (section 10.8); null for a pack layer.</summary>
+    public DynamicHeightLayer? Dynamic { get; }
     public LayerInfo Info { get; }
     public int MinLevel => Info.MinLevel;
     public int MaxLevel => Info.MaxLevel;
 
-    public bool HasCoverageOnFace(int face) => _minLevelRects[face].Length > 0;
+    public bool HasCoverageOnFace(int face) => Dynamic != null || _minLevelRects[face].Length > 0;
 
-    /// <summary>True when the layer has its <see cref="MinLevel"/> page at (u, v): the pyramid is closed upward, so every finer page has that ancestor.</summary>
+    /// <summary>
+    /// True when the layer has its <see cref="MinLevel"/> page at (u, v): the pyramid is closed upward, so every finer
+    /// page has that ancestor. A dynamic layer: any published page holds (u, v).
+    /// </summary>
     public bool Contains(int face, double u, double v)
     {
+        if (Dynamic != null) return Dynamic.FinestPublished(face, u, v) >= 0;
         var rects = _minLevelRects[face];
         if (rects.Length == 0) return false;
         int n = 1 << MinLevel;
@@ -101,12 +128,20 @@ public sealed class HeightLayerSet
     private HeightLayerSet(IReadOnlyList<HeightLayer> layers)
     {
         Layers = layers;
+        HasDynamic = layers.Any(l => l.Dynamic != null);
         MinLevel = layers.Count == 0 ? ClipmapLayout.MinLevel : layers.Min(l => l.MinLevel);
         MaxLevel = layers.Count == 0 ? ClipmapLayout.MaxLevel : layers.Max(l => l.MaxLevel);
     }
 
     public IReadOnlyList<HeightLayer> Layers { get; }
     public int Count => Layers.Count;
+
+    /// <summary>
+    /// True when an on-demand layer is in the set (section 10.8): then the readers composite the layers per point
+    /// (highest priority over lower, coverage-weighted) instead of taking the one winning layer. False: the step 1
+    /// rule, unchanged.
+    /// </summary>
+    public bool HasDynamic { get; }
     public int MinLevel { get; }
     public int MaxLevel { get; }
 
@@ -115,9 +150,16 @@ public sealed class HeightLayerSet
     /// present, else from the pack indexes. Throws <see cref="InvalidDataException"/> for a layer that is not a height
     /// layer or whose coverage cannot be read.
     /// </summary>
-    public static HeightLayerSet Open(IEnumerable<PackLayer> heightLayers)
+    public static HeightLayerSet Open(IEnumerable<PackLayer> heightLayers) => Open(heightLayers, []);
+
+    /// <summary>
+    /// The pack layers plus on-demand layers (section 10.8), ordered by priority (pack layers first among equals).
+    /// With no on-demand layer this is exactly <see cref="Open(IEnumerable{PackLayer})"/>.
+    /// </summary>
+    public static HeightLayerSet Open(IEnumerable<PackLayer> heightLayers, IEnumerable<DynamicHeightLayer> dynamicLayers)
     {
         var packs = heightLayers.ToList();
+        var dynamics = dynamicLayers.ToList();
         foreach (var p in packs)
         {
             if (p.Info.Kind != LayerInfo.KindHeight)
@@ -125,11 +167,13 @@ public sealed class HeightLayerSet
             if (p.Info.MinLevel < ClipmapLayout.MinLevel || p.Info.MaxLevel > ClipmapLayout.MaxLevel)
                 throw new InvalidDataException($"height layer '{p.Info.Name}': levels {p.Info.MinLevel}..{p.Info.MaxLevel} are outside {ClipmapLayout.MinLevel}..{ClipmapLayout.MaxLevel}");
         }
-        // Stable: equal priorities keep the caller's order.
-        var ordered = packs.Select((p, i) => (p, i)).OrderByDescending(t => t.p.Info.Priority).ThenBy(t => t.i).Select(t => t.p).ToList();
+        // Stable: equal priorities keep the caller's order (pack layers before on-demand ones).
+        var ordered = packs.Select((p, i) => (Pack: (PackLayer?)p, Dyn: (DynamicHeightLayer?)null, Priority: p.Info.Priority, i))
+            .Concat(dynamics.Select((d, i) => (Pack: (PackLayer?)null, Dyn: (DynamicHeightLayer?)d, Priority: d.Priority, i: packs.Count + i)))
+            .OrderByDescending(t => t.Priority).ThenBy(t => t.i).ToList();
         var layers = new List<HeightLayer>(ordered.Count);
         for (int i = 0; i < ordered.Count; i++)
-            layers.Add(new HeightLayer(i, ordered[i], ReadCoverage(ordered[i])));
+            layers.Add(ordered[i].Pack is { } p ? new HeightLayer(i, p, ReadCoverage(p)) : new HeightLayer(i, ordered[i].Dyn!));
         return new HeightLayerSet(layers);
     }
 
@@ -188,11 +232,12 @@ public sealed class HeightLayerSet
     public int FinestLevel(int layer, int face, double u, double v)
     {
         var l = Layers[layer];
+        if (l.Dynamic is { } dyn) return dyn.FinestPublished(face, u, v);   // changes as pages are published: no memo
         if (!l.Contains(face, u, v)) return -1;
         var deepest = PageKey.FromFaceUv(face, u, v, l.MaxLevel);
         if (_finestMemo.TryGetValue((layer, deepest.Value), out int cached)) return cached;
         int finest = l.MinLevel;
-        while (finest < l.MaxLevel && l.Pack.HasPage(deepest.AncestorAt(finest + 1))) finest++;
+        while (finest < l.MaxLevel && l.Pack!.HasPage(deepest.AncestorAt(finest + 1))) finest++;
         _finestMemo[(layer, deepest.Value)] = finest;
         return finest;
     }

@@ -43,7 +43,11 @@ public sealed class ClipmapComposer
             int i0 = (int)Math.Max(0, px * payload - originX), i1 = (int)Math.Min(size, (px + 1) * payload - originX);
             int j0 = (int)Math.Max(0, py * payload - originY), j1 = (int)Math.Min(size, (py + 1) * payload - originY);
             bool inFace = px >= 0 && py >= 0 && px * payload < faceTexels && py * payload < faceTexels;
-            if (inFace && ComposeBlock(level, face, (int)px, (int)py, originX, originY, i0, i1, j0, j1, dst, get, ref any))
+            if (inFace && _layers.HasDynamic)
+            {
+                if (ComposeBlockComposite(level, face, (int)px, (int)py, originX, originY, i0, i1, j0, j1, dst, get, ref any)) continue;
+            }
+            else if (inFace && ComposeBlock(level, face, (int)px, (int)py, originX, originY, i0, i1, j0, j1, dst, get, ref any))
                 continue;
             for (int j = j0; j < j1; j++)
             for (int i = i0; i < i1; i++)
@@ -109,6 +113,93 @@ public sealed class ClipmapComposer
             return true;
         }
         return true;   // nothing loadable: leave the block at coverage 0
+    }
+
+    /// <summary>
+    /// Section 10.8, only with an on-demand layer in the set: every layer's page (or finest loadable ancestor) over the
+    /// block, composited per texel as <see cref="HeightField.SampleComposite"/> does. Where the first contributing layer
+    /// has the page at this level and full coverage, its texel code is copied unchanged. False: use the per-texel path.
+    /// </summary>
+    private bool ComposeBlockComposite(int level, int face, int px, int py, int originX, int originY, int i0, int i1, int j0, int j1,
+        Span<byte> dst, Func<int, PageKey, byte[]?> get, ref bool any)
+    {
+        const int payload = PageLayout.PayloadSize;
+        var pageKey = new PageKey(face, level, px, py);
+        double cu = (px + 0.5) / (1 << level), cv = (py + 0.5) / (1 << level);
+        Span<(int A, int Index)> found = stackalloc (int, int)[8];
+        var pages = new byte[]?[Math.Min(8, _layers.Count)];
+        int n = 0;
+        foreach (var l in _layers.Layers)
+        {
+            if (l.MinLevel > level) return false;
+            if (n == pages.Length) break;
+            int finest = l.Dynamic is { } dyn ? dyn.FinestPublishedAncestor(pageKey, level)
+                : l.Contains(face, cu, cv) ? Math.Min(_layers.FinestLevel(l.Index, face, cu, cv), level) : -1;
+            for (int a = finest; a >= l.MinLevel && finest >= 0; a--)
+            {
+                var key = pageKey.AncestorAt(a);
+                if (l.Dynamic != null && !l.Dynamic.IsPublished(key)) continue;
+                var page = get(l.Index, key);
+                if (page == null) continue;
+                found[n] = (a, l.Index);
+                pages[n++] = page;
+                break;
+            }
+        }
+        if (n == 0) return true;   // no layer here: the block stays zero (coverage 0)
+
+        for (int j = j0; j < j1; j++)
+        {
+            double v = HeightLevelMath.TexelCentre(originY + j, level);
+            for (int i = i0; i < i1; i++)
+            {
+                double u = HeightLevelMath.TexelCentre(originX + i, level);
+                double accC = 0, accHC = 0;
+                float h0 = 0;
+                bool done = false;
+                for (int s = 0; s < n; s++)
+                {
+                    int a = found[s].A;
+                    var page = pages[s]!;
+                    float h, c;
+                    uint code = 0;
+                    if (a == level)
+                    {
+                        int row = originY + j - py * payload + PageLayout.Gutter, col = originX + i - px * payload + PageLayout.Gutter;
+                        code = HeightCodec.Read(page.AsSpan((row * PageLayout.PageSize + col) * 4, 4));
+                        h = HeightCodec.DecodeHeight(code);
+                        c = HeightCodec.DecodeCoverage(code);
+                    }
+                    else
+                    {
+                        var key = pageKey.AncestorAt(a);
+                        HeightSampling.Bilinear(page, HeightSampling.ImageCoord(u, a, key.X), HeightSampling.ImageCoord(v, a, key.Y), out h, out c);
+                    }
+                    if (s == 0)
+                    {
+                        h0 = h;
+                        if (c >= 1f)
+                        {
+                            if (a == level)
+                            {
+                                HeightCodec.Write(dst.Slice((j * ClipmapLayout.TileSize + i) * 4, 4), code);
+                                any = true;
+                            }
+                            else any |= Put(dst, i, j, h, c);
+                            done = true;
+                            break;
+                        }
+                    }
+                    double w = (1.0 - accC) * c;
+                    accHC += w * h;
+                    accC += w;
+                    if (accC >= 1.0 - 1e-9) break;
+                }
+                if (done) continue;
+                any |= accC > 0 ? Put(dst, i, j, (float)(accHC / accC), (float)Math.Min(1.0, accC)) : Put(dst, i, j, h0, 0f);
+            }
+        }
+        return true;
     }
 
     private static bool Put(Span<byte> dst, int i, int j, float h, float c)

@@ -1,0 +1,242 @@
+{
+ "note": "made by make_glo30_fixtures.py; see its docstring",
+ "tile": 128,
+ "files": {
+  "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N25_00_W099_00_DEM/Copernicus_DSM_COG_10_N25_00_W099_00_DEM.tif": "Copernicus_DSM_COG_10_N25_00_W099_00_DEM.gtif",
+  "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N25_00_W098_00_DEM/Copernicus_DSM_COG_10_N25_00_W098_00_DEM.tif": "Copernicus_DSM_COG_10_N25_00_W098_00_DEM.gtif",
+  "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N26_00_W099_00_DEM/Copernicus_DSM_COG_10_N26_00_W099_00_DEM.tif": "Copernicus_DSM_COG_10_N26_00_W099_00_DEM.gtif",
+  "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N26_00_W098_00_DEM/Copernicus_DSM_COG_10_N26_00_W098_00_DEM.tif": "Copernicus_DSM_COG_10_N26_00_W098_00_DEM.gtif",
+  "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N45_00_E007_00_DEM/Copernicus_DSM_COG_10_N45_00_E007_00_DEM.tif": "Copernicus_DSM_COG_10_N45_00_E007_00_DEM.gtif",
+  "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N46_00_E007_00_DEM/Copernicus_DSM_COG_10_N46_00_E007_00_DEM.tif": "Copernicus_DSM_COG_10_N46_00_E007_00_DEM.gtif",
+  "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N61_00_E008_00_DEM/Copernicus_DSM_COG_10_N61_00_E008_00_DEM.tif": "Copernicus_DSM_COG_10_N61_00_E008_00_DEM.gtif"
+ },
+ "pages": [
+  {
+   "name": "glo_olma_L11",
+   "key": "f3/L11/895_520",
+   "face": 3,
+   "level": 11,
+   "x": 895,
+   "y": 520,
+   "why": "OLM-A, straddles N25W098 and N26W098; full resolution, beach and lagoon",
+   "ref": "ref_glo_olma_L11.espg",
+   "constant": false,
+   "plans": [
+    {
+     "tile": "Copernicus_DSM_COG_10_N25_00_W098_00_DEM",
+     "level": 0,
+     "sub": 1,
+     "window": [
+      2942,
+      -118,
+      3161,
+      72
+     ]
+    },
+    {
+     "tile": "Copernicus_DSM_COG_10_N26_00_W098_00_DEM",
+     "level": 0,
+     "sub": 1,
+     "window": [
+      2942,
+      3482,
+      3161,
+      3672
+     ]
+    }
+   ]
+  },
+  {
+   "name": "glo_coast_L9",
+   "key": "f3/L9/223_130",
+   "face": 3,
+   "level": 9,
+   "x": 223,
+   "y": 130,
+   "why": "Boca Chica coast and South Bay; overview /2, 2 x 2 sub-samples",
+   "ref": "ref_glo_coast_L9.espg",
+   "constant": false,
+   "plans": [
+    {
+     "tile": "Copernicus_DSM_COG_10_N25_00_W098_00_DEM",
+     "level": 1,
+     "sub": 2,
+     "window": [
+      1162,
+      -69,
+      1592,
+      304
+     ]
+    },
+    {
+     "tile": "Copernicus_DSM_COG_10_N26_00_W098_00_DEM",
+     "level": 1,
+     "sub": 2,
+     "window": [
+      1162,
+      1731,
+      1592,
+      2104
+     ]
+    }
+   ]
+  },
+  {
+   "name": "glo_gulf_L9",
+   "key": "f3/L9/224_130",
+   "face": 3,
+   "level": 9,
+   "x": 224,
+   "y": 130,
+   "why": "the Gulf off Boca Chica; the W097 tiles do not exist (all sea), so part of the page has no data",
+   "ref": "ref_glo_gulf_L9.espg",
+   "constant": false,
+   "plans": [
+    {
+     "tile": "Copernicus_DSM_COG_10_N25_00_W098_00_DEM",
+     "level": 1,
+     "sub": 2,
+     "window": [
+      1558,
+      -88,
+      1989,
+      284
+     ]
+    },
+    {
+     "tile": "Copernicus_DSM_COG_10_N25_00_W097_00_DEM"
+    },
+    {
+     "tile": "Copernicus_DSM_COG_10_N26_00_W098_00_DEM",
+     "level": 1,
+     "sub": 2,
+     "window": [
+      1558,
+      1712,
+      1989,
+      2084
+     ]
+    },
+    {
+     "tile": "Copernicus_DSM_COG_10_N26_00_W097_00_DEM"
+    }
+   ]
+  },
+  {
+   "name": "glo_valley_L7",
+   "key": "f3/L7/54_32",
+   "face": 3,
+   "level": 7,
+   "x": 54,
+   "y": 32,
+   "why": "Rio Grande valley; overview /8, four tiles",
+   "ref": "ref_glo_valley_L7.espg",
+   "constant": false,
+   "plans": [
+    {
+     "tile": "Copernicus_DSM_COG_10_N25_00_W099_00_DEM",
+     "level": 3,
+     "sub": 2,
+     "window": [
+      37,
+      -168,
+      465,
+      207
+     ]
+    },
+    {
+     "tile": "Copernicus_DSM_COG_10_N25_00_W098_00_DEM",
+     "level": 3,
+     "sub": 2,
+     "window": [
+      -413,
+      -168,
+      15,
+      207
+     ]
+    },
+    {
+     "tile": "Copernicus_DSM_COG_10_N26_00_W099_00_DEM",
+     "level": 3,
+     "sub": 2,
+     "window": [
+      37,
+      282,
+      465,
+      657
+     ]
+    },
+    {
+     "tile": "Copernicus_DSM_COG_10_N26_00_W098_00_DEM",
+     "level": 3,
+     "sub": 2,
+     "window": [
+      -413,
+      282,
+      15,
+      657
+     ]
+    }
+   ]
+  },
+  {
+   "name": "glo_alps_L10",
+   "key": "f4/L10/1002_446",
+   "face": 4,
+   "level": 10,
+   "x": 1002,
+   "y": 446,
+   "why": "Matterhorn, 4478 m; overview /2, steep relief",
+   "ref": "ref_glo_alps_L10.espg",
+   "constant": false,
+   "plans": [
+    {
+     "tile": "Copernicus_DSM_COG_10_N45_00_E007_00_DEM",
+     "level": 0,
+     "sub": 2,
+     "window": [
+      1929,
+      -40,
+      2436,
+      217
+     ]
+    },
+    {
+     "tile": "Copernicus_DSM_COG_10_N46_00_E007_00_DEM",
+     "level": 0,
+     "sub": 2,
+     "window": [
+      1929,
+      3560,
+      2436,
+      3817
+     ]
+    }
+   ]
+  },
+  {
+   "name": "glo_norway_L11",
+   "key": "f4/L11/1571_944",
+   "face": 4,
+   "level": 11,
+   "x": 1571,
+   "y": 944,
+   "why": "Galdhopiggen at 61.6 N, where tiles are 1800 px wide (2 arcsec longitude)",
+   "ref": "ref_glo_norway_L11.espg",
+   "constant": false,
+   "plans": [
+    {
+     "tile": "Copernicus_DSM_COG_10_N61_00_E008_00_DEM",
+     "level": 0,
+     "sub": 1,
+     "window": [
+      356,
+      1275,
+      588,
+      1471
+     ]
+    }
+   ]
+  }
+ ]
+}

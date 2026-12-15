@@ -1,0 +1,388 @@
+using System.Globalization;
+using System.Reflection;
+using Brutal.Numerics;
+using EarthStream.Bake.Cache;
+using EarthStream.Bake.Heights;
+using EarthStream.Bake.Layers;
+using EarthStream.Bake.Schedule;
+using EarthStream.Config;
+using EarthStream.Core;
+using EarthStream.Core.Heights;
+using EarthStream.Core.Packs;
+using EarthStream.Core.Streaming;
+using EarthStream.OnDemand;
+using EarthStream.Prediction;
+using HarmonyLib;
+using KSA;
+
+namespace EarthStream.Heights;
+
+/// <summary>
+/// Elevation on demand in the game (design 10 §1 "Elevation", build section 10.8): Copernicus DEM GLO-30 pages baked
+/// into the on-demand page cache and switched into the height layer set as an on-demand layer under the hand-baked
+/// layers. Only with <c>heights</c>, <c>onDemand</c> and <c>onDemandHeights</c> all true; otherwise nothing here runs
+/// and the height layer set is step 1's.
+/// </summary>
+/// <remarks>
+/// <para><b>Threads.</b> <see cref="Configure"/> at install; <see cref="Frame"/> on the main thread from the G6 prefix
+/// (after arming, before the vehicle solvers). The bakes run on this class's own <see cref="BakeScheduler"/> (its own
+/// workers, writing into the imagery's page cache), so the imagery's camera lane never drops a height bake. Physics,
+/// the composer and prewarm read published pages from the page cache on disk through the layer's loader: never from
+/// the network, and never a page before it is published.</para>
+/// <para><b>The ground never moves under a craft at rest.</b> A baked page is published (stock to real, or a coarser
+/// real level to a finer one) only when its footprint is farther than <c>onDemandHeightsGuardM</c> from every craft
+/// that is landed, splashed, rolling, or below <c>onDemandHeightsGuardAltitudeM</c> radar altitude, unless that craft
+/// stands where a hand-baked layer has full coverage (then no on-demand page can change its ground). Held pages wait
+/// and are published once the craft has gone. After a publish the physics terrain tiles of the other craft near the
+/// new pages are flushed, and the GPU windows at and below the new level are composed again.</para>
+/// <para><b>Fail-soft.</b> Any exception stops the on-demand heights for the session (one log line): no more bakes or
+/// publishes; what is published stays (the ground does not move back). It never freezes or un-arms the heights.</para>
+/// </remarks>
+internal static class OnDemandHeights
+{
+    private const int WantsEveryFrames = 15;
+    private const int PublishEveryFrames = 30;
+    private const int MaxPublishPerBatch = 256;
+    private const int StatusEveryFrames = 3600;
+    private const int Workers = 2;
+    /// <summary>The camera wants levels whose texels are at least altitude / this.</summary>
+    private const double AltitudePerTexel = 2000;
+    /// <summary>Offsets (m) round a guarded craft checked for full hand-baked coverage.</summary>
+    private const double ShieldProbeM = 100;
+
+    private static EarthStreamConfig _config = new();
+    private static DynamicHeightLayer? _layer;
+    private static Glo30Layer? _glo;
+    private static BakeScheduler? _scheduler;
+    private static OnDemandCache? _cache;
+    private static volatile bool _failed;
+    private static long _frame;
+    private static readonly HashSet<PageKey> Pending = new();
+    private static readonly List<PageReady> Ready = new();
+    private static long _published, _held, _readyEvents;
+    private static FieldInfo? _updateState;
+
+    public static string Status { get; private set; } = "off";
+
+    /// <summary>The on-demand layer for the height layer set, or null (the step 1 set).</summary>
+    public static DynamicHeightLayer? Layer => _layer;
+
+    /// <summary>At install, once the heights are going to load. Creates the (empty) layer only when every switch is on.</summary>
+    public static void Configure(EarthStreamConfig config)
+    {
+        _config = config;
+        if (!config.OnDemandHeights)
+        {
+            Status = "off (onDemandHeights = false)";
+            return;
+        }
+        if (!config.OnDemand)
+        {
+            Status = "off (onDemand = false)";
+            Log.Info("Heights: onDemandHeights needs onDemand = true; elevation on demand is off.");
+            return;
+        }
+        _layer = new DynamicHeightLayer(Glo30Layer.LayerName, Glo30Layer.DefaultMinLevel, Glo30Layer.DefaultMaxLevel, Glo30Layer.DefaultPriority, _ => null);
+        Status = "waiting for the on-demand cache";
+        Log.Info($"Heights: elevation on demand (GLO-30) L{_layer.MinLevel}..L{_layer.MaxLevel} priority {_layer.Priority} under the hand-baked layers; "
+                 + $"guard {_config.OnDemandHeightsGuardM:0} m round craft at rest or below {_config.OnDemandHeightsGuardAltitudeM:0} m.");
+    }
+
+    /// <summary>Main thread, every armed frame (from the G6 prefix).</summary>
+    public static void Frame(HeightField field, Celestial body, double3 cameraCcf)
+    {
+        if (_layer == null || _failed)
+            return;
+        try
+        {
+            _frame++;
+            if (_scheduler == null && !TryAttach())
+                return;
+            if (!OnDemandRuntime.Active)
+            {
+                Stop("the on-demand tier is off");
+                return;
+            }
+            Ready.Clear();
+            _scheduler!.DrainReady(Ready);
+            foreach (PageReady r in Ready)
+            {
+                _readyEvents++;
+                if (r.HasData && r.Layer == Glo30Layer.LayerName)
+                    Pending.Add(r.Key);
+            }
+            if (_frame % WantsEveryFrames == 0)
+                UpdateWants(body, cameraCcf);
+            if (_frame % PublishEveryFrames == 0 && Pending.Count > 0)
+                PublishBatch(field, body);
+            if (_frame % StatusEveryFrames == 0)
+                Log.Info("Heights: " + StatusLine());
+        }
+        catch (Exception ex)
+        {
+            Fail(ex);
+        }
+    }
+
+    public static string StatusLine()
+    {
+        if (_scheduler is not { } s || _glo is not { } g)
+            return $"elevation on demand {Status}";
+        BakeCounters c = s.CountersFor(g.Name);
+        return string.Create(CultureInfo.InvariantCulture,
+            $"elevation on demand {Status}: published {_layer?.PublishedCount ?? 0} ({_published} this session), pending {Pending.Count}, held {_held}, "
+            + $"queued {c.Queued} in flight {c.InFlight} baked {c.Baked} nodata {c.NoData} failed {c.Failed}, "
+            + $"fetched {(_cache?.BytesFetched(Glo30Layer.Group) ?? 0) / 1048576.0:F1} MB");
+    }
+
+    public static void Shutdown()
+    {
+        try
+        {
+            _scheduler?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            Log.Warning($"Heights: stopping the elevation bakes failed: {ex.Message}");
+        }
+        _scheduler = null;
+    }
+
+    // ---- attach ----
+
+    private static bool TryAttach()
+    {
+        OnDemandCache? cache = OnDemandRuntime.Cache;
+        if (cache == null || !OnDemandRuntime.Active)
+            return false;
+        var glo = new Glo30Layer();
+        // WorldCover (the water rule's land map) goes through the imagery's group, so its blocks are fetched once.
+        var scheduler = new BakeScheduler([glo], cache.Pages,
+            (group, url) => cache.OpenSource(url.StartsWith(WaterRule.MapUrlRoot, StringComparison.OrdinalIgnoreCase) || url.Contains("esa-worldcover", StringComparison.OrdinalIgnoreCase)
+                ? "worldcover" : group, url),
+            new BakeSchedulerOptions { Workers = Workers, Log = m => Log.Warning("Heights: elevation on demand: " + m) });
+        PageCache pages = cache.Pages;
+        int version = glo.BakeVersion;
+        _layer!.Loader = key =>
+        {
+            if (pages.TryGet(Glo30Layer.LayerName, key, version, out CachedPage page) != PageCacheStatus.Hit)
+                return null;
+            var rgba = new byte[PageLayout.PageBytes];
+            PackFormat.DecodeBlob(page.Blob, page.IsConstant, rgba);
+            return rgba;
+        };
+        _glo = glo;
+        _cache = cache;
+        _scheduler = scheduler;
+        Status = "on";
+        Log.Info($"Heights: elevation on demand attached to the page cache {cache.Root} ({Workers} bake threads). {glo.Attribution}.");
+        return true;
+    }
+
+    private static void Stop(string why)
+    {
+        _failed = true;
+        Status = $"off ({why}; published pages stay)";
+        Log.Warning($"Heights: elevation on demand stops: {why}. Pages already in use stay, so the ground does not move back.");
+        Task.Run(Shutdown);
+    }
+
+    private static void Fail(Exception ex)
+    {
+        if (_failed)
+            return;
+        Log.Error($"Heights: elevation on demand failed and is off for this session (published pages stay; the heights stay armed): {ex}");
+        Stop($"error: {ex.GetType().Name}");
+    }
+
+    // ---- what to bake ----
+
+    /// <summary>
+    /// The camera lane: per level L5..L11 that the camera's altitude can use, the pages round its ground point (nearer
+    /// first); the chain under the camera first; plus the finest level round every craft with a physics bubble and the
+    /// predicted impact. Pages already in the cache are queued for publishing instead of baked.
+    /// </summary>
+    private static void UpdateWants(Celestial body, double3 cameraCcf)
+    {
+        DynamicHeightLayer layer = _layer!;
+        double radius = body.MeanRadius;
+        double altitude = Math.Max(0, cameraCcf.Length() - radius);
+        var cameraDir = new Vec3d(cameraCcf.X, cameraCcf.Y, cameraCcf.Z).Normalized();
+        var wants = new Dictionary<ulong, float>();
+        for (int level = layer.MinLevel; level <= layer.MaxLevel; level++)
+        {
+            double texel = CubeMap.TexelSizeAtFaceCentre(level, radius);
+            if (level > layer.MinLevel && texel < altitude / AltitudePerTexel)
+                break;
+            double page = texel * PageLayout.PayloadSize;
+            AddDisc(wants, cameraDir, level, 1.5 * page + Math.Min(altitude, 2 * page), page, radius, 1f);
+        }
+        foreach (Vehicle vehicle in Universe.CurrentSystem!.All.OfType<Vehicle>())
+        {
+            if (vehicle.HasPhysicsBubble && HeightRuntime.TryGroundDirection(vehicle, body, out double3 p))
+            {
+                double page = CubeMap.TexelSizeAtFaceCentre(layer.MaxLevel, radius) * PageLayout.PayloadSize;
+                AddDisc(wants, new Vec3d(p.X, p.Y, p.Z).Normalized(), layer.MaxLevel, page, page, radius, 2f);
+            }
+        }
+        if (PredictorRuntime.LastSet?.ImpactDirection is { } impact)
+        {
+            double page = CubeMap.TexelSizeAtFaceCentre(layer.MaxLevel, radius) * PageLayout.PayloadSize;
+            AddDisc(wants, impact.Normalized(), layer.MaxLevel, page, page, radius, 1.5f);
+        }
+
+        var list = new List<(PageKey, PagePriority)>(wants.Count);
+        PageCache pages = _cache!.Pages;
+        foreach (var (k, error) in wants)
+        {
+            var key = PageKey.FromValue(k);
+            if (layer.IsPublished(key))
+                continue;
+            if (pages.Contains(Glo30Layer.LayerName, key))
+            {
+                Pending.Add(key);   // baked earlier (this session or before): publish, no bake
+                continue;
+            }
+            list.Add((key, PagePriority.Now(key.Level, error)));
+        }
+        int face = CubeMap.DirectionToFaceUv(cameraDir, out double u, out double v);
+        _scheduler!.SetCameraWants(list, (face, u, v));
+    }
+
+    /// <summary>The pages of one level whose footprint meets a disc on the ground; error falls with distance in pages.</summary>
+    private static void AddDisc(Dictionary<ulong, float> wants, Vec3d centre, int level, double radiusM, double pageM, double bodyRadius, float weight)
+    {
+        var east = Vec3d.Cross(Math.Abs(centre.Z) < 0.9 ? new Vec3d(0, 0, 1) : new Vec3d(1, 0, 0), centre).Normalized();
+        var north = Vec3d.Cross(centre, east);
+        double step = 0.5 * pageM / bodyRadius, r = radiusM / bodyRadius;
+        int n = (int)Math.Ceiling(r / step);
+        for (int j = -n; j <= n; j++)
+        for (int i = -n; i <= n; i++)
+        {
+            double a = i * step, b = j * step, d2 = a * a + b * b;
+            if (d2 > (r + step) * (r + step))
+                continue;
+            var key = PageKey.FromDirection(centre + east * a + north * b, level);
+            float error = weight / (1f + (float)(Math.Sqrt(d2) * bodyRadius / pageM));
+            if (!wants.TryGetValue(key.Value, out float e) || e < error)
+                wants[key.Value] = error;
+        }
+    }
+
+    // ---- publishing ----
+
+    private static void PublishBatch(HeightField field, Celestial body)
+    {
+        DynamicHeightLayer layer = _layer!;
+        double radius = body.MeanRadius;
+        double guard = _config.OnDemandHeightsGuardM / radius;
+        var guards = new List<Vec3d>();
+        var others = new List<(Vehicle Vehicle, Vec3d Dir)>();
+        foreach (Vehicle vehicle in Universe.CurrentSystem!.All.OfType<Vehicle>())
+        {
+            if (!HeightRuntime.TryGroundDirection(vehicle, body, out double3 p))
+                continue;
+            var dir = new Vec3d(p.X, p.Y, p.Z).Normalized();
+            if (IsAtRestOrLow(vehicle))
+            {
+                // Its terrain tiles are left alone either way: shielded, its ground cannot change.
+                if (!Shielded(field, dir, layer.Priority, radius))
+                    guards.Add(dir);
+            }
+            else if (vehicle.HasPhysicsBubble)
+                others.Add((vehicle, dir));
+        }
+
+        var publish = new List<PageKey>();
+        int held = 0;
+        foreach (PageKey key in Pending.OrderBy(k => k.Level))
+        {
+            if (publish.Count >= MaxPublishPerBatch)
+                break;
+            var (centre, extent) = Footprint(key);
+            bool near = false;
+            foreach (Vec3d g in guards)
+            {
+                if (Vec3d.AngleBetween(centre, g) <= extent + guard)
+                {
+                    near = true;
+                    break;
+                }
+            }
+            if (near)
+                held++;
+            else
+                publish.Add(key);
+        }
+        _held = held;
+        if (publish.Count == 0)
+            return;
+        foreach (PageKey key in publish)
+            Pending.Remove(key);
+        IReadOnlyList<PageKey> added = layer.Publish(publish);
+        if (added.Count == 0)
+            return;
+        _published += added.Count;
+        HeightRuntime.MarkLevelsDirty(added.Min(k => k.Level));
+        FlushTerrainTiles(others, added);
+    }
+
+    private static bool IsAtRestOrLow(Vehicle vehicle)
+    {
+        switch (vehicle.Situation)
+        {
+            case Situation.Landed:
+            case Situation.Rolling:
+            case Situation.Floating:
+            case Situation.Sailing:
+            case Situation.Dragging:
+            case Situation.Bottomed:
+                return true;
+        }
+        double radar = vehicle.GetRadarAltitude();
+        return !double.IsFinite(radar) || radar < _config.OnDemandHeightsGuardAltitudeM;
+    }
+
+    /// <summary>A hand-baked layer has full coverage at the craft and round it: no on-demand page can change its ground.</summary>
+    private static bool Shielded(HeightField field, Vec3d dir, int priority, double radius)
+    {
+        if (!field.FullyCoveredAbove(dir, priority))
+            return false;
+        var east = Vec3d.Cross(Math.Abs(dir.Z) < 0.9 ? new Vec3d(0, 0, 1) : new Vec3d(1, 0, 0), dir).Normalized();
+        var north = Vec3d.Cross(dir, east);
+        double d = ShieldProbeM / radius;
+        return field.FullyCoveredAbove(dir + east * d, priority) && field.FullyCoveredAbove(dir - east * d, priority)
+            && field.FullyCoveredAbove(dir + north * d, priority) && field.FullyCoveredAbove(dir - north * d, priority);
+    }
+
+    /// <summary>The page's centre direction and the largest angle from it to a payload corner.</summary>
+    internal static (Vec3d Centre, double Extent) Footprint(PageKey key)
+    {
+        double n = key.PagesPerEdge;
+        var centre = CubeMap.FaceUvToDirection(key.Face, (key.X + 0.5) / n, (key.Y + 0.5) / n);
+        double extent = 0;
+        for (int c = 0; c < 4; c++)
+        {
+            var corner = CubeMap.FaceUvToDirection(key.Face, (key.X + (c & 1)) / n, (key.Y + (c >> 1)) / n);
+            extent = Math.Max(extent, Vec3d.AngleBetween(centre, corner));
+        }
+        return (centre, extent);
+    }
+
+    /// <summary>Craft that are not guarded (flying above the guard altitude) re-sample their physics terrain under new pages.</summary>
+    private static void FlushTerrainTiles(List<(Vehicle Vehicle, Vec3d Dir)> vehicles, IReadOnlyList<PageKey> added)
+    {
+        if (vehicles.Count == 0)
+            return;
+        _updateState ??= AccessTools.DeclaredField(typeof(Vehicle), "_threadWorkerUpdateState");
+        if (_updateState == null)
+            return;
+        var footprints = added.Select(Footprint).ToList();
+        foreach (var (vehicle, dir) in vehicles)
+        {
+            if (!footprints.Any(f => Vec3d.AngleBetween(f.Centre, dir) <= f.Extent + 0.01))
+                continue;
+            ((_updateState.GetValue(vehicle) as VehicleUpdateState)?.Bubble)?.TerrainGrid.Invalidate();
+        }
+    }
+}

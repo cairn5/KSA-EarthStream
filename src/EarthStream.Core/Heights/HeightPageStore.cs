@@ -72,6 +72,7 @@ public sealed class HeightPageStore : IDisposable
         var pinned = new Dictionary<StoreKey, byte[]>();
         foreach (var layer in _layers.Layers)
         {
+            if (layer.Pack == null) continue;   // an on-demand layer (10.8): nothing to pin, its pages come and go
             int lo = Math.Max(PinnedMinLevel, layer.MinLevel), hi = Math.Min(PinnedMaxLevel, layer.MaxLevel);
             for (int f = 0; f < CubeMap.FaceCount; f++)
             for (int l = lo; l <= hi; l++)
@@ -183,10 +184,17 @@ public sealed class HeightPageStore : IDisposable
     /// <summary>Reads and decodes one page; null when it is missing or fails (counted as a failure).</summary>
     private byte[]? Read(int layer, PageKey key)
     {
+        if (_layers.Layers[layer].Dynamic is { } dyn)
+        {
+            // 10.8: only published pages are ever asked for; the loader reads the page cache on disk, never the network.
+            var page = dyn.IsPublished(key) ? dyn.Load(key) : null;
+            if (page == null) Interlocked.Increment(ref _failures);
+            return page;
+        }
         var buf = new byte[PageLayout.PageBytes];
         try
         {
-            if (_layers.Layers[layer].Pack.Load(key, buf) == PageLoadStatus.Loaded) return buf;
+            if (_layers.Layers[layer].Pack!.Load(key, buf) == PageLoadStatus.Loaded) return buf;
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException)
         {
@@ -247,6 +255,18 @@ public sealed class HeightPageStore : IDisposable
             if (a * a + b * b > (r + step) * (r + step)) continue;
             var p = up + east * a + north * b;
             int face = CubeMap.DirectionToFaceUv(p, out double u, out double v);
+            if (_layers.HasDynamic)
+            {
+                // 10.8: the point is a blend of every layer that holds it, so warm each one's finest page.
+                foreach (var l in _layers.Layers)
+                {
+                    int lv = _layers.FinestLevel(l.Index, face, u, v);
+                    if (lv < 0) continue;
+                    var k = PageKey.FromFaceUv(face, u, v, lv);
+                    if (seen.Add((l.Index, k.Value))) yield return (l.Index, k);
+                }
+                continue;
+            }
             int layer = _layers.LayerAt(face, u, v);
             if (layer < 0) continue;
             int level = _layers.FinestLevel(layer, face, u, v);

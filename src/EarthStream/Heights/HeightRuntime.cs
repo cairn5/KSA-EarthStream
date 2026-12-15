@@ -92,6 +92,9 @@ internal static class HeightRuntime
     private static readonly List<Tile> Ready = new();
     private static readonly Stack<byte[]> FreeBuffers = new();
     private static readonly byte[]?[] JumpBuffers = new byte[]?[2];
+    // 10.8: on-demand elevation pages published after a tile was composed make it stale (all 0 while it is off).
+    private static int _publishEpoch;
+    private static readonly int[] StaleEpoch = new int[LevelCount];
     private static (int Level, int X, int Y) _composing = (-1, 0, 0);
     private static bool _headerDirty;
     private static Thread? _composerThread;
@@ -104,6 +107,8 @@ internal static class HeightRuntime
     private sealed class Tile
     {
         public int Level, Face, OriginX, OriginY;
+        /// <summary>10.8: the publish epoch the tile was composed at; older than its level's stale epoch = compose again.</summary>
+        public int Epoch;
         public bool Covered, Jump;
         public byte[] Rgba = [];
     }
@@ -197,6 +202,9 @@ internal static class HeightRuntime
 
         _templateOf = AccessTools.FieldRefAccess<CelestialTerrain, CelestialTemplate>(template!);
 
+        // 10.8: elevation on demand joins the layer set only with onDemandHeights = true (and onDemand).
+        OnDemandHeights.Configure(config);
+
         // Catalog and pinned pages (about 100 pages) load now, beside the game's own loading; G1 waits for the result.
         _load = Task.Run(() => Load(root));
 
@@ -223,7 +231,8 @@ internal static class HeightRuntime
             List<PackLayer> height = catalog.OfKind(LayerInfo.KindHeight).ToList();
             if (height.Count == 0)
                 throw new InvalidDataException($"no height layer under {root}");
-            HeightLayerSet layers = HeightLayerSet.Open(height);
+            // 10.8: with no on-demand layer this is the step 1 set exactly.
+            HeightLayerSet layers = OnDemandHeights.Layer is { } onDemand ? HeightLayerSet.Open(height, [onDemand]) : HeightLayerSet.Open(height);
             var store = new HeightPageStore(layers);
             try
             {
@@ -257,6 +266,7 @@ internal static class HeightRuntime
             Log.Warning($"Heights: unpatching failed: {ex.Message}");
         }
         _harmony = null;
+        OnDemandHeights.Shutdown();
         try
         {
             _composerThread?.Join(TimeSpan.FromSeconds(5));
@@ -504,7 +514,7 @@ internal static class HeightRuntime
                             tiles[count++] = ClipmapLayout.TileForLevel(tile.Level);
                         }
                         GpuLevels[n] = (tile.OriginX, tile.OriginY, tile.Covered);
-                        Applied[n] = (tile.OriginX, tile.OriginY, true);
+                        Applied[n] = (tile.OriginX, tile.OriginY, tile.Epoch >= StaleEpoch[n]);
                         _headerDirty = true;
                     }
                     if (!tile.Jump)
@@ -704,7 +714,7 @@ internal static class HeightRuntime
         }
     }
 
-    private static bool TryGroundDirection(Vehicle vehicle, Celestial body, out double3 positionCcf)
+    internal static bool TryGroundDirection(Vehicle vehicle, Celestial body, out double3 positionCcf)
     {
         positionCcf = default;
         if (vehicle.Parent is not Celestial parent || parent.Id != body.Id)
@@ -731,6 +741,8 @@ internal static class HeightRuntime
 
         if (_frame % PrewarmEveryFrames == 1)
             Prewarm(loaded.Store, body, cameraDir);
+        if (OnDemandHeights.Layer != null)
+            OnDemandHeights.Frame(loaded.Field, body, cameraCcf);   // 10.8; never throws
         if (_frame % FloatingWatchEveryFrames == 2 && _hasOcean && _config.HeightsOceanContactFix)
             WatchFloating(body);
         if (DebugMarkers && camera.NearbyCelestial == body)
@@ -796,7 +808,9 @@ internal static class HeightRuntime
     {
         int n = level - ClipmapLayout.MinLevel;
         byte[] rgba = JumpBuffers[buffer] ??= new byte[ClipmapLayout.TileBytes];
-        var tile = new Tile { Level = level, Face = plan.WindowFace, OriginX = plan.Levels[n].OriginX, OriginY = plan.Levels[n].OriginY, Jump = true, Rgba = rgba };
+        // Pinned pages only: with an on-demand layer (never pinned) the tile is a stopgap, composed again in full.
+        var tile = new Tile { Level = level, Face = plan.WindowFace, OriginX = plan.Levels[n].OriginX, OriginY = plan.Levels[n].OriginY, Jump = true, Rgba = rgba,
+            Epoch = loaded.Layers.HasDynamic ? -1 : 0 };
         tile.Covered = loaded.Composer.ComposeTile(level, tile.Face, tile.OriginX, tile.OriginY, rgba, pinnedOnly: true);
         Ready.RemoveAll(t => t.Level == level && ReturnBuffer(t));
         Ready.Insert(0, tile);
@@ -828,9 +842,9 @@ internal static class HeightRuntime
                         var want = Desired[n];
                         int level = ClipmapLayout.MinLevel + n;
                         if (!want.Wanted || (Applied[n].Done && Applied[n].X == want.X && Applied[n].Y == want.Y)
-                            || Ready.Any(t => t.Level == level && t.OriginX == want.X && t.OriginY == want.Y && t.Face == _plan.WindowFace))
+                            || Ready.Any(t => t.Level == level && t.OriginX == want.X && t.OriginY == want.Y && t.Face == _plan.WindowFace && t.Epoch >= StaleEpoch[n]))
                             continue;
-                        job = new Tile { Level = level, Face = _plan.WindowFace, OriginX = want.X, OriginY = want.Y, Rgba = FreeBuffers.Pop() };
+                        job = new Tile { Level = level, Face = _plan.WindowFace, OriginX = want.X, OriginY = want.Y, Rgba = FreeBuffers.Pop(), Epoch = _publishEpoch };
                         _composing = (level, want.X, want.Y);
                     }
                 }
@@ -893,6 +907,24 @@ internal static class HeightRuntime
                 Log.WarnOnce("heights-floating-" + vehicle.Id,
                     $"Heights: vehicle '{vehicle.Id}' is Floating where the real ground is dry; it keeps the stock sea level until it wakes.");
         }
+    }
+
+    /// <summary>
+    /// 10.8, main thread: on-demand pages of <paramref name="fromLevel"/> and finer were published, so every window at
+    /// that level or finer is composed again (the old tile stays on the GPU until the new one arrives).
+    /// </summary>
+    internal static void MarkLevelsDirty(int fromLevel)
+    {
+        lock (WindowGate)
+        {
+            _publishEpoch++;
+            for (int n = Math.Max(0, fromLevel - ClipmapLayout.MinLevel); n < LevelCount; n++)
+            {
+                StaleEpoch[n] = _publishEpoch;
+                Applied[n].Done = false;
+            }
+        }
+        Wake.Set();
     }
 
     // ---- for the EarthStream window --------------------------------------------------------------------------------
