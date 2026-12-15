@@ -7,6 +7,8 @@
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Every build is optimised: a plain `dotnet build` (Debug) is what gets deployed, and the bakes run several times slower without. -->
+    <Optimize>true</Optimize>
     <KsaDir Condition="'$(KsaDir)' == ''">C:\Program Files\Ahwoo\Games\Kitten Space Agency</KsaDir>
     <EarthStreamDataRoot Condition="'$(EarthStreamDataRoot)' == ''">D:\KSAData</EarthStreamDataRoot>
   </PropertyGroup>

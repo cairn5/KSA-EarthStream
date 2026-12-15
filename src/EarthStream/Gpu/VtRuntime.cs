@@ -355,7 +355,7 @@ internal static class VtRuntime
             CameraPages = _config.CameraPages,
             PixelsPerTexel = _config.PixelsPerTexel,
             MaxLevel = _config.MaxLevel,
-            FadeFrames = _config.FadeFrames,
+            FadeSeconds = _config.FadeSeconds,
             FaceSlots = _config.FaceSlots,
             BackgroundSelection = true,
             Prefetch = new PrefetchSettings

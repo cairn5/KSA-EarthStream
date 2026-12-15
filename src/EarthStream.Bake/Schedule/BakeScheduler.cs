@@ -29,7 +29,7 @@ public sealed class BakeSchedulerOptions
     public int Capacity { get; init; } = 4096;
 
     /// <summary>Most look-ahead pages kept queued at once (the most urgent of each new set).</summary>
-    public int MaxLookahead { get; init; } = 512;
+    public int MaxLookahead { get; init; } = 1536;
 
     /// <summary>Attempts of a bake that fails transiently (network) before it is given up for now.</summary>
     public int MaxAttempts { get; init; } = 4;
@@ -101,7 +101,7 @@ public sealed class BakeScheduler : IDisposable
 {
     private enum JobState { Queued, Delayed, InFlight }
 
-    private sealed class Job(int layer, PageKey key, BakeLane lane, double need, float error, long sequence)
+    private sealed class Job(int layer, PageKey key, BakeLane lane, double need, float error, int rank, long sequence)
     {
         public readonly int Layer = layer;
         public readonly PageKey Key = key;
@@ -109,6 +109,7 @@ public sealed class BakeScheduler : IDisposable
         public double Need = need;
         /// <summary>Screen error (pixels per texel) of the camera page this bake serves; larger is more urgent.</summary>
         public float Error = error;
+        public int Rank = rank;
         public long Sequence = sequence;
         public readonly long Created = Stopwatch.GetTimestamp();
         public int Attempts;
@@ -122,7 +123,9 @@ public sealed class BakeScheduler : IDisposable
         public int Compare(Job? a, Job? b)
         {
             if (ReferenceEquals(a, b)) return 0;
-            int c = a!.Lane.CompareTo(b!.Lane);
+            int c = a!.Rank.CompareTo(b!.Rank);
+            if (c != 0) return c;
+            c = a.Lane.CompareTo(b.Lane);
             if (c != 0) return c;
             if (a.Lane == BakeLane.Camera)
             {
@@ -137,12 +140,32 @@ public sealed class BakeScheduler : IDisposable
                 c = a.Need.CompareTo(b.Need);
                 return c != 0 ? c : a.Sequence.CompareTo(b.Sequence);
             }
+            // By minutes, coarse first within one: ten minutes of coarse ground must not hold up what comes next.
+            if (a.Lane == BakeLane.Lookahead)
+            {
+                c = ((long)Math.Min(a.Need / 60, 1L << 40)).CompareTo((long)Math.Min(b.Need / 60, 1L << 40));
+                if (c != 0) return c;
+            }
             c = a.Key.Level.CompareTo(b.Key.Level);
             if (c != 0) return c;
             c = a.Need.CompareTo(b.Need);
             return c != 0 ? c : a.Sequence.CompareTo(b.Sequence);
         }
     }
+
+    private int _coarseFirst = -1, _turn;
+
+    /// <summary>
+    /// Pages at this level and coarser go ahead of finer ones in the camera lane, and those of the look-ahead that are due
+    /// within a minute with them: from high up, all the ground at a middling level beats a sharp patch under the craft.
+    /// -1 (the start) for the usual order. Any thread; counts for pages asked for from now on.
+    /// </summary>
+    public int CoarseFirst { get => Volatile.Read(ref _coarseFirst); set => Volatile.Write(ref _coarseFirst, value); }
+
+    /// <summary>0: coarse ground that is in view or about to be. 1: the rest, by lane.</summary>
+    private int RankOf(BakeLane lane, PageKey key, double need, float error) =>
+        float.IsPositiveInfinity(error) ? 0 // the chain under the camera
+        : key.Level <= CoarseFirst && (lane == BakeLane.Camera || (lane == BakeLane.Lookahead && need < 60)) ? 0 : 1;
 
     private static long DueBucket(double need) => need <= 0 || double.IsNaN(need) ? 0 : (long)Math.Min(Math.Floor(need / 0.5), 1L << 40);
 
@@ -325,6 +348,7 @@ public sealed class BakeScheduler : IDisposable
                     job.Lane = BakeLane.Camera;
                     job.Need = 0;
                     job.Error = error;
+                    job.Rank = RankOf(BakeLane.Camera, job.Key, 0, error);
                     if (queued) _queue.Add(job);
                     continue;
                 }
@@ -356,7 +380,7 @@ public sealed class BakeScheduler : IDisposable
     private readonly object _planGate = new();
     private Thread? _planner;
     private (List<(PageKey Key, PagePriority Priority)> Wants, (int Face, double U, double V)? Focus)? _postedWants;
-    private IReadOnlyList<(PageKey Key, double NeedSeconds)>? _postedLookahead;
+    private Func<IReadOnlyList<(PageKey Key, double NeedSeconds)>>? _postedLookahead;
     private bool _planning;
 
     /// <summary>
@@ -371,9 +395,12 @@ public sealed class BakeScheduler : IDisposable
     }
 
     /// <summary><see cref="SetLookahead"/> on the planner thread. The list must not change afterwards.</summary>
-    public void PostLookahead(IReadOnlyList<(PageKey Key, double NeedSeconds)> pages)
+    public void PostLookahead(IReadOnlyList<(PageKey Key, double NeedSeconds)> pages) => PostLookahead(() => pages);
+
+    /// <summary>The same with a list that is itself work to make: <paramref name="plan"/> runs on the planner thread.</summary>
+    public void PostLookahead(Func<IReadOnlyList<(PageKey Key, double NeedSeconds)>> plan)
     {
-        lock (_planGate) { _postedLookahead = pages; WakePlannerLocked(); }
+        lock (_planGate) { _postedLookahead = plan; WakePlannerLocked(); }
     }
 
     private bool PlanPending { get { lock (_planGate) return _planning || _postedWants != null || _postedLookahead != null; } }
@@ -393,7 +420,7 @@ public sealed class BakeScheduler : IDisposable
         while (true)
         {
             (List<(PageKey Key, PagePriority Priority)> Wants, (int Face, double U, double V)? Focus)? wants;
-            IReadOnlyList<(PageKey Key, double NeedSeconds)>? lookahead;
+            Func<IReadOnlyList<(PageKey Key, double NeedSeconds)>>? lookahead;
             lock (_planGate)
             {
                 _planning = false;
@@ -406,7 +433,7 @@ public sealed class BakeScheduler : IDisposable
             try
             {
                 if (wants is { } w) SetCameraWants(w.Wants, w.Focus);
-                if (lookahead != null) SetLookahead(lookahead);
+                if (lookahead != null) SetLookahead(lookahead());
             }
             catch (Exception ex)
             {
@@ -442,7 +469,18 @@ public sealed class BakeScheduler : IDisposable
                 _counters[job.Layer].Dropped++;
             }
             foreach (var ((i, k), need) in wanted)
+            {
+                // A page asked for before has come closer (or the craft has turned): its place follows.
+                if (_jobs.TryGetValue((i, k), out var job) && job.Lane == BakeLane.Lookahead && job.State == JobState.Queued)
+                {
+                    _queue.Remove(job);
+                    job.Need = need;
+                    job.Rank = RankOf(BakeLane.Lookahead, job.Key, need, 0);
+                    _queue.Add(job);
+                    continue;
+                }
                 RequestLocked(i, PageKey.FromValue(k), BakeLane.Lookahead, need, 0);
+            }
         }
     }
 
@@ -470,12 +508,12 @@ public sealed class BakeScheduler : IDisposable
         if (_queue.Count + _delayed.Count >= _o.Capacity)
         {
             var worst = _queue.Max;
-            var incoming = new Job(i, key, lane, need, error, long.MaxValue);
+            var incoming = new Job(i, key, lane, need, error, RankOf(lane, key, need, error), long.MaxValue);
             if (worst == null || JobOrder.Instance.Compare(incoming, worst) >= 0) return false;
             RemoveWaitingLocked(worst);
             _counters[worst.Layer].Dropped++;
         }
-        job = new Job(i, key, lane, need, error, _sequence++);
+        job = new Job(i, key, lane, need, error, RankOf(lane, key, need, error), _sequence++);
         _jobs[(i, key.Value)] = job;
         _queue.Add(job);
         _counters[i].Queued++;
@@ -483,11 +521,15 @@ public sealed class BakeScheduler : IDisposable
         return true;
     }
 
-    private static void Upgrade(Job job, BakeLane lane, double need, float error)
+    private void Upgrade(Job job, BakeLane lane, double need, float error)
     {
-        if (lane < job.Lane) { job.Lane = lane; job.Need = need; job.Error = error; return; }
-        job.Need = Math.Min(job.Need, need);
-        job.Error = Math.Max(job.Error, error);
+        if (lane < job.Lane) { job.Lane = lane; job.Need = need; job.Error = error; }
+        else
+        {
+            job.Need = Math.Min(job.Need, need);
+            job.Error = Math.Max(job.Error, error);
+        }
+        job.Rank = RankOf(job.Lane, job.Key, job.Need, job.Error);
     }
 
     private void RemoveWaitingLocked(Job job)
@@ -656,6 +698,9 @@ public sealed class BakeScheduler : IDisposable
                     Monitor.Wait(_gate, ms);
                 }
                 job = _queue.Min!;
+                // From high up the view never runs out of wishes, so the ground ahead gets every third turn.
+                if (CoarseFirst >= 0 && job.Rank > 0 && ++_turn % 3 == 0)
+                    job = _queue.FirstOrDefault(j => j.Lane == BakeLane.Lookahead && j.Need < 180) ?? job;
                 _queue.Remove(job);
                 job.State = JobState.InFlight;
                 var c = _counters[job.Layer];

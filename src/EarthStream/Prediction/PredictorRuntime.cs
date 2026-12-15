@@ -63,6 +63,9 @@ internal static class PredictorRuntime
 
     public static string Status { get; private set; } = "off";
     public static PrefetchSet? LastSet { get; private set; }
+
+    /// <summary>The controlled craft this frame, or null when there is none over the body (also on the ground or under warp).</summary>
+    public static CraftMotion? Craft { get; private set; }
     public static PredictionResult? LastResult => _worker?.Latest;
     public static AeroEstimate? Aero => _aero?.Estimate;
     public static AccelVerdict? LastVerdict => _aero?.LastVerdict;
@@ -196,6 +199,7 @@ internal static class PredictorRuntime
     {
         double nowWall = Wall.Elapsed.TotalSeconds;
         _eligible = false;
+        Craft = null;
         StreamingEngine? engine = VtRuntime.Engine;
         Vehicle? vehicle = Program.ControlledVehicle;
         if (engine == null || !PlanetShaderSwap.IsActive || vehicle == null || vehicle.Parent is not Celestial body || body.Id != _config.Body)
@@ -218,6 +222,7 @@ internal static class PredictorRuntime
         double mass = vehicle.TotalMass;
         _nowSim = Universe.GetElapsedSeconds();
         _simSpeed = Universe.GetSimulationSpeed();
+        Craft = new CraftMotion(new CoreVec(p.X, p.Y, p.Z), new CoreVec(v.X, v.Y, v.Z), model.Mu, model.AngularVelocity.Z, body.MeanRadius, _simSpeed);
         double3 airBody = v.Transform(body2Ccf.Inverse());
         PVec flowBody = new PVec(airBody.X, airBody.Y, airBody.Z).NormalizedOrZero();
 

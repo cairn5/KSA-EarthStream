@@ -94,6 +94,9 @@ public sealed partial class PageCache
 
     public long CapBytes { get; }
 
+    /// <summary>Pages at this level and coarser are the last to go when the cache is full.</summary>
+    public const int FloorLevel = 6;
+
     public long TotalBytes { get { lock (_gate) return _total; } }
 
     /// <summary>Files evicted by the cap so far.</summary>
@@ -472,9 +475,20 @@ public sealed partial class PageCache
 
     private void EvictLocked()
     {
-        while (_total > CapBytes && _lru.Last is { } last)
+        // Oldest first, but the coarse ground of the whole world stays (about 1 GB): it is what shows wherever nothing
+        // else has been made yet. Only when nothing finer is left does it go.
+        var last = _lru.Last;
+        bool floorToo = false;
+        while (_total > CapBytes)
         {
+            if (last == null)
+            {
+                if (floorToo || _lru.Last == null) return;
+                (floorToo, last) = (true, _lru.Last);
+            }
             var e = last.Value;
+            last = last.Previous;
+            if (!floorToo && e.Key.Level <= FloorLevel) continue;
             RemoveLocked(e);
             _evictions++;
             TryDelete(e.Path);

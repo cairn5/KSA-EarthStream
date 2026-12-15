@@ -9,6 +9,7 @@ using EarthStream.Config;
 using EarthStream.Core;
 using EarthStream.Core.Residency;
 using EarthStream.Core.Streaming;
+using EarthStream.Prediction;
 using EarthStream.Streaming;
 
 namespace EarthStream.OnDemand;
@@ -275,6 +276,36 @@ internal static class OnDemandRuntime
     // ---- per frame (main thread) ----
 
     private const int MaxReadyPerFrame = 16;
+    private const double CorridorEverySeconds = 4, CoarseFirstAboveM = 30_000;
+    private static long _corridorAt;
+    private static bool _corridorOn;
+    private static long _coverageAt;
+
+    /// <summary>For test flights: the level drawn at rings of distance from the craft's ground point, mean and worst of 12 directions.</summary>
+    private static string CoverageLine(StreamingEngine engine, CraftMotion craft)
+    {
+        Vec3d up = craft.Position.Normalized(), x = Vec3d.Cross(up, craft.Velocity).Normalized(), y = Vec3d.Cross(x, up);
+        var rings = new List<string>();
+        foreach (double km in new[] { 0.0, 50, 150, 300, 600, 1000 })
+        {
+            double a = km * 1000 / craft.BodyRadius, sum = 0;
+            int worst = 99, stock = 0, n = km == 0 ? 1 : 12;
+            for (int i = 0; i < n; i++)
+            {
+                var (s, c) = Math.SinCos(2 * Math.PI * i / n);
+                Vec3d dir = up * Math.Cos(a) + (x * s + y * c) * Math.Sin(a);
+                int level = 12;
+                while (level >= 5 && !engine.Residency.Pool.IsResident(PageKey.FromDirection(dir, level))) level--;
+                if (level < 5) stock++;
+                sum += level;
+                worst = Math.Min(worst, level);
+            }
+            rings.Add(string.Create(CultureInfo.InvariantCulture, $"{km:0} km L{sum / n:0.0} (worst {worst}, stock {stock}/{n})"));
+        }
+        BakeScheduler? scheduler = _scheduler;
+        string bakes = scheduler == null ? "" : string.Join(" ", scheduler.Layers.Take(1).Select(l => scheduler.CountersFor(l.Name)).Select(b => $"; S2 made {b.Baked}, none {b.NoData}, waiting {b.Queued}, running {b.InFlight}, dropped {b.Dropped}"));
+        return string.Create(CultureInfo.InvariantCulture, $"height {craft.Altitude / 1000:0.0} km, {string.Join(", ", rings)}{bakes}");
+    }
 
     /// <summary>
     /// Main thread, every frame the engine runs: ready events to the residency (each brings its deferred page and
@@ -310,7 +341,35 @@ internal static class OnDemandRuntime
                 scheduler.PostCameraWants(Waiting, nadir.Face >= 0 ? (nadir.Face, nadir.U, nadir.V) : null);
             }
 
-            if (prefetch.Set is { } set && !ReferenceEquals(set, _lastLookahead))
+            // From orbit or a fast entry: the ground along the path as well, planned afresh every few seconds.
+            CraftMotion? craft = _config.OrbitCorridor && PredictorRuntime.Craft is { } c && c.Altitude > OrbitCorridor.MinAltitudeM
+                && c.Velocity.LengthSquared > OrbitCorridor.MinSpeed * OrbitCorridor.MinSpeed ? c : null;
+            bool due = craft != null ? Stopwatch.GetElapsedTime(_corridorAt).TotalSeconds > CorridorEverySeconds : _corridorOn;
+            if (PredictorRuntime.Craft is { Altitude: > 5_000 } seen && _config.PredictTelemetry && Stopwatch.GetElapsedTime(_coverageAt).TotalSeconds > 5)
+            {
+                _coverageAt = Stopwatch.GetTimestamp();
+                Log.Info("Corridor: " + CoverageLine(engine, seen));
+            }
+            scheduler.CoarseFirst = craft is { Altitude: > CoarseFirstAboveM } ? 7 : -1;
+            if (due)
+            {
+                _corridorAt = Stopwatch.GetTimestamp();
+                _corridorOn = craft != null;
+                PrefetchSet? impact = _lastLookahead = prefetch.Set;
+                var (nowSim, warp) = (prefetch.NowSim, Math.Max(prefetch.SimSpeed, 1e-3));
+                scheduler.PostLookahead(() =>
+                {
+                    var all = craft is { } m ? OrbitCorridor.Plan(m, OrbitCorridor.Bands(m.Altitude, m.BodyRadius, m.SimSpeed)) : [];
+                    if (impact != null)
+                        foreach (PrefetchEntry e in impact.Entries) all.Add((e.Key, Math.Max(0, (e.NeedTime - nowSim) / warp)));
+                    return all;
+                });
+            }
+            else if (craft != null)
+            {
+                // The next plan takes the predictor's newest set along.
+            }
+            else if (prefetch.Set is { } set && !ReferenceEquals(set, _lastLookahead))
             {
                 _lastLookahead = set;
                 var pages = new List<(PageKey, double)>(set.Count);

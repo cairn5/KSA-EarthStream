@@ -26,7 +26,7 @@ public sealed record StreamingSettings
     public int MaxLevel { get; init; } = ClipStack.MaxLevel;
 
     /// <summary>Frames a newly uploaded page takes to fade in over its parent.</summary>
-    public int FadeFrames { get; init; } = 8;
+    public double FadeSeconds { get; init; } = 1;
 
     /// <summary>How prefetch pages compete with the camera's (research 07 §4).</summary>
     public PrefetchSettings Prefetch { get; init; } = new();
@@ -170,7 +170,27 @@ public sealed class StreamingEngine : IDisposable
         double radius = _selection.PlanetRadius;
         Vec3d direction = distance > 0 ? position / distance : default;
         double horizon = PageSelector.HorizonAngle(Math.Max(distance, radius + 0.01), radius, _selection.HorizonMarginMeters);
-        Clip.Update(_residency.Pool, new ClipFrame(view.Face, view.U, view.V, direction, horizon), _residency.Frame, _settings.FadeFrames);
+        Clip.Update(_residency.Pool, new ClipFrame(view.Face, view.U, view.V, direction, horizon), _residency.Frame, FadeFrames());
+    }
+
+    private long _lastTick;
+    private double _frameSeconds = 1.0 / 60;
+    private int _fadeFrames;
+
+    /// <summary>
+    /// <see cref="StreamingSettings.FadeSeconds"/> in frames at the current rate, in steps of a factor of two: the tables are
+    /// built anew when it changes.
+    /// </summary>
+    private int FadeFrames()
+    {
+        long now = Stopwatch.GetTimestamp();
+        double dt = (now - _lastTick) / (double)Stopwatch.Frequency;
+        _lastTick = now;
+        if (dt is > 0 and < 0.25) _frameSeconds += (dt - _frameSeconds) * 0.02;
+        if (_settings.FadeSeconds <= 0) return 0;
+        double ideal = Math.Clamp(_settings.FadeSeconds / _frameSeconds, 1, 240);
+        if (_fadeFrames == 0 || ideal > _fadeFrames * 1.7 || ideal < _fadeFrames / 1.7) _fadeFrames = Math.Max(1, (int)Math.Round(ideal));
+        return _fadeFrames;
     }
 
     /// <summary>
@@ -183,7 +203,7 @@ public sealed class StreamingEngine : IDisposable
         _merger.Reset();
         FrameUpdate update = _residency.Update(_wanted);
         if (Clip.Face >= 0)
-            Clip.Update(_residency.Pool, Clip.LastFrame, _residency.Frame, _settings.FadeFrames);
+            Clip.Update(_residency.Pool, Clip.LastFrame, _residency.Frame, FadeFrames());
         return update;
     }
 

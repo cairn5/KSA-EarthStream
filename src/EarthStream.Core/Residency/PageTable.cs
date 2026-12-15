@@ -237,6 +237,7 @@ public sealed class PageTableUpdater
     private bool _built;
     private long _generation;
     private int _fadeFrames;
+    private long _frame = -1;
     private HashSet<ulong> _fading = new();
     private HashSet<ulong> _nextFading = new();
     private readonly List<PageKey> _changes = new();
@@ -271,12 +272,17 @@ public sealed class PageTableUpdater
             || fadeFrames != _fadeFrames
             || !pool.TryGetChangesSince(_generation, _changes);
 
+        int step = fadeFrames >= 32 ? 4 : 1;
+        bool stepNow = frame / step != _frame / step;
         long area = 0;
         if (!full)
         {
             area += AddExposed(window, _window);
             foreach (var key in _changes) area += AddDescendantRect(window, key);
-            foreach (ulong k in _fading) area += AddDescendantRect(window, PageKey.FromTrustedValue(k));
+            // A long fade moves in steps of a few frames: with hundreds of pages fading, rewriting all of them every frame
+            // would cost the main thread more than anyone could see.
+            if (stepNow)
+                foreach (ulong k in _fading) area += AddDescendantRect(window, PageKey.FromTrustedValue(k));
             full = area * 2 > window.EntryCount;
         }
 
@@ -302,7 +308,9 @@ public sealed class PageTableUpdater
             written = (int)area;
         }
 
+        if (!full && !stepNow) _nextFading.UnionWith(_fading); // not rewritten this time: still to come
         (_fading, _nextFading) = (_nextFading, _fading);
+        _frame = frame;
         _window = window;
         _pool = pool;
         _generation = pool.Generation;

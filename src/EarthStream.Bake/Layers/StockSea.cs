@@ -29,7 +29,7 @@ public interface IStockLand
 /// opaque ocean keeps from orbit.
 /// </para>
 /// </summary>
-public sealed class StockSea : IStockLand, IDisposable
+public sealed unsafe class StockSea : IStockLand, IDisposable
 {
     public const string RelativePath = "Content/Core/Textures/Earth_Height.ktx2";
     public const int FaceSize = 4096;
@@ -39,6 +39,9 @@ public sealed class StockSea : IStockLand, IDisposable
     private readonly MemoryMappedFile _file;
     private readonly MemoryMappedViewAccessor _view;
     private readonly long _offset;
+    // Read through this, not the accessor: each accessor read takes and gives back the handle, and the bake threads fought
+    // over it (most of the water rule's time, 15 Dec).
+    private byte* _base;
 
     /// <summary>The file it was opened from.</summary>
     public string Path { get; }
@@ -49,6 +52,9 @@ public sealed class StockSea : IStockLand, IDisposable
         _file = file;
         _view = view;
         _offset = offset;
+        byte* p = null;
+        view.SafeMemoryMappedViewHandle.AcquirePointer(ref p);
+        _base = p + view.PointerOffset;
     }
 
     /// <summary>Opens the map, or returns null with the reason when it is missing or not the expected format.</summary>
@@ -94,7 +100,8 @@ public sealed class StockSea : IStockLand, IDisposable
     {
         x = Math.Clamp(x, 0, FaceSize - 1);
         y = Math.Clamp(y, 0, FaceSize - 1);
-        ushort v = _view.ReadUInt16(_offset + (((long)face * FaceSize + y) * FaceSize + x) * 2);
+        ObjectDisposedException.ThrowIf(_base == null, this);
+        ushort v = *(ushort*)(_base + _offset + (((long)face * FaceSize + y) * FaceSize + x) * 2);
         return (float)(MinM + v / 65535.0 * (MaxM - MinM));
     }
 
@@ -123,6 +130,9 @@ public sealed class StockSea : IStockLand, IDisposable
 
     public void Dispose()
     {
+        if (_base == null) return;
+        _base = null;
+        _view.SafeMemoryMappedViewHandle.ReleasePointer();
         _view.Dispose();
         _file.Dispose();
     }

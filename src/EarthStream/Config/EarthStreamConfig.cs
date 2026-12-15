@@ -48,8 +48,8 @@ public sealed record EarthStreamConfig
     /// <summary>Shader level bias: + samples sharper pages (more shimmer), - blurrier.</summary>
     public float LevelBias { get; init; }
 
-    /// <summary>Frames a new page takes to fade in over its parent.</summary>
-    public int FadeFrames { get; init; } = 8;
+    /// <summary>Seconds a new page takes to fade in over the coarser one, at any frame rate. 0 = at once.</summary>
+    public double FadeSeconds { get; init; } = 1;
 
     /// <summary>0..1: pull the imagery's coarse luminance towards Earth_Diffuse, so the patch edge does not step.</summary>
     public float ColourMatch { get; init; }
@@ -308,10 +308,13 @@ public sealed record EarthStreamConfig
     public double BlockCacheMaxGB { get; init; } = 2;
 
     /// <summary>Simultaneous HTTP range requests per cache group.</summary>
-    public int FetchConcurrency { get; init; } = 6;
+    public int FetchConcurrency { get; init; } = 24;
 
     /// <summary>Bake worker threads (below normal priority, separate from the page IO threads).</summary>
-    public int BakeThreads { get; init; } = 4;
+    public int BakeThreads { get; init; } = 12;
+
+    /// <summary>Make the ground along an orbit or entry before it comes into view (<see cref="Core.Residency.OrbitCorridor"/>).</summary>
+    public bool OrbitCorridor { get; init; } = true;
 
     /// <summary>No network: only what is already cached shows (a toggle in the on-demand window too).</summary>
     public bool FetchOffline { get; init; }
@@ -495,8 +498,8 @@ public sealed record EarthStreamConfig
                 case "levelBias":
                     config = config with { LevelBias = Math.Clamp(ReadFloat(key, value, config.LevelBias, warnings), -4f, 4f) };
                     break;
-                case "fadeFrames":
-                    config = config with { FadeFrames = ReadInt(key, value, config.FadeFrames, 0, 240, warnings) };
+                case "fadeSeconds":
+                    config = config with { FadeSeconds = Math.Clamp(ReadFloat(key, value, (float)config.FadeSeconds, warnings), 0f, 5f) };
                     break;
                 case "colourMatch":
                     config = config with { ColourMatch = Math.Clamp(ReadFloat(key, value, config.ColourMatch, warnings), 0f, 1f) };
@@ -619,10 +622,13 @@ public sealed record EarthStreamConfig
                     config = config with { FetchConcurrency = ReadInt(key, value, config.FetchConcurrency, 1, 32, warnings) };
                     break;
                 case "bakeThreads":
-                    config = config with { BakeThreads = ReadInt(key, value, config.BakeThreads, 1, 8, warnings) };
+                    config = config with { BakeThreads = ReadInt(key, value, config.BakeThreads, 1, 24, warnings) };
                     break;
                 case "fetchOffline":
                     config = config with { FetchOffline = ReadBool(key, value, config.FetchOffline, warnings) };
+                    break;
+                case "orbitCorridor":
+                    config = config with { OrbitCorridor = ReadBool(key, value, config.OrbitCorridor, warnings) };
                     break;
                 case "onDemandVegetation":
                     config = config with { OnDemandVegetation = ReadBool(key, value, config.OnDemandVegetation, warnings) };

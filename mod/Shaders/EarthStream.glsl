@@ -528,6 +528,43 @@ float EsWantedLevel(EsVtContext c)
     return -log2(footprint * float(ES_PAGE_PAYLOAD));
 }
 
+// How many levels one pixel may blend, and how far into a page (in pages) it gives way to a missing neighbour.
+#define ES_LOD_ROUNDS  5
+#define ES_LOD_FEATHER 0.45
+
+// 0..1: how much of itself a page at this level has at a cell: its fade if it is there, 0 if not.
+float EsPagePresence(EsVtContext c, int level, ivec2 page)
+{
+    int last = (1 << level) - 1;
+    if (page.x < 0 || page.y < 0 || page.x > last || page.y > last)
+        return 1.0; // the next cube face: its pages are not looked up, and its gutter matches
+    int table;
+    if (level <= ES_WHOLE_FACE_MAX_LEVEL)
+        table = ES_WHOLE_FACE_TABLE_BASE + (level - ES_TABLE_MIN_LEVEL) * 6 + c.face;
+    else
+    {
+        table = (level - ES_TABLE_MIN_LEVEL) * ES_TABLE_FACE_SLOTS + c.slot;
+        ivec2 rel = page - ivec2(EsSlot(ES_SLOT_CLIP_ORIGINS + table).xy);
+        if (any(lessThan(rel, ivec2(0))) || any(greaterThanEqual(rel, ivec2(ES_TABLE_SIZE))))
+            return 0.0;
+    }
+    uint entry = texelFetch(usampler2DArray(esUintTextureArrays[c.tableHandle], pointSampler), ivec3(page & ivec2(ES_TABLE_SIZE - 1), table), 0).r;
+    return (entry >> 31) != 0u && EsEntryLevel(entry) == level ? EsEntryFade(entry) : 0.0;
+}
+
+// 1 inside a page, falling to 0 at the sides and corners where the neighbour at the same level is missing. The same on
+// both sides of an edge between two pages that are there, and it moves smoothly as a neighbour fades in.
+float EsPageFeather(EsVtContext c, int level, ivec2 page, vec2 local)
+{
+    vec2 far = step(0.5, local);
+    ivec2 toward = ivec2(far) * 2 - 1;
+    vec2 near = 1.0 - smoothstep(0.0, ES_LOD_FEATHER, mix(local, 1.0 - local, far));
+    float x = (1.0 - EsPagePresence(c, level, page + ivec2(toward.x, 0))) * near.x;
+    float y = (1.0 - EsPagePresence(c, level, page + ivec2(0, toward.y))) * near.y;
+    float xy = (1.0 - EsPagePresence(c, level, page + toward)) * near.x * near.y;
+    return 1.0 - max(max(x, y), xy);
+}
+
 EsVtSample EsSampleVirtualTexture(vec3 stockColor, vec3 sphereTextureNormal)
 {
     EsVtSample s = EsNoVt();
@@ -585,32 +622,52 @@ EsVtSample EsSampleVirtualTexture(vec3 stockColor, vec3 sphereTextureNormal)
     if (found != ES_ENTRY_VALID)
         return s;
 
-    float suppress;
-    vec4 color = EsSampleComposited(c, entry, level, page, local, suppress);
-    float sampledLevel = float(EsEntryLevel(entry));
-
-    // A page still fading in is blended over its resident parent's composited sample, from the next coarser table.
-    float fade = EsEntryFade(entry);
-    if (fade < 1.0)
+    // One picture out of many pages: from the finest page down, each gives way to the next coarser one where it is still
+    // fading in, towards a side where its neighbour is missing, and just after it became the level the pixel asks for.
+    // So a page's edge is never a line on the ground. Nearly every pixel is done after the first or second round.
+    vec4 color = vec4(0.0);
+    float suppress = 0.0, sampledLevel = 0.0, left = 1.0, alphaSum = 0.0;
+    float onset = smoothstep(0.0, 0.5, wanted - float(level) + 1.0);
+    for (int round = 0; round < ES_LOD_ROUNDS; round++)
     {
-        uint parentEntry;
-        ivec2 parentPage;
-        vec2 parentLocal;
-        int parentLevel = EsEntryLevel(entry) - 1;
-        if (EsTableEntry(c, parentLevel, parentEntry, parentPage, parentLocal) == ES_ENTRY_VALID)
+        int own = EsEntryLevel(entry);
+        bool isLast = round == ES_LOD_ROUNDS - 1 || own <= c.minLevel;
+        float share = EsEntryFade(entry);
+        if (own < level && EsTableEntry(c, own, entry, page, local) != ES_ENTRY_VALID)
+            break;
+        if (own > c.minLevel)
+            share *= EsPageFeather(c, own, page, local);
+        if (round == 0 && own == level && level > c.minLevel && wanted > float(level) - 1.0)
+            share *= onset;
+        uint under = 0u;
+        ivec2 underPage = ivec2(0);
+        vec2 underLocal = vec2(0.0);
+        bool hasUnder = !isLast && share < 0.995 && EsTableEntry(c, own - 1, under, underPage, underLocal) == ES_ENTRY_VALID;
+        // The last one fills what is left; with nothing under it, a new page still fades in over the stock map.
+        float part = hasUnder ? left * share : left * EsEntryFade(entry);
+        if (part > 0.0)
         {
-            float parentSuppress;
-            vec4 parent = EsSampleComposited(c, parentEntry, parentLevel, parentPage, parentLocal, parentSuppress);
-            color = mix(parent, color, fade);
-            suppress = mix(parentSuppress, suppress, fade);
-            sampledLevel = mix(float(EsEntryLevel(parentEntry)), sampledLevel, fade);
+            float pageSuppress;
+            vec4 texel = EsSampleComposited(c, entry, own, page, local, pageSuppress);
+            color += vec4(texel.rgb * texel.a, texel.a) * part;
+            suppress += pageSuppress * part;
+            sampledLevel += float(own) * part;
+            alphaSum += part;
         }
-        else
-        {
-            color.a *= fade;
-            suppress *= fade;
-        }
+        if (!hasUnder)
+            break;
+        left *= 1.0 - share;
+        if (left < 0.005)
+            break;
+        entry = under;
+        page = underPage;
+        local = underLocal;
+        level = own - 1;
     }
+    if (alphaSum <= 0.0)
+        return s;
+    sampledLevel /= alphaSum;
+    color.rgb /= max(color.a, 1e-4);
 
     // Optional live colour match (A/B for the baked stock gain field): per channel, pull the imagery towards the
     // stock colour map at matched coarse scales: stock at mip M (slot 14.w, 2 = about 12 km texels) against the L5

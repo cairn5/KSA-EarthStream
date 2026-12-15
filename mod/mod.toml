@@ -58,8 +58,8 @@ pixelsPerTexel = 1.0
 maxLevel = 18
 # Shader level bias: positive = sharper (more shimmer), negative = softer. -4..4.
 levelBias = 0.0
-# Frames a newly arrived page takes to fade in over its parent.
-fadeFrames = 8
+# Seconds a newly arrived page takes to fade in over the coarser one, at any frame rate. 0 = at once.
+fadeSeconds = 1.0
 # 0..1: pull the imagery's per-channel colour at coarse scale towards the stock Earth texture (the stock colour map at
 # mip stockMatchMip against the imagery's L5 table). The baked layers are already fitted to the stock (bake.py fit),
 # so this is a safety knob for a pyramid baked without fits.
@@ -124,10 +124,13 @@ cacheMaxGB = 20.0
 # Most disk the fetched source blocks may take, GB, for each cache group (Sentinel-2, aerials). They save fetching a
 # source block again for the next page that needs it.
 blockCacheMaxGB = 2.0
-# Simultaneous HTTP range requests per cache group, 1..32.
-fetchConcurrency = 6
-# Bake worker threads, 1..8 (below normal priority, separate from ioThreads).
-bakeThreads = 4
+# Simultaneous HTTP range requests per cache group, 1..32. 24 fills a 40 Mbit/s line; 6 reached half of that.
+fetchConcurrency = 24
+# Pages in progress at once, 1..24. Most of that time is waiting for the network; the computing is shared by at most four
+# lowest-priority threads, whatever this says.
+bakeThreads = 12
+# true = in orbit and on a fast entry, also make the ground along the path: ahead, a little behind, and out to the horizon.
+orbitCorridor = true
 # true = no network: only pages already in the cache show (also a checkbox in the on-demand window).
 fetchOffline = false
 
