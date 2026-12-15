@@ -8,11 +8,13 @@ name = "EarthStream"
 EntryAssembly = "EarthStream"
 
 # EarthStream's own settings. Every key is optional; a bad value keeps its default and is logged.
+# This file holds the settings Oliver flies with, local data paths included. Before a release: no D:\ paths, and heights
+# and hideGroundObjects judged again for players without that data or KSAStarship's feature/earthstream-ground.
 [EarthStream]
-# First-launch safety net. true = install only the Planet.frag swap, compiled with the debug overlays and showing
+# Safety net, for a first launch after a game update. true = install only the Planet.frag swap, compiled with the debug overlays and showing
 # the anchored checker; no imagery streaming (no page pool, no IO threads, no pyramid reads), whatever the keys
-# below say. Set it to false once a launch with it looks right; the keys below then apply as written.
-safeMode = true
+# below say. false = the keys below apply as written.
+safeMode = false
 # Root of the generated data (pyramid\, buildings\ ...). Literal string, so backslashes stay as they are.
 dataRoot = 'D:\KSAData'
 # The body EarthStream draws on (Astronomicals.xml id).
@@ -221,11 +223,12 @@ photoRoofs = true
 meshArenaMB = 96
 
 # ---- Ground taken over from other mods. Off in safe mode and whenever the imagery is off. ----
-# StaticSubObject ids (mod XML) whose meshes are not drawn, so the imagery is the ground there. The default is the
+# StaticSubObject ids (mod XML) whose meshes are not drawn, so the imagery is the ground there. Without the key: the
 # concrete slab KSAStarship puts at "Starbase OLM A" (edge and tiles; its floodlight masts stay). Only the drawing
 # goes: the slab's collider and 0.3 m pad height stay, so craft stand and spawn as before and no save changes.
-# [] = hide nothing. A stop-gap until KSAStarship drops its own ground.
-hideGroundObjects = ["KSAStarbasePad_Subpart_BaseEdge", "KSAStarbasePad_Subpart_BaseTileA", "KSAStarbasePad_Subpart_BaseTileB"]
+# [] = hide nothing, right for KSAStarship's feature/earthstream-ground, which has dropped its own ground. For older ones:
+# ["KSAStarbasePad_Subpart_BaseEdge", "KSAStarbasePad_Subpart_BaseTileA", "KSAStarbasePad_Subpart_BaseTileB"]
+hideGroundObjects = []
 
 # ---- Trajectory prediction and prefetch (M5b, research 07). Needs the imagery. Off in safe mode. ----
 # While the controlled vehicle can reach the ground (in the atmosphere, or periapsis below the air), a worker thread
@@ -250,10 +253,10 @@ faceSlots = 3
 
 # ---- Real terrain heights (research 09). Off in safe mode. Independent of the imagery and of its fail-soft. ----
 # A streamed height layer replaces the stock ground inside its coverage (Starbase: real beach, dunes, flats and
-# lagoons, the pad at 2.9 m, not on a 65 m plateau), both drawn and for physics. Off until the first in-game run
-# with it has passed. It arms once, in the first frame, or not at all: if anything it needs is missing the ground
+# lagoons, the pad at 2.9 m, not on a 65 m plateau), both drawn and for physics. Off without the
+# key. It arms once, in the first frame, or not at all: if anything it needs is missing the ground
 # stays stock everywhere. Once armed it is never taken back in that session.
-heights = false
+heights = true
 # Pyramid root used while the heights are armed: the height layer plus the imagery baked to go with it (the sea
 # kept, sea-bed fill offshore). "" = <dataRoot>\pyramid_h1. With heights off or not armed, `pyramid` above is used.
 heightsPyramid = ""

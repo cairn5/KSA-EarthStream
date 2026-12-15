@@ -449,11 +449,11 @@ internal static class SelfTest
                        && config.PyramidPath == Path.Combine(@"D:\KSAData", "pyramid_blend3") && config.PoolPages == 1024;
         Check(shipped, $"mod.toml presets the vt variant with streaming on for after safe mode (variant {config.Variant}, pyramid {config.PyramidPath}, pool {config.PoolPages})");
 
-        // First in-game launch: safe mode on, so what actually runs is the swap with the checker and no streaming.
-        EarthStreamConfig effective = config.Effective();
-        Check(config.SafeMode && effective.Variant == ShaderVariant.DebugOverlays && effective.DebugMode == DebugMode.Checker
+        // Safe mode: what actually runs is the swap with the checker and no streaming.
+        EarthStreamConfig effective = (config with { SafeMode = true }).Effective();
+        Check(!config.SafeMode && effective.Variant == ShaderVariant.DebugOverlays && effective.DebugMode == DebugMode.Checker
               && !effective.Streaming && effective.ShaderInjection,
-            $"mod.toml ships safeMode = true: effective variant {effective.Variant}, debug {effective.DebugMode}, streaming {effective.Streaming}");
+            $"mod.toml has safeMode = false; with true: effective variant {effective.Variant}, debug {effective.DebugMode}, streaming {effective.Streaming}");
         EarthStreamConfig unsafeMode = config with { SafeMode = false };
         Check(unsafeMode.Effective() == unsafeMode, "safeMode = false leaves every other key as written");
 
@@ -502,10 +502,10 @@ internal static class SelfTest
         EarthStreamConfig noIds = EarthStreamConfig.Parse("[EarthStream]\nhideGroundObjects = []\n", warnings);
         EarthStreamConfig twoIds = EarthStreamConfig.Parse("[EarthStream]\nhideGroundObjects = [\"A\", \"B\", \"A\"]\n", warnings);
         EarthStreamConfig bareString = EarthStreamConfig.Parse("[EarthStream]\nhideGroundObjects = \"A\"\n", warnings);
-        Check(config.HideGroundObjects.SequenceEqual(EarthStreamConfig.DefaultHideGroundObjects) && config.HideGroundObjects.Count == 3
+        Check(config.HideGroundObjects.Count == 0 && EarthStreamConfig.DefaultHideGroundObjects.Count == 3
               && noIds.HideGroundObjects.Count == 0 && twoIds.HideGroundObjects.SequenceEqual(new[] { "A", "B" })
               && bareString.HideGroundObjects.Count == 3 && warnings.Count == 1,
-            "hideGroundObjects: mod.toml ships KSAStarship's three slab pieces, [] = none, duplicates dropped, a bare string refused with a warning");
+            "hideGroundObjects: mod.toml hides nothing, no key = KSAStarship's three slab pieces, [] = none, duplicates dropped, a bare string refused with a warning");
     }
 }
 

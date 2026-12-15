@@ -30,7 +30,7 @@
 
 .PARAMETER SafeMode
     'true' or 'false': sets safeMode in the [EarthStream] table of the DEPLOYED EarthStream mod.toml
-    (the worktree's mod\mod.toml keeps shipping safeMode = true). Imagery runs need 'false'.
+    (the worktree's mod\mod.toml has false). Imagery runs need 'false'.
 
 .PARAMETER Set
     More [EarthStream] keys for the deployed copy, as key=value (repeatable or comma-separated), e.g.

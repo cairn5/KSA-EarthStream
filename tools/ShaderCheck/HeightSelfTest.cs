@@ -860,22 +860,22 @@ internal static class HeightSelfTest
     {
         var warnings = new List<string>();
         EarthStreamConfig shipped = EarthStreamConfig.Parse(File.ReadAllText(Path.Combine(options.ModDir, "mod.toml")), warnings);
-        check(warnings.Count == 0 && !shipped.Heights && !shipped.Effective().Heights
+        check(warnings.Count == 0 && shipped.Heights && shipped.Effective().Heights
               && shipped.HeightsPyramidPath == Path.Combine(shipped.DataRoot, "pyramid_h1") && shipped.PyramidPath != shipped.HeightsPyramidPath
               && shipped.HeightsOceanMask && shipped.HeightsOceanContactFix && shipped.HeightsOceanQueryFix && shipped.HeightsUnderwaterFix
               && shipped.HeightsSagK == 0.003f && shipped.HeightsSagCapM == 5f && shipped.HeightsOceanMaskD0M == 0.15f && shipped.HeightsOceanMaskD1M == 0.8f
               && shipped.HeightsLevelBias == -0.5f && !shipped.HeightsDebugTint && !shipped.HeightsDebugMarkers,
-            $"mod.toml ships heights = false with the defaults of design 10.5 (heights root {shipped.HeightsPyramidPath}, imagery root {shipped.PyramidPath})"
+            $"mod.toml has heights = true with the defaults of design 10.5 (heights root {shipped.HeightsPyramidPath}, imagery root {shipped.PyramidPath})"
             + (warnings.Count > 0 ? ": " + string.Join("; ", warnings) : ""));
 
         EarthStreamConfig defaults = new();
         check(defaults with { DataRoot = shipped.DataRoot, Pyramid = shipped.Pyramid } is var d
-              && d.Heights == shipped.Heights && d.HeightsPyramidPath == shipped.HeightsPyramidPath && d.HeightsOceanMask == shipped.HeightsOceanMask
+              && !d.Heights && d.HeightsPyramidPath == shipped.HeightsPyramidPath && d.HeightsOceanMask == shipped.HeightsOceanMask
               && d.HeightsOceanContactFix == shipped.HeightsOceanContactFix && d.HeightsOceanQueryFix == shipped.HeightsOceanQueryFix
               && d.HeightsUnderwaterFix == shipped.HeightsUnderwaterFix && d.HeightsSagK == shipped.HeightsSagK && d.HeightsSagCapM == shipped.HeightsSagCapM
               && d.HeightsOceanMaskD0M == shipped.HeightsOceanMaskD0M && d.HeightsOceanMaskD1M == shipped.HeightsOceanMaskD1M
               && d.HeightsLevelBias == shipped.HeightsLevelBias && d.HeightsDebugTint == shipped.HeightsDebugTint && d.HeightsDebugMarkers == shipped.HeightsDebugMarkers,
-            "the heights keys in mod.toml equal the built-in defaults (a missing key changes nothing)");
+            "heights is off without its key; the other heights keys in mod.toml equal the built-in defaults");
 
         warnings.Clear();
         EarthStreamConfig on = EarthStreamConfig.Parse(
