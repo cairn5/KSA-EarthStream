@@ -29,6 +29,14 @@ Causes, largest first:
 
 **Limit to respect:** the graphics card has 8 GB and 7.4 GB were in use while Oliver played. The pool stays at 1024 pages (344 MB).
 
+## 0. Cache locked after a quick restart (before anything else)
+
+Oliver, 15 Dec 21:32: the old game needed 45 s to close (21:32:19 to 21:33:04) and kept the cache locked, so the next game started without on-demand imagery.
+
+1. **Close fast.** Likely cause, from the code: each bake scheduler waits up to 5 s for each of its threads, one after the other; nine such waits are 45 s. Tell all of them to stop first, then wait once, 3 s for everything together. Check that a page half written at that moment cannot be read later.
+2. **Retry.** A game that finds the cache locked tries again every few seconds and switches imagery on when it is free, instead of staying without it for the session.
+3. From the same log: the pages at the South Pole fail ("water grid 270003 x 3916 is too large"). Polar orbits will need them.
+
 ## A. Terrain along the track (first)
 
 1. **Measure.** A test scenario at 100 km and 7.5 km/s, from a cold and from a warm cache, plus a start in a 200 km orbit. Log once a second: share of the visible ground by level drawn, share on the game's map, pages made and wanted, level changes per page.
