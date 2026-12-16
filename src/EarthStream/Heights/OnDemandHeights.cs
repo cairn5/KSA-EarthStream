@@ -44,7 +44,7 @@ internal static class OnDemandHeights
     private const int PublishEveryFrames = 30;
     private const int MaxPublishPerBatch = 256;
     private const int StatusEveryFrames = 3600;
-    private const int Workers = 2;
+    private const int Workers = 4;
     /// <summary>The camera wants levels whose texels are at least altitude / this.</summary>
     private const double AltitudePerTexel = 2000;
     /// <summary>Offsets (m) round a guarded craft checked for full hand-baked coverage.</summary>

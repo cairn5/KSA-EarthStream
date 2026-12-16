@@ -25,7 +25,7 @@ public static class BakeGlo30Tests
         var ctx = new LayerTestContext(url => map.TryGetValue(url, out var path)
             ? new LocalFileRangeSource(path)
             : throw new SourceUnavailableException(url, true, "no fixture (as a 404)"));
-        var layer = new Glo30Layer(new FullCoverageRule());
+        var layer = new Glo30Layer(new FullCoverageRule()) { BareEarth = false };
         int pages = 0;
         foreach (var page in doc.RootElement.GetProperty("pages").EnumerateArray())
         {
@@ -108,7 +108,7 @@ public static class BakeGlo30Tests
     public static void Glo30OpenSeaReadsNoTile()
     {
         // The coverage rule says open sea everywhere: no GLO-30 file is opened and the page has no data (a marker).
-        var layer = new Glo30Layer(new NoCoverage());
+        var layer = new Glo30Layer(new NoCoverage()) { BareEarth = false };
         var ctx = new LayerTestContext(url => throw new InvalidOperationException($"opened {url}"));
         var page = layer.BakeAsync(new PageKey(3, 9, 224, 130), ctx, CancellationToken.None).GetAwaiter().GetResult();
         Assert.True(page == null, "no page over open sea");

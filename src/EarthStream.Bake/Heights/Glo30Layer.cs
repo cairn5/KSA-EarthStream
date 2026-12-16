@@ -57,7 +57,21 @@ public sealed class Glo30Layer : IOnDemandLayer
     /// <summary>L11 is about 26 m at a face centre, GLO-30's own 30 m; finer levels would only interpolate.</summary>
     public const int DefaultMinLevel = 5, DefaultMaxLevel = 11;
 
-    private const int OwnVersion = 1;
+    /// <summary>The bare ground (<see cref="BareGround"/>) where it is known, GLO-30 for the rest; false = GLO-30 alone.</summary>
+    public bool BareEarth { get; init; } = true;
+
+    /// <summary>Coarser pages (200 m texels and up) come from GLO-30 all the same: trees do not show there, and it is far quicker to fetch.</summary>
+    public const int BareFromLevel = 9;
+    private readonly BareGround _ground = new();
+
+    private static bool HasGaps(float[] acc)
+    {
+        for (int t = 2; t < acc.Length; t += 3)
+            if (acc[t] < 0.9999f) return true;
+        return false;
+    }
+
+    private int OwnVersion => BareEarth ? 3 : 1;
 
     /// <summary>Both height layers, for <see cref="Cache.OnDemandCacheOptions.OtherLayers"/>.</summary>
     public static IReadOnlyList<Cache.CacheLayer> CacheLayers => [new(LayerName, Group, Recipe.Heights), new(Usgs3depLayer.LayerName, Group, Recipe.Heights)];
@@ -75,7 +89,7 @@ public sealed class Glo30Layer : IOnDemandLayer
 
     /// <summary>The attribution the Copernicus DEM licence asks for.</summary>
     public string Attribution =>
-        "Copernicus DEM GLO-30: © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved";
+        "GEDTM30 by OpenGeoHub (CC BY 4.0). Copernicus DEM GLO-30: © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved";
 
     public int BakeVersion => Recipe.Version(Recipe.Heights, OwnVersion * 100 + _rule.Version);
     public int CodeVersion => Recipe.Heights;
@@ -88,7 +102,18 @@ public sealed class Glo30Layer : IOnDemandLayer
         var factor = await _rule.PageFactorAsync(key, context.Open, ct);
         if (factor == null) return null;   // open sea everywhere: stock ground and KSA's ocean, nothing fetched
         var baker = _bakers.GetValue(context, c => new Glo30PageBaker(c.Open));
-        var acc = await baker.AccumulateAsync(key, ct);
+        float[]? acc = BareEarth && key.Level >= BareFromLevel ? await _ground.AccumulateAsync(key, context.Open, ct) : null;
+        if (acc == null) acc = await baker.AccumulateAsync(key, ct);
+        else if (HasGaps(acc) && await baker.AccumulateAsync(key, ct) is { } seen)
+        {
+            // The sea, and what lies past the model's end: as the radar saw it.
+            for (int t = 0; t < acc.Length; t += 3)
+            {
+                float rest = 1 - acc[t + 2];
+                if (rest <= 1e-4f) continue;
+                for (int c = 0; c < 3; c++) acc[t + c] += seen[t + c] * rest;
+            }
+        }
         if (acc == null) return null;
         var rgba = Glo30PageBaker.Encode(acc, factor);
         if (rgba == null) return null;

@@ -370,7 +370,7 @@ public static class SourcesTests
             WritePng(Path.Combine(PreviewDir, $"ei_{name}.png"), Mosaic(key, k => ei.BakeAsync(k, ctx, default).GetAwaiter().GetResult()?.Rgba, null));
             Console.WriteLine($"      {name} {key}");
         }
-        var glo = new Glo30Layer();
+        var glo = new Glo30Layer { BareEarth = false };
         var dep = new Usgs3depLayer();
         foreach (var (name, key) in new[]
                  {
