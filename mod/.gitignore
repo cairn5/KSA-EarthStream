@@ -1,0 +1,4 @@
+# Build output copied here by src/EarthStream; never committed.
+*.dll
+*.pdb
+*.deps.json

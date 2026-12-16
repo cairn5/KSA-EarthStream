@@ -1,0 +1,6 @@
+# EarthStream test driver. The mod id is the folder name under mods\ (deploy-test.ps1 uses
+# the name below as that folder name). Idle unless EARTHSTREAM_SCENARIO is set.
+name = "EarthStreamDriver"
+
+[StarMap]
+EntryAssembly = "EarthStream.Driver"

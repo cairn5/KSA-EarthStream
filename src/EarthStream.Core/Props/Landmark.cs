@@ -1,0 +1,171 @@
+using EarthStream.Core.Buildings;
+
+namespace EarthStream.Core.Props;
+
+public enum LandmarkKind { Pylon, PowerPole, WindTurbine, LatticeMast, Monopole, LightningTower, LightMast, WaterTower }
+
+/// <summary>A mapped tall thing that is not a building.</summary>
+/// <param name="HeightM">To its top; of a wind turbine, its hub.</param>
+/// <param name="WidthM">Rotor diameter of a wind turbine, tank diameter of a water tower; else 0.</param>
+/// <param name="Heading">Radians anticlockwise from east: the way a power line runs, or a rotor faces.</param>
+public readonly record struct Landmark(LandmarkKind Kind, LatLon At, double HeightM, double WidthM, double Heading, uint Seed)
+{
+    /// <summary>From the ground to the highest point.</summary>
+    public double TopM => Kind == LandmarkKind.WindTurbine ? HeightM + WidthM / 2 : HeightM;
+
+    /// <summary>Drawn from far off; the others are too thin to show there.</summary>
+    public bool Far => TopM >= 60;
+
+    /// <summary>
+    /// The map has many of these as a building too, which would stand there as a solid block (the lightning towers of LC-39B,
+    /// 180 m high). Whether <paramref name="b"/> is this very thing: then it is not drawn, and its height is the landmark's.
+    /// </summary>
+    public bool Is(CityBuilding b)
+    {
+        bool mast = Kind is LandmarkKind.LatticeMast or LandmarkKind.Monopole;
+        if (!(mast || Kind is LandmarkKind.LightningTower or LandmarkKind.WaterTower) || b.AreaM2 > 2000) return false;
+        // A mast on the roof of a house is not the house.
+        if (mast && b.HeightM < Math.Max(25, 2 * Math.Sqrt(b.AreaM2))) return false;
+        double east = 111_000 * Math.Cos(At.Lat * Math.PI / 180), dx = (b.Centre.Lon - At.Lon) * east, dy = (b.Centre.Lat - At.Lat) * 111_000;
+        if (dx * dx + dy * dy < 36) return true;
+        if (dx * dx + dy * dy > 10_000) return false;
+        var at = At;
+        return ParkingLayout.Inside([[.. b.Rings[0].Select(p => ((p.Lon - at.Lon) * east, (p.Lat - at.Lat) * 111_000))]], 0, 0);
+    }
+
+    /// <summary>With the height of the building it is, if the map has that: a height the mod made up is never this much.</summary>
+    public Landmark With(IReadOnlyList<CityBuilding> buildings)
+    {
+        foreach (var b in buildings)
+            if (b.HeightM >= 20 && Is(b)) return this with { HeightM = b.HeightM };
+        return this;
+    }
+}
+
+/// <summary>
+/// Plain shapes for landmarks, in the city texture. They are seen from the air at a kilometre and more, so only what makes
+/// their outline is there. Far: a fraction of the triangles, and nothing thinner than a pixel would hold still at.
+/// </summary>
+public static class LandmarkMesh
+{
+    // Roof colour cells.
+    private const int Steel = 5, White = 30, Dark = 1, Wood = 17;
+    private const double BeaconM = 1.4, FarBeaconM = 3;
+
+    /// <param name="foot">Where it stands: up, east, north in the block's frame.</param>
+    public static void Add(List<MeshVertex> vertices, List<uint> indices, in Landmark l, Vec3d foot, bool far)
+    {
+        var mesh = new SolidWriter(vertices, indices);
+        double h = l.HeightM, c = Math.Cos(l.Heading), s = Math.Sin(l.Heading);
+        // Up; along and across its heading.
+        Vec3d At(double up, double along, double across) => new(foot.X + up, foot.Y + along * c - across * s, foot.Z + along * s + across * c);
+        const double sunk = 1.5; // slopes
+        switch (l.Kind)
+        {
+            case LandmarkKind.Pylon:
+            {
+                double waist = 0.58 * h, half = 0.085 * h, neck = 0.028 * h;
+                if (far) Mast(h, 0.05 * h, 0.03 * h);
+                else
+                {
+                    Lattice(-sunk, waist, half, neck, 0.32, 3);
+                    Lattice(waist, h, neck, 0.012 * h, 0.25, 3);
+                }
+                foreach (var (up, reach) in new[] { (0.66 * h, 0.17 * h), (0.79 * h, 0.145 * h), (0.92 * h, 0.12 * h) })
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        mesh.Beam(At(up, 0, 0), At(up, 0, side * reach), far ? 1.2 : 0.9, far ? 0.6 : 0.25, Steel);
+                        if (!far) mesh.Beam(At(up + 0.045 * h, 0, 0), At(up, 0, side * reach), 0.22, 0.18, Steel);
+                    }
+                break;
+            }
+            case LandmarkKind.PowerPole:
+            {
+                int cell = l.Seed % 2 == 0 ? Wood : Steel;
+                mesh.Beam(At(-sunk, 0, 0), At(h, 0, 0), 0.7, 0.4, cell, far ? 3 : 6);
+                foreach (double up in new[] { 0.76 * h, 0.9 * h }) mesh.Beam(At(up, 0, -0.11 * h), At(up, 0, 0.11 * h), 0.3, 0.3, cell);
+                break;
+            }
+            case LandmarkKind.WindTurbine:
+            {
+                double r = l.WidthM / 2, t = 0.022 * h + 0.4;
+                mesh.Round(foot, [(t, -sunk), (0.55 * t, h)], White, far ? 5 : 10);
+                // The housing lies along the heading, the rotor in front of it.
+                double box = Math.Max(1.2, 0.045 * r), front = box * 1.6;
+                mesh.Tube(At(h + box * 0.3, -front * 1.6, 0), At(h + box * 0.3, front, 0), At(box * 1.2, 0, 0) - At(0, 0, 0), At(0, 0, -box) - At(0, 0, 0),
+                    At(box * 1.2, 0, 0) - At(0, 0, 0), At(0, 0, -box) - At(0, 0, 0), White, 4);
+                Vec3d hub = At(h + box * 0.3, front * 1.15, 0), ahead = At(0, 1, 0) - At(0, 0, 0);
+                double turn = l.Seed % 360 * Math.PI / 180;
+                for (int blade = 0; blade < 3; blade++)
+                {
+                    double a = turn + blade * 2 * Math.PI / 3;
+                    Vec3d outward = At(Math.Cos(a), 0, Math.Sin(a)) - At(0, 0, 0), chord = Vec3d.Cross(outward, ahead);
+                    double root = Math.Max(0.5, 0.032 * r), thick = Math.Max(0.15, 0.012 * r);
+                    // Widest a fifth of the way out, then down to a narrow tip.
+                    Vec3d belly = hub + outward * (0.2 * r);
+                    if (far) mesh.Tube(hub, hub + outward * r, ahead * -thick, chord * -root, ahead * (-0.3 * thick), chord * (-0.3 * root), White, 4);
+                    else
+                    {
+                        mesh.Tube(hub, belly, ahead * -thick, chord * (-0.6 * root), ahead * -thick, chord * (-1.5 * root), White, 4);
+                        mesh.Tube(belly, hub + outward * r, ahead * -thick, chord * (-1.5 * root), ahead * (-0.2 * thick), chord * (-0.3 * root), White, 4);
+                    }
+                }
+                mesh.Beacon(At(h + box * 1.2, -front * 0.8, 0), far ? FarBeaconM : BeaconM);
+                break;
+            }
+            case LandmarkKind.LatticeMast:
+            case LandmarkKind.LightningTower:
+            {
+                bool rod = l.Kind == LandmarkKind.LightningTower;
+                double top = rod ? 0.85 * h : h, half = rod ? 0.045 * h : 0.04 * h;
+                if (far) Mast(top, 0.035 * h, 0.02 * h);
+                else Lattice(-sunk, top, half, rod ? 0.012 * h : 0.5, Math.Max(0.3, 0.0055 * h), 6);
+                if (rod) mesh.Beam(At(top, 0, 0), At(h, 0, 0), far ? 0.016 * h : 0.9, far ? 0.01 * h : 0.5, White, far ? 3 : 6);
+                break;
+            }
+            case LandmarkKind.Monopole:
+                mesh.Beam(At(-sunk, 0, 0), At(h, 0, 0), 1.3, 0.6, Steel, far ? 4 : 8);
+                // Antennas round the top.
+                mesh.Round(foot + new Vec3d(h - 3, 0, 0), [(1.5, 0), (1.5, 2.4), (0.2, 2.4)], White, far ? 3 : 6);
+                break;
+            case LandmarkKind.LightMast:
+                mesh.Beam(At(-sunk, 0, 0), At(h, 0, 0), 0.6, 0.35, Steel, far ? 3 : 6);
+                mesh.Tube(At(h - 0.9, 0, 0), At(h + 0.3, 0, 0), At(0, 1.9, 0) - At(0, 0, 0), At(0, 0, 1.9) - At(0, 0, 0), At(0, 1.9, 0) - At(0, 0, 0), At(0, 0, 1.9) - At(0, 0, 0), Dark, 4);
+                break;
+            case LandmarkKind.WaterTower:
+            {
+                double r = l.WidthM / 2, tank = Math.Min(1.5 * r, 0.45 * h), low = h - tank, stem = Math.Max(1.2, 0.22 * r);
+                mesh.Round(foot, [(stem * 1.5, -sunk), (stem, 0.12 * h), (stem, low), (0.8 * r, low + 0.22 * tank), (r, low + 0.45 * tank), (0.97 * r, low + 0.65 * tank),
+                    (0.62 * r, low + 0.9 * tank), (0, h)], White, far ? 7 : 14);
+                break;
+            }
+        }
+        if (l.Kind != LandmarkKind.WindTurbine && h >= CityMesh.BeaconFromM) mesh.Beacon(At(h, 0, 0), far ? FarBeaconM : BeaconM);
+
+        // A lattice from afar: its legs are thinner than a pixel there and would break into dashes (seen in the game, 16 Dec), so
+        // one solid mast about as wide as they look together.
+        void Mast(double top, double low, double high) => mesh.Beam(At(-sunk, 0, 0), At(top, 0, 0), low, high, Steel, 4);
+
+        // Four legs that lean together, and crosses on its sides.
+        void Lattice(double low, double high, double halfLow, double halfHigh, double leg, int crosses)
+        {
+            (int, int)[] corners = [(-1, -1), (1, -1), (1, 1), (-1, 1)];
+            foreach (var (a, b) in corners) mesh.Beam(At(low, a * halfLow, b * halfLow), At(high, a * halfHigh, b * halfHigh), leg, leg, Steel);
+            for (int k = 0; k < crosses; k++)
+            {
+                // The panels get lower as the tower gets narrower.
+                double p = Share(k), q = Share(k + 1);
+                double up0 = low + (high - low) * p, up1 = low + (high - low) * q, h0 = halfLow + (halfHigh - halfLow) * p, h1 = halfLow + (halfHigh - halfLow) * q;
+                for (int i = 0; i < 4; i++)
+                {
+                    var (a, b) = corners[i];
+                    var (d, e) = corners[(i + 1) % 4];
+                    mesh.Beam(At(up0, a * h0, b * h0), At(up1, d * h1, e * h1), leg * 0.55, leg * 0.55, Steel);
+                    mesh.Beam(At(up0, d * h0, e * h0), At(up1, a * h1, b * h1), leg * 0.55, leg * 0.55, Steel);
+                }
+            }
+
+            double Share(int k) => 1 - Math.Pow(1 - (double)k / crosses, 1.35);
+        }
+    }
+}

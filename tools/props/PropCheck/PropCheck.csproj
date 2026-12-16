@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- PropCheck: draws the cars and landmarks of a real place over its aerial photo, without the game: the mod's own map
+       reader, layout and meshes, and a small software renderer. Usage in Program.cs. Uses a page cache folder of its own. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>EarthStream.PropCheck</RootNamespace>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\EarthStream.Bake\EarthStream.Bake.csproj" />
+    <ProjectReference Include="..\..\..\src\EarthStream.Core\EarthStream.Core.csproj" />
+  </ItemGroup>
+</Project>

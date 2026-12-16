@@ -1,0 +1,522 @@
+{
+  "description": "EarthStream windowed test scenarios, run by scripts/run-windowed.ps1 -Scenario <name> through the EarthStreamDriver mod. Plain JSON (no comments): Windows PowerShell reads it too. Angles in degrees, altitudes in metres; lon is east-positive (Starbase is -97.15). altitudeReference 'terrain' means above the local ground or sea surface, 'datum' means above mean radius plus ocean level (the game's CameraPose altitude). pitch -90 is straight down (nadir, taken as -89.9 internally). heading 0 is north, 90 east. sun: the time warps forward until the sun stands at elevationDeg in that phase at lat/lon (default: the first pose); in December the sun peaks near 41 deg at Starbase and 37 deg at Houston, so the targets are 35 and 30 deg. ifUnreachable 'noon' warps to local noon (local midnight for a target below the day's low) when the target never occurs on the game's date, and the result records it as sun.outcome 'fallback-noon'; 'keep' leaves the time alone. overshootToleranceDeg is the elevation error accepted when the warp lands just past the target.",
+  "defaults": {
+    "body": "Earth",
+    "altitudeReference": "terrain",
+    "timing": {
+      "bootFrames": 240,
+      "holdFrames": 30,
+      "settleFrames": 120,
+      "warmFrames": 120,
+      "screenshotScale": 1,
+      "screenshotFlags": "",
+      "bootTimeoutSeconds": 200,
+      "stepTimeoutSeconds": 60,
+      "fileTimeoutSeconds": 30,
+      "warpTimeoutSeconds": 90
+    }
+  },
+  "scenarios": [
+    {
+      "name": "smoke",
+      "description": "Shortest first run: boot into the sandbox, wait until the game is in flight, one nadir screenshot of Starbase OLM-A from 1500 m, exit. No time warp, no save.",
+      "timing": { "bootFrames": 120, "holdFrames": 20, "settleFrames": 90, "warmFrames": 60, "bootTimeoutSeconds": 300 },
+      "poses": [
+        { "name": "olm-a-1500m-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 1500, "heading": 0, "pitch": -90 }
+      ]
+    },
+    {
+      "name": "starbase-checker",
+      "description": "Starbase OLM-A (Pad A launch mount): nadir at 1500 m and 300 m, then oblique at 300 m and 30 m looking west over the pad. Used for the M0 smoke test and the M1 anchored-checkerboard check.",
+      "sun": { "elevationDeg": 35, "phase": "morning", "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
+      "poses": [
+        { "name": "olm-a-1500m-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 1500, "heading": 0, "pitch": -90 },
+        { "name": "olm-a-300m-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 300, "heading": 0, "pitch": -90 },
+        { "name": "olm-a-300m-oblique", "lat": 25.9967, "lon": -97.1544, "alt": 300, "heading": 270, "pitch": -35 },
+        { "name": "olm-a-30m-oblique", "lat": 25.9967, "lon": -97.1544, "alt": 30, "heading": 270, "pitch": -15 }
+      ]
+    },
+    {
+      "name": "starbase-descent",
+      "description": "Nadir descent over Starbase OLM-A from 100 km to 50 m, for level transitions and residency checks.",
+      "sun": { "elevationDeg": 35, "phase": "morning", "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
+      "poses": [
+        { "name": "olm-a-100km-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 100000, "heading": 0, "pitch": -90 },
+        { "name": "olm-a-20km-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 20000, "heading": 0, "pitch": -90 },
+        { "name": "olm-a-5km-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 5000, "heading": 0, "pitch": -90 },
+        { "name": "olm-a-1500m-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 1500, "heading": 0, "pitch": -90 },
+        { "name": "olm-a-300m-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 300, "heading": 0, "pitch": -90 },
+        { "name": "olm-a-50m-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 50, "heading": 0, "pitch": -90 }
+      ]
+    },
+    {
+      "name": "starbase-buildings",
+      "description": "M7 buildings: obliques of the Mega Bays (600 m out, 350 m up), the Pad 2 tank farm by OLM-A (400 m, 200 m), the production site / Starfactory (800 m, 420 m), and a 30 m street-level view of Mega Bay 1 from the south. Checks: buildings drawn, standing on the ground, on their imagery footprints, no z-fighting.",
+      "sun": { "elevationDeg": 35, "phase": "morning", "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
+      "timing": { "settleFrames": 240 },
+      "poses": [
+        { "name": "megabays-600m-oblique", "lat": 25.982985, "lon": -97.184255, "alt": 350, "heading": 315, "pitch": -26.6 },
+        { "name": "tank-farm-400m-oblique", "lat": 25.996875, "lon": -97.153259, "alt": 200, "heading": 280, "pitch": -25.6 },
+        { "name": "production-800m-oblique", "lat": 25.992667, "lon": -97.18073, "alt": 420, "heading": 225, "pitch": -26.6 },
+        { "name": "megabay-street-30m", "lat": 25.983825, "lon": -97.187313, "alt": 30, "heading": 340, "pitch": 4 }
+      ]
+    },
+    {
+      "name": "starbase-pad",
+      "description": "Pad A ground and tank farm: nadir at 300 m over OLM-A, obliques from the south-east (150 m up) and the north-east (90 m up), and a 25 m view across the pad looking west. Checks: KSAStarship's concrete slab is not drawn when it is installed (hideGroundObjects; its floodlight masts stay), the imagery is the ground, and the Pad A tank farm stands by the mount (starbase_merged2).",
+      "sun": { "elevationDeg": 35, "phase": "morning", "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
+      "timing": { "settleFrames": 240 },
+      "poses": [
+        { "name": "pad-300m-nadir", "lat": 25.99614, "lon": -97.15442, "alt": 300, "heading": 0, "pitch": -90 },
+        { "name": "pad-se-oblique", "lat": 25.99392, "lon": -97.15195, "alt": 150, "heading": 315, "pitch": -23 },
+        { "name": "tankfarm-ne-oblique", "lat": 25.9982, "lon": -97.1527, "alt": 90, "heading": 235, "pitch": -20 },
+        { "name": "pad-25m-west", "lat": 25.99614, "lon": -97.1533, "alt": 25, "heading": 270, "pitch": -8 }
+      ]
+    },
+    {
+      "name": "gulf-overview",
+      "description": "Houston and the Gulf of Mexico coast: 400 km nadir and oblique (regional layer, coastline), 50 km nadir and oblique over Houston and Galveston Bay.",
+      "sun": { "elevationDeg": 30, "phase": "morning", "lat": 29.7604, "lon": -95.3698, "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
+      "timing": { "settleFrames": 180 },
+      "poses": [
+        { "name": "houston-400km-nadir", "lat": 29.7604, "lon": -95.3698, "alt": 400000, "heading": 0, "pitch": -90 },
+        { "name": "gulf-400km-oblique", "lat": 31.5, "lon": -95.3698, "alt": 400000, "heading": 170, "pitch": -35 },
+        { "name": "houston-50km-nadir", "lat": 29.7604, "lon": -95.3698, "alt": 50000, "heading": 0, "pitch": -90 },
+        { "name": "galveston-bay-50km-oblique", "lat": 29.85, "lon": -95.2, "alt": 50000, "heading": 135, "pitch": -40 }
+      ]
+    },
+    {
+      "name": "prefetch-drop",
+      "description": "M5b gate (research 07 §7.2): the driver spawns its own vehicle (the stock Gemini7 capsule: capsule, nose tank, parachute bay, docking port; fallbacks the full Gemini7 then Rocket) and teleports it to rest relative to the ground 40 km over Starbase (start 300 m west of OLM-A for the Coriolis drift), observer camera fixed 25 km up and 80 km west, so every L11+ page at the impact must come from the predictor. Deploy with -Set predict=true predictTelemetry=true. Compare with prefetch-drop-control in tools/prefetch_report.",
+      "sun": { "elevationDeg": 35, "phase": "morning", "lat": 25.9967, "lon": -97.1544, "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
+      "poses": [],
+      "flight": {
+        "start": { "lat": 25.9967, "lon": -97.1574, "altM": 40000, "east": 0, "north": 0, "up": 0 },
+        "attitude": "keep",
+        "spawn": { "when": "always", "vehicles": ["Gemini7:capsule", "Gemini7", "Rocket"], "timeoutSeconds": 30 },
+        "camera": {
+          "mode": "pose",
+          "pose": { "lat": 25.9967, "lon": -97.9544, "alt": 25000, "heading": 90, "pitch": -15, "altitudeReference": "datum" }
+        },
+        "trackHz": 2,
+        "endWhen": { "aglBelowM": 3, "vehicleLost": true },
+        "timeoutSeconds": 420,
+        "shots": [
+          { "name": "agl-10km", "aglBelowM": 10000 },
+          {
+            "name": "impact-first-frame",
+            "afterImpact": true,
+            "relativePose": { "alt": 120, "heading": 270, "pitch": -35 },
+            "warmFrames": 1
+          },
+          {
+            "name": "impact-warm",
+            "afterImpact": true,
+            "relativePose": { "alt": 120, "heading": 270, "pitch": -35 },
+            "warmFrames": 120
+          }
+        ]
+      }
+    },
+    {
+      "name": "prefetch-drop-control",
+      "description": "The prefetch-drop flight (same spawned Gemini7 capsule) with the predictor off: deploy with -Set predict=false predictTelemetry=false. Not gated; the A/B baseline (expected: impact-area L11+ coverage near 0 before arrival, blurry impact-first-frame).",
+      "sun": { "elevationDeg": 35, "phase": "morning", "lat": 25.9967, "lon": -97.1544, "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
+      "poses": [],
+      "flight": {
+        "start": { "lat": 25.9967, "lon": -97.1574, "altM": 40000, "east": 0, "north": 0, "up": 0 },
+        "attitude": "keep",
+        "spawn": { "when": "always", "vehicles": ["Gemini7:capsule", "Gemini7", "Rocket"], "timeoutSeconds": 30 },
+        "camera": {
+          "mode": "pose",
+          "pose": { "lat": 25.9967, "lon": -97.9544, "alt": 25000, "heading": 90, "pitch": -15, "altitudeReference": "datum" }
+        },
+        "trackHz": 2,
+        "endWhen": { "aglBelowM": 3, "vehicleLost": true },
+        "timeoutSeconds": 420,
+        "shots": [
+          { "name": "agl-10km", "aglBelowM": 10000 },
+          {
+            "name": "impact-first-frame",
+            "afterImpact": true,
+            "relativePose": { "alt": 120, "heading": 270, "pitch": -35 },
+            "warmFrames": 1
+          },
+          {
+            "name": "impact-warm",
+            "afterImpact": true,
+            "relativePose": { "alt": 120, "heading": 270, "pitch": -35 },
+            "warmFrames": 120
+          }
+        ]
+      }
+    },
+    {
+      "name": "prefetch-entry-chase",
+      "description": "Entry of the spawned Gemini7 capsule from 120 km, about 200 km east over the Gulf, 1.8 km/s westward at -12 deg flight-path angle, chase camera. The landing point depends on the test vehicle's ballistic coefficient: start.lon was tuned from the first run (13 Dec: -93.65 landed at -95.654), so the nominal lands near Starbase. Deploy with -Set predict=true predictTelemetry=true.",
+      "sun": { "elevationDeg": 35, "phase": "morning", "lat": 25.9967, "lon": -97.1544, "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
+      "poses": [],
+      "flight": {
+        "start": { "lat": 25.9967, "lon": -95.15, "altM": 120000, "east": -1761, "north": 0, "up": -374 },
+        "attitude": "keep",
+        "spawn": { "when": "always", "vehicles": ["Gemini7:capsule", "Gemini7", "Rocket"], "timeoutSeconds": 30 },
+        "camera": { "mode": "follow" },
+        "trackHz": 2,
+        "endWhen": { "aglBelowM": 3, "vehicleLost": true },
+        "timeoutSeconds": 600,
+        "shots": [
+          { "name": "agl-40km", "aglBelowM": 40000 },
+          { "name": "agl-10km", "aglBelowM": 10000 },
+          { "name": "agl-2km", "aglBelowM": 2000 },
+          { "name": "agl-300m", "aglBelowM": 300 },
+          {
+            "name": "impact-first-frame",
+            "afterImpact": true,
+            "relativePose": { "alt": 120, "heading": 270, "pitch": -35 },
+            "warmFrames": 1
+          },
+          {
+            "name": "impact-warm",
+            "afterImpact": true,
+            "relativePose": { "alt": 120, "heading": 270, "pitch": -35 },
+            "warmFrames": 120
+          }
+        ]
+      }
+    },
+    {
+      "name": "face-edge",
+      "description": "Multi-face clip stacks (research 07 §5): the cube face 3/4 edge near 45 N, 90 W and the 0/3/4 corner (35.26 N, 45 W). No imagery is baked there yet (Q3: synthetic test_faceedge layer not built), so deploy with -Set debugMode=\"faceuv\" (per-face tint and page grid) or \"level\", and check: tint changes exactly at the edge with no gap or stock strip, page grid continuous, level heat continuous across it. No sun warp: the debug views do not need the light. Then repeat starbase-descent for regressions.",
+      "poses": [
+        { "name": "edge-2000km-nadir", "lat": 45.0, "lon": -90.0, "alt": 2000000, "heading": 0, "pitch": -90 },
+        { "name": "edge-300km-oblique", "lat": 43.0, "lon": -90.0, "alt": 300000, "heading": 0, "pitch": -35 },
+        { "name": "edge-50km-oblique", "lat": 44.6, "lon": -90.0, "alt": 50000, "heading": 0, "pitch": -30 },
+        { "name": "corner-300km", "lat": 35.26, "lon": -45.0, "alt": 300000, "heading": 0, "pitch": -60 }
+      ]
+    },
+    {
+      "name": "heights-pad",
+      "description": "Real terrain heights, M1 run 1 (research 09 §9): deploy with -Set heights=true heightsDebugMarkers=true heightsOceanMask=false. Free camera: OLM-A from 25 m and a 300 m oblique, the beach at 30 m, a pose 5 km west and then the dunes at 30 m (the approach from far off), South Bay at 1500 m, a 5 km nadir. Expect: ground at 0-3 m with correct lighting, driver-result.json terrain height at OLM-A 2.6-3.0 m, the Gulf at the real beach about 500 m east of the pad, water in South Bay, flats dry, the stock pad object on the ground, few or no pines, every height marker half-sunk in the drawn ground, rocks by the dunes on the ground to within about 1 m, no shimmer on kerbs and dune faces; EarthStream window: heights armed, slot 12, slot drift 0, no vehicle inside coverage at arming. A second run with -Set heightsLevelBias=0 only if this one shimmers or looks soft.",
+      "sun": { "elevationDeg": 35, "phase": "morning", "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
+      "timing": { "settleFrames": 240 },
+      "poses": [
+        { "name": "olm-a-25m-west", "lat": 25.99614, "lon": -97.1533, "alt": 25, "heading": 270, "pitch": -8 },
+        { "name": "olm-a-300m-oblique", "lat": 25.9967, "lon": -97.1544, "alt": 300, "heading": 270, "pitch": -35 },
+        { "name": "beach-30m-east", "lat": 25.9962, "lon": -97.1500, "alt": 30, "heading": 90, "pitch": -10 },
+        { "name": "approach-5km-west", "lat": 25.9962, "lon": -97.2015, "alt": 300, "heading": 90, "pitch": -8 },
+        { "name": "dunes-30m-east", "lat": 25.9962, "lon": -97.1518, "alt": 30, "heading": 90, "pitch": -12 },
+        { "name": "south-bay-1500m-nadir", "lat": 26.0200, "lon": -97.1850, "alt": 1500, "heading": 0, "pitch": -90 },
+        { "name": "olm-a-5km-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 5000, "heading": 0, "pitch": -90 }
+      ]
+    },
+    {
+      "name": "heights-drop",
+      "description": "Real terrain heights, M1 run 2 (research 09 §9): deploy with -Set heights=true heightsOceanMask=false. The prefetch-drop capsule released at rest 100 m (the lowest start the driver accepts) over the ground 40 m west of OLM-A, chase camera. Expect: it comes to rest on the drawn ground, radar altitude near 0, Situation Landed and never Sailing or Floating, no underwater fog; EarthStream window: under the active vessel CPU L15 and GPU window L14, O1 hits counting, sync loads small. The driver's AGL comes from the game's terrain height function, which the armed heights answer, so it reads against the real ground; the flight ends 3 m above it and the afterImpact shots are taken once the capsule has settled.",
+      "sun": { "elevationDeg": 35, "phase": "morning", "lat": 25.9967, "lon": -97.1544, "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
+      "poses": [],
+      "flight": {
+        "start": { "lat": 25.9967, "lon": -97.1548, "altM": 100, "east": 0, "north": 0, "up": 0 },
+        "attitude": "keep",
+        "spawn": { "when": "always", "vehicles": ["Gemini7:capsule", "Gemini7", "Rocket"], "timeoutSeconds": 30 },
+        "camera": { "mode": "follow" },
+        "trackHz": 4,
+        "endWhen": { "aglBelowM": 3, "vehicleLost": true },
+        "timeoutSeconds": 180,
+        "shots": [
+          { "name": "agl-50m", "aglBelowM": 50 },
+          { "name": "landed-first-frame", "afterImpact": true, "relativePose": { "alt": 40, "heading": 270, "pitch": -25 }, "warmFrames": 60 },
+          { "name": "landed-settled", "afterImpact": true, "relativePose": { "alt": 15, "heading": 270, "pitch": -12 }, "warmFrames": 300 }
+        ]
+      }
+    },
+    {
+      "name": "heights-rest",
+      "description": "Real terrain heights: the drop capsule released at rest 7 m above the datum (about 2 m of fall) 40 m west of OLM-A. Its origin stays more than 0.2 m above the ground, so the run ends on the 25 s timeout and the log line 'flight: timeout; vehicle: ...' gives altitude, contact and situation of the resting craft. Expect: contact yes, a landed situation (not floating or sailing), altitude near terrain + capsule half height, body rate near 0.",
+      "sun": { "elevationDeg": 35, "phase": "morning", "lat": 25.9967, "lon": -97.1544, "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
+      "poses": [],
+      "flight": {
+        "start": { "lat": 25.9967, "lon": -97.1548, "altM": 7, "east": 0, "north": 0, "up": 0 },
+        "attitude": "keep",
+        "spawn": { "when": "always", "vehicles": ["Gemini7:capsule", "Gemini7", "Rocket"], "timeoutSeconds": 30 },
+        "camera": { "mode": "follow" },
+        "trackHz": 2,
+        "endWhen": { "aglBelowM": 0.2, "vehicleLost": true },
+        "timeoutSeconds": 25,
+        "shots": [
+          { "name": "released", "aglBelowM": 1000 }
+        ]
+      }
+    },
+    {
+      "name": "heights-coast",
+      "description": "The sea at every altitude, M2 run 1 (research 09 §9): deploy with -Set heights=true heightsOceanMask=true. The coast at Boca Chica beach from 0.3, 5, 15, 25 and 100 km, nadir and oblique; then from 400 km with the region near the horizon 700 km away; then 80 km inland at 3 km. Expect: the sea meets the real beach at every altitude, lagoons keep water or photo colour (heightsOceanMaskDepthM), no blobby seam 2 km offshore between 10 and 20 km, no flicker on the flats, no patchy water towards the horizon, from 400 km the real coast that does not switch as the camera moves, no ocean over visible land along the offshore edge of the region, and inland the ground rising smoothly to the stock plateau with no terraces.",
+      "sun": { "elevationDeg": 35, "phase": "morning", "lat": 25.9967, "lon": -97.1544, "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
+      "timing": { "settleFrames": 240 },
+      "poses": [
+        { "name": "coast-300m-oblique", "lat": 25.9962, "lon": -97.1500, "alt": 300, "heading": 0, "pitch": -20 },
+        { "name": "coast-5km-nadir", "lat": 25.9962, "lon": -97.1500, "alt": 5000, "heading": 0, "pitch": -90 },
+        { "name": "coast-5km-oblique", "lat": 25.9962, "lon": -97.1500, "alt": 5000, "heading": 0, "pitch": -35 },
+        { "name": "coast-15km-nadir", "lat": 25.9962, "lon": -97.1500, "alt": 15000, "heading": 0, "pitch": -90 },
+        { "name": "coast-15km-oblique", "lat": 25.9962, "lon": -97.1500, "alt": 15000, "heading": 0, "pitch": -35 },
+        { "name": "coast-25km-nadir", "lat": 25.9962, "lon": -97.1500, "alt": 25000, "heading": 0, "pitch": -90 },
+        { "name": "coast-25km-oblique", "lat": 25.9962, "lon": -97.1500, "alt": 25000, "heading": 0, "pitch": -35 },
+        { "name": "coast-100km-nadir", "lat": 25.9962, "lon": -97.1500, "alt": 100000, "heading": 0, "pitch": -90 },
+        { "name": "coast-100km-oblique", "lat": 25.9962, "lon": -97.1500, "alt": 100000, "heading": 0, "pitch": -40 },
+        { "name": "far-400km-horizon", "lat": 32.29, "lon": -97.1500, "alt": 400000, "heading": 180, "pitch": -28 },
+        { "name": "inland-80km-3km", "lat": 26.0000, "lon": -97.9500, "alt": 3000, "heading": 90, "pitch": -20 }
+      ]
+    },
+    {
+      "name": "heights-splash",
+      "description": "Land is not sea, M2 run 2 (research 09 §9): deploy with -Set heights=true heightsOceanMask=true. The prefetch-drop capsule released at rest 100 m over the Gulf 1 km east of the real beach, chase camera, then left to settle. Expect: no ocean contact in the air, contact at the water, it floats, and once asleep Situation Floating at sea level; EarthStream window: O1 hits stay 0 out here. The driver has no save step: make the quicksave by hand after the last shot, for the save-load check of run 3 (loaded with heights armed the craft is where it was, Floating at sea level, and the window shows O1 Floating skips only if the real ground there is dry).",
+      "sun": { "elevationDeg": 35, "phase": "morning", "lat": 25.9967, "lon": -97.1544, "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
+      "poses": [],
+      "flight": {
+        "start": { "lat": 25.9962, "lon": -97.1395, "altM": 100, "east": 0, "north": 0, "up": 0 },
+        "attitude": "keep",
+        "spawn": { "when": "always", "vehicles": ["Gemini7:capsule", "Gemini7", "Rocket"], "timeoutSeconds": 30 },
+        "camera": { "mode": "follow" },
+        "trackHz": 4,
+        "endWhen": { "aglBelowM": 3, "vehicleLost": true },
+        "timeoutSeconds": 180,
+        "shots": [
+          { "name": "agl-50m", "aglBelowM": 50 },
+          { "name": "splash-first-frame", "afterImpact": true, "relativePose": { "alt": 40, "heading": 270, "pitch": -25 }, "warmFrames": 60 },
+          { "name": "splash-settled", "afterImpact": true, "relativePose": { "alt": 15, "heading": 270, "pitch": -12 }, "warmFrames": 600 }
+        ]
+      }
+    },
+    {
+      "name": "ondemand-starbase",
+      "description": "On-demand imagery (design 10) over Starbase OLM-A from 50 km down to 1 km: deploy with -Set onDemand=true (the default). Sentinel-2 bakes on demand, aerials too when the build has the aerial layer (gulf_landsat202507 and the Starbase packs are left out with onDemandReplacesLocal = true). Each pose waits up to 180 s for the baking to go idle (shot.onDemandIdle) and records the on-demand window's counters (shot.onDemandStatus, also in the driver log). Expect: no blank or stock patches once idle, no seams between Sentinel-2 and the aerials, finer detail as the camera drops, failed 0.",
+      "sun": { "elevationDeg": 35, "phase": "morning", "lat": 25.9967, "lon": -97.1544, "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
+      "logOnDemand": true,
+      "poses": [
+        { "name": "olm-a-50km-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 50000, "heading": 0, "pitch": -90, "waitOnDemandIdleSeconds": 180 },
+        { "name": "olm-a-20km-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 20000, "heading": 0, "pitch": -90, "waitOnDemandIdleSeconds": 180 },
+        { "name": "olm-a-5km-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 5000, "heading": 0, "pitch": -90, "waitOnDemandIdleSeconds": 180 },
+        { "name": "olm-a-1km-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 1000, "heading": 0, "pitch": -90, "waitOnDemandIdleSeconds": 180 },
+        { "name": "olm-a-1km-oblique", "lat": 25.9967, "lon": -97.1544, "alt": 1000, "heading": 270, "pitch": -35, "waitOnDemandIdleSeconds": 120 }
+      ]
+    },
+    {
+      "name": "ondemand-europe",
+      "description": "On-demand Sentinel-2 far from every local pack: Lake Geneva and the Alps (46.5 N 6.7 E) from 50 km to 2 km nadir and one oblique view towards the Alps. Waits up to 180 s per pose for the baking and records the counters with each shot. Expect: Sentinel-2 imagery (not the stock texture) everywhere once idle, lake shores and the Alps right, failed 0. In December the sun stands under 20 deg here at noon.",
+      "sun": { "elevationDeg": 15, "phase": "morning", "lat": 46.5, "lon": 6.7, "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
+      "logOnDemand": true,
+      "poses": [
+        { "name": "geneva-50km-nadir", "lat": 46.5, "lon": 6.7, "alt": 50000, "heading": 0, "pitch": -90, "waitOnDemandIdleSeconds": 180 },
+        { "name": "geneva-10km-nadir", "lat": 46.5, "lon": 6.7, "alt": 10000, "heading": 0, "pitch": -90, "waitOnDemandIdleSeconds": 180 },
+        { "name": "geneva-2km-nadir", "lat": 46.5, "lon": 6.7, "alt": 2000, "heading": 0, "pitch": -90, "waitOnDemandIdleSeconds": 180 },
+        { "name": "alps-5km-oblique", "lat": 46.5, "lon": 6.7, "alt": 5000, "heading": 135, "pitch": -20, "waitOnDemandIdleSeconds": 120 }
+      ]
+    },
+    {
+      "name": "ondemand-delete-cache",
+      "description": "Delete-cache path (design 10 §5, the window's 'Delete all caches' button): warm Starbase at 5 km, then run delete:all through the same code path as the button (driver hook OnDemandRuntime.DriverCommand), shoot straight after, then wait for the rebake and shoot again. Expect: shot 01 and 03 match, 02 shows parents or stock where pages are baking again; the driver log has 'delete:all -> started', a 'deleted all: N MB' line in the status and baked counts rising again after it.",
+      "sun": { "elevationDeg": 35, "phase": "morning", "lat": 25.9967, "lon": -97.1544, "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
+      "logOnDemand": true,
+      "poses": [
+        { "name": "warm-5km-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 5000, "heading": 0, "pitch": -90, "waitOnDemandIdleSeconds": 180 },
+        { "name": "deleted-5km-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 5000, "heading": 0, "pitch": -90, "earthStream": "delete:all" },
+        { "name": "rebaked-5km-nadir", "lat": 25.9967, "lon": -97.1544, "alt": 5000, "heading": 0, "pitch": -90, "waitOnDemandIdleSeconds": 240 }
+      ]
+    },
+    {
+      "name": "stutter-low",
+      "description": "Stutter diagnosis: deploy with -Set frameProbe=true. 300 m, pitch -20, the camera jumps 1.5 km every pose: 3 poses west from OLM-A (cache warm), then 3 south from LC-39A (cold: fetch and bake while low). No waiting for the bakes. Read the 'FrameProbe' log lines: hitches put down to gc, game or an EarthStream section.",
+      "sun": {"elevationDeg": 35, "phase": "morning", "ifUnreachable": "noon", "overshootToleranceDeg": 2},
+      "timing": {"settleFrames": 180},
+      "poses": [
+        {"name": "starbase-300m-00", "lat": 25.9967, "lon": -97.1544, "alt": 300, "heading": 270, "pitch": -20},
+        {"name": "starbase-300m-01", "lat": 25.9967, "lon": -97.1694, "alt": 300, "heading": 270, "pitch": -20},
+        {"name": "starbase-300m-02", "lat": 25.9967, "lon": -97.1844, "alt": 300, "heading": 270, "pitch": -20},
+        {"name": "lc39-300m-00", "lat": 28.6084, "lon": -80.6043, "alt": 300, "heading": 180, "pitch": -20},
+        {"name": "lc39-300m-01", "lat": 28.5949, "lon": -80.6043, "alt": 300, "heading": 180, "pitch": -20},
+        {"name": "lc39-300m-02", "lat": 28.5814, "lon": -80.6043, "alt": 300, "heading": 180, "pitch": -20}
+      ]
+    },
+    {"name": "water-lakes", "description": "Inland water on demand (review step2-gap-water): the Great Lakes from 400 km, Lake Erie's north shore from 50 km and 5 km. Expect: lake water looks like water (Sentinel-2 lake colour or a water tint), not the stock brown ground, at every altitude; no ring or step where the shore fade used to be.", "sun": {"elevationDeg": 20, "phase": "morning", "lat": 43.0, "lon": -82.0, "ifUnreachable": "noon", "overshootToleranceDeg": 2}, "logOnDemand": true, "poses": [{"name": "lakes-400km-nadir", "lat": 43.5, "lon": -82.5, "alt": 400000, "heading": 0, "pitch": -90, "waitOnDemandIdleSeconds": 120}, {"name": "erie-50km-nadir", "lat": 42.45, "lon": -81.5, "alt": 50000, "heading": 0, "pitch": -90, "waitOnDemandIdleSeconds": 120}, {"name": "erie-5km-oblique", "lat": 42.62, "lon": -81.5, "alt": 5000, "heading": 180, "pitch": -30, "waitOnDemandIdleSeconds": 90}]},
+    {"name": "water-coast", "description": "Sea and coast on demand (review step2-gap-water): Cape Canaveral from 50 km and the Cocoa Beach coastline from 5 km, then Starbase's sea from 20 km oblique and 5 km offshore. Expect: the sea right up to the real coast is water-coloured (no brown or sandy strip between the real coast and the stock ocean), the coastline where the imagery says, no land strip or gap.", "sun": {"elevationDeg": 35, "phase": "morning", "lat": 28.4, "lon": -80.6, "ifUnreachable": "noon", "overshootToleranceDeg": 2}, "logOnDemand": true, "poses": [{"name": "canaveral-50km-nadir", "lat": 28.45, "lon": -80.6, "alt": 50000, "heading": 0, "pitch": -90, "waitOnDemandIdleSeconds": 180}, {"name": "cocoa-5km-nadir", "lat": 28.32, "lon": -80.6, "alt": 5000, "heading": 0, "pitch": -90, "waitOnDemandIdleSeconds": 120}, {"name": "starbase-20km-oblique", "lat": 25.99, "lon": -97.2, "alt": 20000, "heading": 90, "pitch": -35, "waitOnDemandIdleSeconds": 120}, {"name": "starbase-sea-5km-nadir", "lat": 25.99, "lon": -97.1, "alt": 5000, "heading": 0, "pitch": -90, "waitOnDemandIdleSeconds": 90}]},
+    {"name": "water-debug", "description": "One pose 5 km off Starbase (review step2-gap-water) for a debug view: deploy with -Set debugMode=residency (or level).", "sun": {"elevationDeg": 35, "phase": "morning", "lat": 25.99, "lon": -97.1, "ifUnreachable": "noon", "overshootToleranceDeg": 2}, "logOnDemand": true, "poses": [{"name": "starbase-sea-5km-nadir", "lat": 25.99, "lon": -97.1, "alt": 5000, "heading": 0, "pitch": -90, "waitOnDemandIdleSeconds": 60}]},
+    {
+      "name": "vegetation-pads",
+      "description": "On-demand tree mask (step 2 gap, docs/reviews/step2-gap-vegetation.md): deploy with -Set onDemandVegetation=true (and clutterMask, onDemand on). LC-39A and Vandenberg SLC-4E at 1 km (nadir) and 300 m (pitch -25, looking at the pad). Each pose waits for the imagery and vegetation bakes to go idle; the mask is applied a few seconds after (clutter regenerates). Expect: no stock trees on the pads, roads, lagoons or open grass; trees kept in the real woods (LC-39A: along the roads and west of the pad; SLC-4E: the creek lines south-west of the pad). Compare with the same scenario and onDemandVegetation=false. The on-demand status line carries a vegetation part (pages shown, baking, failed).",
+      "sun": { "elevationDeg": 35, "phase": "morning", "lat": 28.6083, "lon": -80.6041, "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
+      "timing": { "settleFrames": 300 },
+      "logOnDemand": true,
+      "poses": [
+        { "name": "lc39a-1km-nadir", "lat": 28.6083, "lon": -80.6041, "alt": 1000, "heading": 0, "pitch": -90, "waitOnDemandIdleSeconds": 120 },
+        { "name": "lc39a-300m-west", "lat": 28.6083, "lon": -80.599, "alt": 300, "heading": 270, "pitch": -25, "waitOnDemandIdleSeconds": 120 },
+        { "name": "slc4e-1km-nadir", "lat": 34.6321, "lon": -120.6106, "alt": 1000, "heading": 0, "pitch": -90, "waitOnDemandIdleSeconds": 120 },
+        { "name": "slc4e-300m-north", "lat": 34.628, "lon": -120.6106, "alt": 300, "heading": 0, "pitch": -25, "waitOnDemandIdleSeconds": 120 }
+      ]
+    },
+    {
+      "name": "sites-florida",
+      "description": "Step 2 gaps at Cape Canaveral: NOAA ERI aerials (Milton/Ian), tree mask, water. Deploy with -Set onDemandVegetation=true,clutterMask=true.",
+      "sun": {
+        "elevationDeg": 35,
+        "phase": "morning",
+        "lat": 28.6083,
+        "lon": -80.6041,
+        "ifUnreachable": "noon",
+        "overshootToleranceDeg": 2
+      },
+      "timing": {
+        "settleFrames": 240
+      },
+      "logOnDemand": true,
+      "poses": [
+        {
+          "name": "lc39a-1km-nadir",
+          "lat": 28.6083,
+          "lon": -80.6041,
+          "alt": 1000,
+          "heading": 0,
+          "pitch": -90,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "lc39a-300m-west",
+          "lat": 28.6083,
+          "lon": -80.599,
+          "alt": 300,
+          "heading": 270,
+          "pitch": -25,
+          "waitOnDemandIdleSeconds": 120
+        },
+        {
+          "name": "slc40-1km-nadir",
+          "lat": 28.562,
+          "lon": -80.5772,
+          "alt": 1000,
+          "heading": 0,
+          "pitch": -90,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "slc40-300m-south",
+          "lat": 28.57,
+          "lon": -80.5772,
+          "alt": 300,
+          "heading": 180,
+          "pitch": -25,
+          "waitOnDemandIdleSeconds": 120
+        }
+      ]
+    },
+    {
+      "name": "sites-vandenberg",
+      "description": "Step 2 gaps at Vandenberg SLC-4E: NOAA ERI 2023 aerials (0.3 m), tree mask. Deploy with -Set onDemandVegetation=true,clutterMask=true.",
+      "sun": {
+        "elevationDeg": 29,
+        "phase": "morning",
+        "lat": 34.6321,
+        "lon": -120.6106,
+        "ifUnreachable": "noon",
+        "overshootToleranceDeg": 2
+      },
+      "timing": {
+        "settleFrames": 240
+      },
+      "logOnDemand": true,
+      "poses": [
+        {
+          "name": "slc4e-1km-nadir",
+          "lat": 34.6321,
+          "lon": -120.6106,
+          "alt": 1000,
+          "heading": 0,
+          "pitch": -90,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "slc4e-300m-north",
+          "lat": 34.628,
+          "lon": -120.6106,
+          "alt": 300,
+          "heading": 0,
+          "pitch": -25,
+          "waitOnDemandIdleSeconds": 120
+        }
+      ]
+    },
+    {
+      "name": "sites-mahia",
+      "description": "Step 2 gaps at Mahia LC-1: LINZ Hawke's Bay 0.2 m aerials (WebP COG, NZTM, NZGD2000).",
+      "sun": {
+        "elevationDeg": 35,
+        "phase": "morning",
+        "lat": -39.2615,
+        "lon": 177.8649,
+        "ifUnreachable": "noon",
+        "overshootToleranceDeg": 2
+      },
+      "timing": {
+        "settleFrames": 240
+      },
+      "logOnDemand": true,
+      "poses": [
+        {
+          "name": "mahia-1km-nadir",
+          "lat": -39.2615,
+          "lon": 177.8649,
+          "alt": 1000,
+          "heading": 0,
+          "pitch": -90,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "mahia-300m-oblique",
+          "lat": -39.258,
+          "lon": 177.8649,
+          "alt": 300,
+          "heading": 180,
+          "pitch": -25,
+          "waitOnDemandIdleSeconds": 120
+        }
+      ]
+    },
+    {
+      "name": "props",
+      "description": "Parked cars and tall landmarks (docs/research/13-props.md): the KSC visitor complex, the VAB's car parks, LC-39B near and far, a run over KSC, Starbase, and pylons and a wind farm near Palm Springs. Deploy with -Set frameProbe=true,predictTelemetry=true,parkedCars=true,landmarks=true; once more with both false to compare the run.",
+      "sun": { "elevationDeg": 35, "phase": "morning", "lat": 28.6083, "lon": -80.6041, "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
+      "timing": { "settleFrames": 240 },
+      "logOnDemand": true,
+      "poses": [
+        { "name": "ksc-visitors", "lat": 28.52093, "lon": -80.6816, "alt": 114, "heading": 60, "pitch": -42, "waitOnDemandIdleSeconds": 240 },
+        { "name": "vab-car-parks", "lat": 28.58133, "lon": -80.6505, "alt": 344, "heading": 0, "pitch": -55, "waitOnDemandIdleSeconds": 240 },
+        { "name": "lc39b-900m", "lat": 28.63465, "lon": -80.6178, "alt": 190, "heading": 200, "pitch": -12, "waitOnDemandIdleSeconds": 240 },
+        { "name": "lc39b-4km", "lat": 28.661, "lon": -80.608, "alt": 800, "heading": 200, "pitch": -12, "waitOnDemandIdleSeconds": 240 },
+        { "name": "ksc-run", "lat": 28.5, "lon": -80.66, "alt": 400, "heading": 10, "pitch": -25, "waitOnDemandIdleSeconds": 240,
+          "sweep": { "lat": 28.6, "lon": -80.64, "seconds": 25, "budget": { "p50Ms": 2, "p99Ms": 5, "maxMs": 30 } } },
+        { "name": "starbase-300m", "lat": 25.9869, "lon": -97.1904, "alt": 300, "heading": 70, "pitch": -40, "waitOnDemandIdleSeconds": 240 },
+        { "name": "pylons", "lat": 33.937, "lon": -116.5742, "alt": 80, "heading": 250, "pitch": -14, "waitOnDemandIdleSeconds": 240 },
+        { "name": "wind-farm", "lat": 33.9173, "lon": -116.591, "alt": 190, "heading": 290, "pitch": -12, "waitOnDemandIdleSeconds": 240 }
+      ]
+    },
+    {
+      "name": "hitch-sweep",
+      "description": "Hitches while the camera moves (handoff step 3, 'First: hitches'): about 45 s of game time. Orbits at 12000, 400 and 50 km, a fast zoom out from 5 km, and a 1 km/s run at 5 km and 1 km (the vegetation window moves there). Every sweep reports whole-frame times and EarthStream's own main-thread milliseconds; over budget fails the run (the maximum leaves room for a GC pause). Needs -Set frameProbe=true. With -SafeMode true it shows the game's own baseline, and always reports the budget as failed because nothing of EarthStream runs.",
+      "timing": {"holdFrames": 10, "settleFrames": 60, "warmFrames": 5},
+      "poses": [
+        {"name": "orbit-12000km", "lat": 10, "lon": -100, "alt": 12000000, "altitudeReference": "datum", "sweep": {"lat": 40, "lon": 80, "seconds": 5, "budget": {"p50Ms": 1, "p99Ms": 2, "maxMs": 12}}},
+        {"name": "orbit-400km", "lat": 26, "lon": -97, "alt": 400000, "altitudeReference": "datum", "pitch": -60, "sweep": {"lat": 34, "lon": -60, "heading": 180, "seconds": 5, "budget": {"p50Ms": 1, "p99Ms": 2, "maxMs": 12}}},
+        {"name": "orbit-50km", "lat": 28.5, "lon": -82, "alt": 50000, "altitudeReference": "datum", "pitch": -45, "sweep": {"lon": -78, "heading": 360, "seconds": 5, "budget": {"p50Ms": 1, "p99Ms": 2, "maxMs": 12}}},
+        {"name": "zoom-out", "lat": 28.6, "lon": -80.65, "alt": 5000, "sweep": {"alt": 10000000, "seconds": 4, "budget": {"p50Ms": 1, "p99Ms": 2, "maxMs": 12}}},
+        {"name": "run-5km", "lat": 28.55, "lon": -80.75, "alt": 5000, "heading": 0, "pitch": -30, "sweep": {"lat": 28.6, "seconds": 5, "budget": {"p50Ms": 1, "p99Ms": 2, "maxMs": 12}}},
+        {"name": "run-1km", "lat": 28.60, "lon": -80.75, "alt": 1000, "heading": 0, "pitch": -25, "sweep": {"lat": 28.65, "seconds": 5, "budget": {"p50Ms": 1, "p99Ms": 2, "maxMs": 12}}}
+      ]
+    },
+    {
+      "name": "hitch-vegetation",
+      "description": "Hitches while the tree-mask window moves (onDemandVegetation): bakes the canopy pages round the start, then flies 5 km at 500 m over the same ground twice, so the window is re-applied several times while the camera moves. The waits bake whatever is missing; a second run is short. Needs -Set frameProbe=true; over budget fails the run.",
+      "timing": {"holdFrames": 10, "settleFrames": 60, "warmFrames": 5},
+      "poses": [
+        {"name": "veg-out", "lat": 28.45, "lon": -81.0, "alt": 500, "heading": 0, "pitch": -20, "waitOnDemandIdleSeconds": 60, "sweep": {"lat": 28.50, "seconds": 12, "budget": {"p50Ms": 1, "p99Ms": 2, "maxMs": 12}}},
+        {"name": "veg-back", "lat": 28.50, "lon": -81.0, "alt": 500, "heading": 180, "pitch": -20, "waitOnDemandIdleSeconds": 30, "sweep": {"lat": 28.45, "seconds": 12, "budget": {"p50Ms": 1, "p99Ms": 2, "maxMs": 12}}}
+      ]
+    }
+  ]
+}

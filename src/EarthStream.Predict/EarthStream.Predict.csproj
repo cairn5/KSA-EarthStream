@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The pure trajectory predictor and tile-request planner. No game reference on purpose: the mod copies game
+       state into the plain records here, so everything in this assembly runs (and is tested) without KSA. -->
+  <PropertyGroup>
+    <RootNamespace>EarthStream.Predict</RootNamespace>
+    <AssemblyName>EarthStream.Predict</AssemblyName>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Public API docs are welcome but not mandatory on every member. -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="EarthStream.Predict.Tests" />
+  </ItemGroup>
+</Project>

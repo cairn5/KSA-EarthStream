@@ -1,0 +1,67 @@
+{
+ "webp_rgba_cog.gtif": {
+  "compress": "webp",
+  "bands": 4,
+  "block": [
+   256,
+   256
+  ],
+  "levels": [
+   {
+    "width": 420,
+    "height": 300,
+    "sha256": "d11cedad2db6005ef1e989adc8777f1e4da59d2b059cb997695be4abd0e2461b"
+   },
+   {
+    "width": 210,
+    "height": 150,
+    "sha256": "bde0ac37f3fe8f1904044b3c051d75c8319f77a29cef1325f7b8b5f081b02297"
+   }
+  ]
+ },
+ "webp_rgb.gtif": {
+  "compress": "webp",
+  "bands": 3,
+  "block": [
+   256,
+   256
+  ],
+  "levels": [
+   {
+    "width": 420,
+    "height": 300,
+    "sha256": "4a166fec163f8cd211ac26304bb4b2abed81dae50546ddbf84e35aad60d5d411"
+   },
+   {
+    "width": 210,
+    "height": 150,
+    "sha256": "37c5e9a49de23b4c2836685497a18e36050101f7416d37e262c96dee677c7092"
+   }
+  ]
+ },
+ "linz_mahia_crop.gtif": {
+  "compress": "webp",
+  "bands": 4,
+  "block": [
+   256,
+   256
+  ],
+  "levels": [
+   {
+    "width": 800,
+    "height": 640,
+    "sha256": "8d50d422014fd9fb8aa9b5346c5b37e845591f12b98f35eeeb62d5783e1ad6d5"
+   },
+   {
+    "width": 400,
+    "height": 320,
+    "sha256": "e29e3937e97c0684194862673faa0abded2d5075f9a3c7bba8dd3fe078b2956e"
+   },
+   {
+    "width": 200,
+    "height": 160,
+    "sha256": "0d50773acd84d1fa3192223a5134bf60154dfd9a9da3bcdda2fa46bd1733954d"
+   }
+  ]
+ }
+}

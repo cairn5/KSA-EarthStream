@@ -1,0 +1,587 @@
+{
+ "research:mod-hunt": {
+  "summary": "The mod Oliver remembers is almost certainly GEE - General Earth Enhancements by KarloDerEchte (\"Karlo\" on the Ahwoo forums). It has not been removed. The GitHub repo is live and unarchived (v0.3.0, released 2026-11-09, GPL-3.0, full C# source). Its forum thread (#1527, 2026-11-02) is still up, and it is still listed, not delisted, in the KSAModding content index that Borea reads. It was never on SpaceDock and it is not in Oliver's mods folder, which may be why it seems to be gone. It is also not known to work with the current build: its last release predates the 2026.12.7.6067 build, and nothing says it was tested on it.\n\nGEE does not draw city lights with a night-light texture. It makes them on the CPU from OpenFreeMap vector tiles (place, landuse and transportation layers at zoom 8, and zoom 4 for the whole night side). Each light is an additive sprite that faces the camera. The sprites are drawn in a Harmony postfix on StaticObjectRenderer.WriteCommandsBlended, with the depth test on and no depth writes. Next to the camera it adds real point lights through Program.LightSystem.\n\nGEE also overlaps heavily with EarthStream. It drapes Sentinel-2 imagery over the terrain by patching Planet.frag as the game compiles it: a Harmony transpiler on RenderCore.ShaderModuleUtils.FromFile swaps File.ReadAllBytes for its own reader. Inside the patched shader it reads a 256x256x512 RGBA8 texture array and a float \"page table\" texture, both through bindless handles it reserves at compile time. It also models the Starbase towers. This is very close to EarthStream's planned design.\n\nStock KSA has no Earth night-light texture and no emissive term in Planet.frag. No other KSA city-lights mod turned up on SpaceDock, the Ahwoo forums, the content index, GitHub topics or web search.",
+  "findings": [
+   {
+    "claim": "GEE - General Earth Enhancements (KarloDerEchte) is the KSA mod that adds Earth city lights. It is still published, not removed.",
+    "evidence": "VERIFIED: GitHub API repos/KarloDerEchte/KSA-GEE-General-Earth-Enhancements: archived=false, created 2026-11-02, pushed 2026-11-09, license GPL-3.0, 0 open issues. Releases v0.1.0-beta through v0.3.0 (GEE-0.3.0.zip, 54.7 MB, 2026-11-09). README feature: 'Night: lit windows, street lights in towns, and city lights visible from orbit'. Settings NightLights/CityGlow/RegionalLights/GlobalLights. Forum thread https://forums.ahwoo.com/forums/kitten-space-agency/mod-releases/gee-general-earth-enhancements.1527/ (2 posts, last 2026-11-02, no removal mentioned). Content index listings/GEE.toml exists and GEE is not in index-status.toml's delisted entries (only SillyFighterIII, PodRacer, MacOSMoltenPatcher). The only deleted listing in content-index history is OhMyStars (commit 98d9faf).",
+    "status": "verified",
+    "importance": "critical"
+   },
+   {
+    "claim": "GEE was never on SpaceDock and is not installed locally, which may explain why it seems removed. It may not work on the current game build (6067).",
+    "evidence": "VERIFIED: GEE is absent from all 3 pages of https://spacedock.info/ksa/browse/top (71 mods), and there is no GEE folder in C:\\Users\\Oliver\\Documents\\My Games\\Kitten Space Agency\\mods or in its manifest. The repo history shows it started as 'OsmBuildings 0.2.0' (commit db2f1de) and was renamed to GEE the same day (742424f). INFERRED: compatibility with 2026.12.7.6067 is unknown. The last release is 2026-11-09, and no tested game version is stated in mod.toml.",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "GEE's city lights are procedural additive sprites built from vector tiles, not a night-light texture or emissive term in Planet.frag.",
+    "evidence": "VERIFIED (source read): src/RegionalLights.cs:7-14,374-488 fetches OpenFreeMap MVT tiles at zoom 8 (regional) and zoom 4 (global). It turns place points into Gaussian clusters with radius set by rank (city 2-20 km), scatters lights over residential/commercial/industrial landuse polygons every 450 m, and strings them along motorway/trunk/primary roads every 300-400 m. Only night-side tiles are requested (line 190-195, sun dot test). src/GlowRenderer.cs thins lights with distance while keeping total brightness the same (lines 152-225), with a 400k sprite cap and an adaptive _thinPixels. src/GlowTechnique.cs: InstancedPass, BlendAdditive, ReverseZDepthStencil.DepthTestNoWrite. The vertex shader keeps a minimum 1.5 px radius and dims smaller sprites by (r/1.5)^2 so total energy is unchanged, then pulls each sprite toward the camera to beat coarse terrain depth. src/NightLights.cs: the night factor is smoothstep((0.03 - sinSunElev)/0.12), and near-camera lights are created with Program.LightSystem.CreateLightInstance(Light.CreatePointLight(...)). Patches.cs:25-26,176-195 draws the glows in a postfix on StaticObjectRenderer.WriteCommandsBlended.",
+    "status": "verified",
+    "importance": "critical"
+   },
+   {
+    "claim": "GEE patches stock shaders by hooking shader source loading with a Harmony transpiler. Planet.frag is patched to read a satellite texture array plus a page-table texture through bindless handles, which is essentially EarthStream's architecture.",
+    "evidence": "VERIFIED (source read): src/ShaderPatch.cs:35-66 patches RenderCore.ShaderModuleUtils.FromFile (4 parameters), swapping File.ReadAllBytes for ReadShader. It edits Planet/Planet.frag, GroundClutter/*, TerrainMesh/PrepareModifiers.comp, FinalizeModifiers.comp, Water/Ocean.frag, PostProcess/composite.frag, Mesh/StaticObject.vert/.frag, matching exact anchor strings and falling back to the stock bytes if an anchor is missing. src/GroundTint.cs:62-91 reserves two bindless slots with Program.Instance.BindlessTextures.AddTexture(blank _emptyTexture via reflection) when Planet.frag is compiled, then later SetTexture to the real views (233-242). Table: 16x161 R32G32B32A32SFloat with a magic header 12345 and a planet-radius check, covering zoom 14 down to 5 in 16x16 windows with an ancestor fallback (109-162). Shader anchors are '#include \"../Common/RingShadows.glsl\"' and 'vec3 surfaceColor = blendedDiffuse.xyz;' (246-247). It uses fixed lookups and no loops, because the comment notes a looping version took minutes to compile. src/Satellite.cs:198,203,413: 256 px tiles, 512 layers, RGBA8, EOX s2cloudless_3857 WMTS. Decompiled KSAsource.cs:107259 and 107278 call ShaderModuleUtils.FromFile(device, ModPath, out Stage, Options) with 4 args, so the hook target still exists by name. INFERRED: FromFile still reads source through File.ReadAllBytes in the current build, because its body sits in the RenderCore assembly, not in KSAsource.cs.",
+    "status": "verified",
+    "importance": "critical"
+   },
+   {
+    "claim": "Stock KSA has no Earth night-light texture or emissive term on the planet surface. The emissive work in the official changelogs concerns meshes, raytracing and exhaust.",
+    "evidence": "VERIFIED: a grep of Content\\Core for emissive, night-light and city-light names gives hits only in mesh, raytracing, particle, exhaust and DistantSphere shaders and part XML, with none in Shaders/Planet. Wiki changelogs: 2026.2.11.3592 (mesh emissive multiply for bloom), 2026.3.8.3883 (raytraced emissives), 2026.9.10.5438 (volumetric trails emissive) at https://kittenspaceagency.wiki.gg/wiki/Version_2026.3.8.3883 and related pages. No official entry about night lights was found.",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "Rhen's Moonlight (Rhen150, MIT, 2026-12-08) is a night-lighting mod (moonlight, starlight and an exposure boost called 'night eyes') that edits one line of the game's mesh light shader in memory.",
+    "evidence": "VERIFIED: https://github.com/Rhen150/RhensMoonlight README: src/Night.cs and src/ShaderFix.cs. It logs 'mesh light shader compiled with the far-light line changed'. It adds no city lights. If it is installed, its 3x night-eyes exposure boost will also amplify any EarthStream night emissive.",
+    "status": "verified",
+    "importance": "medium"
+   },
+   {
+    "claim": "KSA Live Clouds (ghost225, MIT, 0.1.0 pre-release, 2026-11-06) replaces both of Earth's cloud maps at launch with NOAA GMGSI imagery and crossfades every hour.",
+    "evidence": "VERIFIED: https://github.com/ghost225/KSALiveClouds README. It needs KSA 2026.10.25.5707 or later and StarMap 0.4.8 or later, generates maps while the game loads, and limits itself to Earth in Sol. It shows a runtime texture swap of a planet asset from a StarMap mod.",
+    "status": "verified",
+    "importance": "medium"
+   },
+   {
+    "claim": "Real Atmospheres (Brimfyr) overrides planet and atmosphere visuals by loading patched copies of the game's shaders and system data at launch, without changing game files. It is build-specific.",
+    "evidence": "VERIFIED: https://github.com/Brimfyr/RealAtmospheres README ('the mod loads patched copies of the game's shaders and system data at launch. Use the release built for your KSA version'). License NOASSERTION. Forum thread real-atmospheres.1258. It probably touches the same atmosphere and cloud shaders that a night emissive term would interact with.",
+    "status": "verified",
+    "importance": "medium"
+   },
+   {
+    "claim": "ShaderExtensions (AMPW/MPB, MIT, v1.2.1, game 2026.12.7.6067) offers a data-driven way to add texture and UBO bindings to fragment shaders, plus post-process passes, through XML assets on KittenExtensions Continued.",
+    "evidence": "VERIFIED: https://spacedock.info/mod/4164/ShaderExtensions and the https://github.com/AMPW-german/ShaderExtensions README describe the <ShaderEx> asset (extra texture/uniform-buffer bindings, push constants), <PostProcessingShader>/<GlobalPostShader>, and the requirement for KXC. KXC is already in Oliver's mods folder.",
+    "status": "verified",
+    "importance": "medium"
+   },
+   {
+    "claim": "Rhen's Earth Coast Fix (Rhen150, MIT) shows that stock Earth coastlines sit 1-4 km out to sea, because the height map reads about 10 m high and the Grass detail modifier adds height at sea level. This matters for lining up real imagery with the coast.",
+    "evidence": "VERIFIED: https://github.com/Rhen150/RhensEarthCoastFix README. It lowers HeightReference Min/Max by 10 m and adds an AmplitudeHeightCurve to EarthTilingFlatDetail in the [StarMapAllModsLoaded] hook, before Universe.SetupRenderData, with a Harmony prefix as a safety net.",
+    "status": "verified",
+    "importance": "medium"
+   },
+   {
+    "claim": "Other KSA mods with night or local lighting add lamps to their own sites, not city lights. Examples are Andoya Spaceport (Maximilian-Nesslauer), which has 'lamps at night and sun shadows', and Rhenium Aerospace Launch Facilities, which has 'night lighting'. DarkSky (russtm, MIT) dims the skybox.",
+    "evidence": "VERIFIED from descriptions: GitHub Maximilian-Nesslauer/KSA-AndoyaSpaceport, https://spacedock.info/mod/4951/Rhenium%20Aerospace%20Launch%20Facilities, content-index listings/DarkSky.toml. Their source was not read.",
+    "status": "verified",
+    "importance": "low"
+   },
+   {
+    "claim": "No other KSA city-lights or Earth night-texture mod exists in the places searched, removed or otherwise.",
+    "evidence": "VERIFIED for: SpaceDock KSA top list (3 pages), Ahwoo Mod Releases pages 1-3 of 6, content-index current listings plus git deletion history, GitHub topic kitten-space-agency and repo searches, web searches (general, Reddit). INFERRED: Ahwoo Mod Releases pages 4-6 were not opened, Discord was not checked, and Wayback was not needed because nothing was found removed.",
+    "status": "inferred",
+    "importance": "medium"
+   }
+  ],
+  "recommended_design": "What EarthStream can take from GEE: ideas only, because GEE is GPL-3.0 and EarthStream's licence is unknown. Re-implement the ideas below rather than copy the code unless EarthStream is also GPL.\n\n1) Night lights as an emissive term inside EarthStream's own Planet.frag patch, sampling a night-light layer through the same page table as the day imagery. Good sources are NASA Black Marble or VIIRS DNB composites, which are public domain and about 500-750 m per pixel, so they are coarse. Store the light as a single 8-bit channel, or alongside the day tiles in the existing page pool. Gate it per pixel by sun elevation with a smoothstep. GEE's NightAt(sinElev) = smoothstep((0.03 - s)/0.12) is a good starting curve. Add it after lighting, scaled into HDR so bloom picks it up.\n2) For the view from orbit, GEE's sprite tricks are worth copying in spirit: a minimum on-screen footprint with energy conserved, and a lit patch that does not flicker. A texture-based emissive handles this naturally if it is sampled with mips. Keep sprites or point lights only for close views. GEE's split works well: real point lights through Program.LightSystem.CreateLightInstance for the nearest few hundred metres, glows out to tens of km, the regional or texture layer beyond that.\n3) Hooking shaders: GEE's transpiler on RenderCore.ShaderModuleUtils.FromFile is a proven way to edit stock shader text in memory at compile time. ShaderExtensions' <ShaderEx> XML asset (on KXC, already installed) is a data-driven alternative for adding texture and UBO bindings. Keep anchors exact, check that each occurs exactly once, and fall back to the stock bytes on a mismatch, as GEE does.\n4) Bindless access: reserve slots with BindlessTextures.AddTexture(placeholder view) before or while Planet.frag compiles, and bake the slot numbers into the shader text. Point them at the real image views later with SetTexture, only after the first page-table upload is submitted. Use a magic header plus a planet-radius check in the table so the shader skips the work until the data is valid and on other bodies.\n5) Avoid shader loops that walk the zoom levels; GEE notes compile times of minutes. Use fixed lookups: the needed level plus a coarser one.\n6) Interop: if Oliver ever runs GEE next to EarthStream, both rewrite Planet.frag with the same anchors (the RingShadows include and the 'vec3 surfaceColor = blendedDiffuse.xyz;' line). GEE refuses to patch if an anchor does not appear exactly once. EarthStream should detect GEE's '// ---- GEE' markers or GEE.dll and either use different anchors, chain after GEE, or warn. EarthStream should also handle Rhen's Earth Coast Fix's 10 m height shift and the stock coastline offset of 1-4 km when aligning the 60 m mosaic with the terrain.",
+  "risks": [
+   "GEE is GPL-3.0 (with a NOTICE.md exception for linking with KSA, StarMap and Harmony). Copying its code or shader text into EarthStream would require EarthStream to be GPL-3.0.",
+   "GEE's last release (0.3.0, 2026-11-09) predates the 2026.12.7.6067 build. Its exact-match anchors on stock shaders may no longer match; this is untested and inferred.",
+   "Installing GEE alongside EarthStream would put two text patches on Planet.frag through the same ShaderModuleUtils.FromFile hook. Clashing anchors or variable names could make one mod silently skip its patch or break the shader compile.",
+   "Black Marble and VIIRS night lights are coarse (about 500-750 m) and would look blurry at low altitude. The night layer needs a hand-off to near-field sources, as GEE does with point lights and per-building glows.",
+   "Rhen's Moonlight's 3x 'night eyes' exposure boost and Real Atmospheres' patched atmosphere shaders could change how bright an emissive night layer looks. Tune with those mods both on and off.",
+   "The hook into ShaderModuleUtils.FromFile is only partly verified: the call sites exist (KSAsource.cs:107259, 107278), but the method body is in RenderCore and was not checked for File.ReadAllBytes."
+  ],
+  "open_questions": [
+   "Is GEE the mod Oliver remembers, or did he see a different (perhaps Discord-only) mod? Ahwoo Mod Releases pages 4-6 and the KSA Discord were not checked.",
+   "What licence does EarthStream use? That decides whether any GEE code or shader text can be reused, or only its ideas.",
+   "Does GEE 0.3.0 still load and patch Planet.frag on 2026.12.7.6067? Answering this needs a game launch, which needs Oliver's explicit approval.",
+   "Where in stock Planet.frag is lighting composited relative to the atmosphere and aerial-perspective pass? This decides where an emissive night term must go so it is attenuated by the atmosphere and clouds but not lit by the sun.",
+   "Should EarthStream bundle a Black Marble night layer (data size, tiling into the existing pyramid) or generate lights procedurally from OSM or building density as GEE does? A hybrid (texture from orbit, sprites or point lights near the ground) looks best."
+  ]
+ },
+ "research:engine-night": {
+  "summary": "Stock KSA (build 2026.12.7.6067) has no night-lights or emissive term for planet surfaces anywhere: not in Planet.frag, Planet.glsl's UboPlanet, the PlanetRenderer bindings, the CelestialTemplate XML schema or the body XML. The planet's night side gets almost nothing: sun light, scaled by sun transmittance, self-shadow and shadow maps; ambient from the sky LUT, which is near zero at night; the 8 strongest forward punctual lights; then aerial perspective and clouds in later compute passes; then a FIXED tonemap exposure. There is no auto-exposure. The only stock night-side glow is the atmosphere's aurora and airglow. DistantSphere's inEmissive is not an XML field. It is a pixel-size blend factor applied multiplicatively (color + color*inEmissive), so a distant Earth's night side is always black. Punctual lights are usable for Starbase-scale lights but not for whole cities: terrain only gets up to 8 forward lights, diffuse-only and unshadowed. The mod Oliver remembers is GEE (General Earth Enhancements) by KarloDerEchte. It is NOT removed (repo live, v0.3.0 released 2026-11-09, listed in the local content-index with no delisting). GEE does city lights without touching the planet shader: additive glow sprites, point lights, and OSM-derived regional/global light sets. Separately, it already patches Planet.frag's source text through a Harmony transpiler on ShaderModuleUtils.FromFile to recolour the ground with satellite imagery, which is directly relevant to, and could conflict with, EarthStream. KittenExtensionsContinued/XPathPatch v0.5.3 is obsolete on this build: its Harmony target methods no longer exist, and it is disabled in the manifest. KSA now has a native Modify=\"Patch|Replace\" row system that can retarget <Shader Id=\"PlanetFrag\">. Two caveats: the patched row keeps Core as its mod, so Path resolves against Content/Core; and #includes resolve relative to the shader file only.",
+  "findings": [
+   {
+    "claim": "Planet.frag has no night-lights / emissive / city-lights term. The final colour is sun + environment + punctual only.",
+    "evidence": "C:\\Program Files\\Ahwoo\\Games\\Kitten Space Agency\\Content\\Core\\Shaders\\Planet\\Planet.frag:368 `vec4 finalColor = vec4(lightColor * selfShadowFactor * combinedShadowFactor + environmentLighting * ao + punctualLighting, 1.0f);` then :417 `outColor = finalColor;`. A grep for night|emissi|citylight|glow|luminance|nightmap over Planet.frag, Common/Planet.glsl, Lighting.glsl, SharedFrag.glsl and GBuffer.glsl finds only the FORWARD_LIGHTS comment (Planet.frag:19-20, 365-366) and Lighting.glsl:13 EMISSIVE_MULTIPLIER (used by part meshes).",
+    "status": "verified",
+    "importance": "critical"
+   },
+   {
+    "claim": "UboPlanet (the per-planet UBO) has no night or emissive texture id and no spare field. Planet textures are bindless indices into globalTextureCubes.",
+    "evidence": "Shaders\\Common\\Planet.glsl:43-94: radius..colorMapId, normalMapId, biomeIdMapId, biomeControlMapId, scatteringMapId, surgeMapId, hapkeMeanAlbedo, meanDiffuseLuminosity, debugMode (its use in Planet.frag:374-415 is all commented out), ocean*, cce2CcfMatrix, ring*. Planet.frag:123 samples `globalTextureCubes[uboPlanet.colorMapId]`. C# fills ColorMapId from CelestialTextureStreamer.GetDiffuseHandle (KSAsource.cs:190831).",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "The CelestialTemplate / body XML schema has no night, emissive or city-lights element. The 'City' Locations entries are only lat/lon labels and markers.",
+    "evidence": "KSAsource.cs:13890-13950 CelestialTemplate XmlElements: Color, Rotation, Orbit, Mass, SphereOfInfluence, MeanRadius, MeshCollection, HeightmapCollection, Height, Diffuse, Normal, Scattering, Surge, Biomes, Terrain, GroundClutter, Atmosphere, Clouds, Ocean, Locations(City/Landmark/Crater/Mountain). CityReference (KSAsource.cs:13711) adds nothing to LocationReference (Latitude, Longitude, StaticObject, Radius, GroundStation: KSAsource.cs:13740-13757). Earth uses <Diffuse Ref=\"Earth_Diffuse\"/> <Normal>, <Scattering>, <Surge> only (Astronomicals.xml:927-935). Grepping KSAsource.cs for NightMap|night light|citylight|NightTexture gives no hits. The only 'Emissive' XML element is PbrMaterialReference.EmissiveMap (KSAsource.cs:107405-107406), used by mesh materials.",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "Night-side composition: the sun term is killed by selfShadowFactor and transmittanceToSun; ambient comes from the atmosphere ambient LUT scaled by selfShadowFactor*sunColor, so it is near zero at night; punctual lights are added outside every shadow term. pbrExposure is hard-coded to 1.0.",
+    "evidence": "Planet.frag:285-291 (getPBRLightingPlanet * global.camera.pbrExposure); :293 selfShadowFactor = getSelfCelestialShadow(...) (CelestialShadows.glsl:121); :298-302 shadowPrePass sample; :315-318 lightColor *= transmittanceToSun; :321-331 ambientLut = selfShadowFactor * GetAmbient(...) * sunColor * pbrExposure \u2192 environmentLighting; :334-363 ring shadows; :366 punctualLighting = SampleForwardLights(...) 'outside the sun shadow terms so these lights read in planet shadow'. C#: SetCameraUbo writes PbrExposure = 1f (KSAsource.cs:168711); MeshRenderTechnique CamExposure = 1f (KSAsource.cs:196730, 197462).",
+    "status": "verified",
+    "importance": "critical"
+   },
+   {
+    "claim": "Atmosphere and clouds are applied AFTER Planet.frag, in compute passes that do color*transmittance + inscatter on the HDR main image. An additive night term written in Planet.frag is therefore attenuated by aerial-perspective transmittance and cloud transmittance automatically, with near-zero inscatter added on the night side.",
+    "evidence": "Shaders\\Atmosphere\\Atmosphere.comp:564-576 sky/aerial-perspective LUT lookup \u2192 inscatter, transmittance; :609-611 inscatter = max(inscatter - shadowedInscatter,0) * sunColor + aurora; :613 CompositeTransparencies(...). Shaders\\TransparenciesMsaa\\TransparencyMsaaCompose.glsl:22-25 `imageStore(mainImageColor, ..., vec4(_inputColor.rgb * transmittance + inscatter, ...))`. The same macro is used by Clouds\\2DCloud.comp:369 and Clouds\\Upscaling\\UpscaleCloud.comp:246. The main image is r11f_g11f_b10f (comment at TransparencyMsaaCompose.glsl:16).",
+    "status": "verified",
+    "importance": "critical"
+   },
+   {
+    "claim": "There is NO auto-exposure or eye adaptation. Tonemapping uses a fixed user setting (TonemapExposure, default 1.25) in composite.frag. Bloom has a threshold-free global bloom (10% blur mix) plus a threshold bloom at luminance 3.",
+    "evidence": "PostProcess\\composite.frag:30-41 tonemapSwitch(tonemapperIndex, color, tonemapExposure, ...); KSAsource.cs:67996-67997 `[TomlField(\"tonemapExposure\")] TonemapExposure = 1.25f`; :173145 push constant = GameSettings.Current.Graphics.TonemapExposure. Grepping KSAsource.cs and PostProcess for AutoExposure|EyeAdaptation|histogram|adapt finds nothing relevant. OverallBloomRenderer (KSAsource.cs:186262): _blurScalar 0.1, _blurOriginalScalar 0.85, _blurThreshold 3 (:186270-186285); kawase_downsample_with_thresholds.comp:97-101 threshold test on luminance.",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "Engine scale reference for 'lit' emissive: part emissive adds gammaToLinear(sample*1.25) straight to lightColor, roughly up to 1.6 linear HDR. That is a sensible upper bound for a lit window or a dense city core before it trips the threshold bloom at 3.",
+    "evidence": "Shaders\\Mesh\\MeshIndirect.frag:279-294; Common\\Lighting.glsl:13 EMISSIVE_MULTIPLIER = 1.25.",
+    "status": "verified",
+    "importance": "medium"
+   },
+   {
+    "claim": "Stock night-side emission exists only in the atmosphere: aurora and airglow (green/orange layers 75-97 km), added as inscatter in Atmosphere.comp. Earth has an <Aurora> block.",
+    "evidence": "Shaders\\Atmosphere\\Airglow.glsl:1-30; Atmosphere.comp:80-110 GetAuroraAndAirglow, :611 inscatter += aurora; Astronomicals.xml:923 Earth `<Aurora L=\"7\" Width=\"2\" Brightness=\"1\" />`.",
+    "status": "verified",
+    "importance": "low"
+   },
+   {
+    "claim": "DistantSphere inEmissive is NOT from XML. It is a per-frame push constant from SpriteSphereBlend(pixelDiameter): 2.0 below 4 px, fading to 0 by 6 px. It is applied multiplicatively, so it only brightens the lit side, and a distant Earth's night side is always black.",
+    "evidence": "DistantSphere.frag:49-53 push constant `float emissive`; :156-157 `vec3 color = lighting * shadowFactor; outColor = vec4(color + color * inEmissive, 1.0);`. DistantSphere.vert:78 outEmissive = pushConsts.emissive. KSAsource.cs:183846 `num = SpriteSphereBlend(GetObjectDiameterPixels(...)).sphereEmission * 2.0`, :183858 `_data.EmissiveStrength = (float)num`, :234922-234926 SpriteSphereBlend. DistantSphereMaterial UBO (DistantSphere.frag:22-46) has no night texture (only pad0/pad1).",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "Which renderer draws Earth: the camera's effective nearby celestial is drawn by PlanetRenderer (Planet.frag). Every other body more than 2 px across is drawn by DistantSphere. So from LEO or anywhere in Earth's SOI, a Planet.frag night term covers it; from the Moon's SOI, Earth goes through DistantSphereFrag (no night lights unless that shader is also overridden).",
+    "evidence": "KSAsource.cs:235009 skips `effectiveNearbyCelestial == orbiter`; :235028-235031 `if (num3 > 2.0 && staticCelestial != null) RenderSphereThisFrame = true`; StaticCelestial builds DistantSphereRenderer from ShaderReference \"DistantSphereVert\"/\"DistantSphereFrag\" (KSAsource.cs:13672-13678). PlanetRenderer uses \"PlanetVert\"/\"PlanetFrag\" (+tess variants) via ModLibrary.Get<ShaderReference> (KSAsource.cs:190354-190372).",
+    "status": "inferred",
+    "importance": "medium"
+   },
+   {
+    "claim": "Punctual light system: terrain (Planet.frag) uses only the forward list (FORWARD_LIGHTS_ONLY), capped at MAX_FORWARD_LIGHTS=16. In the main (clustered) viewport only 8 forward lights are chosen, ranked by Intensity*Range\u00b2/dist\u00b2 to the camera. Terrain lighting from them is diffuse-only (no specular), unshadowed, with a smooth range falloff and spot cone. Meshes (static objects and vessels) get the clustered pre-pass: up to 1024 lights, with shadow casters per setting (4/9/16/25, hard cap 64). Lights are re-submitted every frame via Program.LightSystem.CreateLightInstance(Light.CreatePointLight/CreateSpotLight(...), viewport).",
+    "evidence": "Planet.frag:19-21; Lighting\\PunctualLighting.glsl:51-80 SampleForwardLights (no shadow, `(1-metallic)*albedo/PI*irradiance`); Common\\Global.glsl:11-12 MAX_FORWARD_LIGHTS 16, :65-69 arrays. ClusteredLightSystem.WriteForwardLights KSAsource.cs:341284-341329 (`num2 = 8` for non-Forward viewports; Forward viewports clamp(2e6/pixels,1,16); influence = Intensity*Range*Range/dist\u00b2); CreateLightInstance :341245-341269 (forward candidates capped at 256 per viewport, clustered list < MaxLights); MaxLights => 1024 (:340622); shadow slots enum (:67717-67722) and int.Min(...,64) (:340688, :341196); ClearLights each frame (:341271). Stock example: VehicleEditor spot lights, KSAsource.cs:293199.",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "The stock StaticObject.frag (generated buildings as static objects) declares emissiveTextureIndex but never uses it, so building windows cannot glow without a shader change. Vessel parts (MeshIndirect.frag) do support emissive.",
+    "evidence": "A grep for 'emissi' in Shaders\\Mesh\\StaticObject.frag matches only line 51 (struct field). MeshIndirect.frag:23, 39-40, 279-294 has an ENABLE_EMISSIVE path. GEE NightLights.cs header says the same: 'The game's static object shader has no emissive term, so lit windows are not possible'.",
+    "status": "verified",
+    "importance": "medium"
+   },
+   {
+    "claim": "The city-lights mod Oliver remembers is GEE \u2013 General Earth Enhancements (KarloDerEchte). It has NOT been removed: the GitHub repo is live and unarchived, last pushed 2026-11-09 (release v0.3.0), and its content-index listing has no delisting entry. It is not installed in Oliver's mods folder.",
+    "evidence": "C:\\Users\\Oliver\\Code\\content-index\\listings\\GEE.toml ('Night: lit windows, street lights in towns, and city lights visible from orbit'; settings NightLights, CityGlow, RegionalLights, GlobalLights); content-index\\index-status.toml only delists SillyFighterIII, PodRacer, MacOSMoltenPatcher. `gh api repos/KarloDerEchte/KSA-GEE-General-Earth-Enhancements` \u2192 archived:false, pushed_at 2026-11-09T15:00:13Z, latest release v0.3.0. The mods folder listing has no GEE.",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "GEE's technique does not add a night term to Planet.frag. It uses: (1) per-frame point lights near the camera (facade and street lamps) via CreateLightInstance; (2) additive, depth-tested, no-depth-write glow sprites drawn in the main opaque pass after the planet, with a minimum on-screen size so cities read from orbit; (3) light sets built from OSM vector tiles at zoom 8 (regional) and zoom 4 (global night side). Because the sprites go into the HDR image before Atmosphere.comp, they also get aerial-perspective and cloud attenuation.",
+    "evidence": "Fetched to the scratchpad from the GEE repo (src/): NightLights.cs:7-11, 48-86 (Light.CreatePointLight per building/road, night factor from sun elevation, NightAt smoothstep at :37-41); GlowTechnique.cs:31-37, 50 (ReverseZDepthStencil.DepthTestNoWrite, BlendAdditive); GlowRenderer.cs:8-12, 30 ('Runs inside the main opaque pass, after the planet'); RegionalLights.cs:7-14.",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "GEE ALREADY patches Planet.frag source text. A Harmony transpiler on RenderCore.ShaderModuleUtils.FromFile swaps File.ReadAllBytes for its own ReadShader, which edits Planet.frag (satellite ground colour via baked bindless handles, lake shores), StaticObject.frag/.vert, the ground clutter shaders, Ocean.frag, composite.frag, and the terrain-mesh compute shaders. This is prior art for EarthStream (bindless page-table handles baked into Planet.frag at compile time) and a likely conflict: a second transpiler looking for the raw File.ReadAllBytes call, or for the same anchors, would miss or clash.",
+    "evidence": "GEE src/ShaderPatch.cs:35-48 (patch FromFile), :68-85 (path dispatch incl. 'Planet/Planet.frag'), :218-246 PatchPlanet; GroundTint.cs:13-24 (two bindless handles reserved, satellite tile array + lookup table), :246-247 anchors `#include \"../Common/RingShadows.glsl\"` and `vec3 surfaceColor = blendedDiffuse.xyz;` (Planet.frag:82 and :263).",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "KittenExtensionsContinued (XPathPatch) v0.5.3 cannot be used on this build. It is itself a Harmony mod: it transpiles Mod.LoadAssetBundles/LoadPlanetMeshes/LoadSystems/PrepareSystems to reroute XmlLoader.Load, and none of those methods (nor XmlLoader) exist in KSA 2026.12.7.6067. It is also disabled in the manifest. XPathPatch.dll and the ELF 'XPathPatch' are the standalone XPath engine and CLI.",
+    "evidence": "Decompiled to C:\\Users\\Oliver\\AppData\\Local\\Temp\\claude\\s\\942209554250\\scratchpad\\ke\\KittenExtensions\\XmlLoaderPatch.cs:10-41 and ...\\ke\\KittenExtensions.Patch\\XmlPatcher.cs:1258-1430 (it would see Core's DefaultAssets.xml, because it loads Content/Core/mod.toml assets; syntax <Patch><Merge Path=\"//Shader[@Id='PlanetFrag']\"><Shader Path=\"...\"/></Merge></Patch> per XPP.Patch/MergePatch.cs + PatchActions.cs:404-470). Grepping KSAsource.cs for LoadAssetBundles|LoadPlanetMeshes|PrepareSystems|class XmlLoader finds nothing; KSAsource.version.txt = 2026.12.7.6067. Documents\\My Games\\Kitten Space Agency\\manifest.toml: `id = \"KittenExtensionsContinued\" enabled = false`.",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "KSA now has a native, non-Harmony XML override: a mod's Assets file can carry `<Shader Id=\"PlanetFrag\" Modify=\"Patch\" Path=\"...\"/>` (or Replace / PatchIfExists). Caveat 1: the merged row keeps the DEFINING row's mod (Core), and FileReference.ModPath = Path.Combine(Core.DirectoryPath, Path), so Path resolves against Content/Core (an absolute Path works because Path.Combine returns it, but that is machine-specific). Caveat 2: shader #includes resolve only relative to the requesting file's directory, so a relocated Planet.frag cannot use '../Common/...' includes into Core.",
+    "evidence": "ContentPrePass.IndexRow KSAsource.cs:35511-35594 (verbs Patch/Replace/Remove/*IfExists; duplicate Id without Modify is an error, :35596-35599); ModifyVerb enum :37941-37950; ToFlatRow uses ContentStamps.Read(entry.Defining) for Mod (:35629-35642); RegisterRows sets serializedId.Mod from flatRow.Mod (:34688-34690); FileReference.LocalPath = XmlAttribute Path, ModPath => Mod.GetPath(LocalPath) (:107079-107085); Mod.GetPath = Path.Combine(DirectoryPath, localPath) (:107050-107053). Include resolver: Brutal.ShaderC ShaderC.Callbacks.ResolveInternal `Utf8.Path.Combine(Utf8.Path.GetDirectoryName(requestingSource), source)` (decompiled to ...\\scratchpad\\prc\\cb.cs:253). Shaders are compiled from GLSL source at load: ShaderReference.Compile \u2192 ShaderModuleUtils.FromFile(device, ModPath, ...) (KSAsource.cs:107240-107262).",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "No night-lights texture ships with the game, and the stock XML has no night or city-light texture (confirming the brief).",
+    "evidence": "Grepping Content\\Core XML for night|citylight|NightMap finds only Venus/Ganymede atmosphere comments (Astronomicals.xml:240, 5577).",
+    "status": "verified",
+    "importance": "low"
+   }
+  ],
+  "recommended_design": "WHERE THE NIGHT TERM GOES (Planet.frag)\n- Compute `nightLights` after line 366 (punctualLighting) and add it at line 368:\n  `finalColor = vec4(lightColor*selfShadowFactor*combinedShadowFactor + environmentLighting*ao + punctualLighting + nightLights, 1)`.\n- Keep it OUT of lightColor (sun, :285-318), so it is not multiplied by transmittanceToSun, selfShadowFactor or combinedShadowFactor.\n- Keep it out of environmentLighting (so no *ao) and out of the ring-shadow multiply (:359-360).\n- Multiply by global.camera.pbrExposure (currently 1.0) for consistency.\n- Do NOT apply atmosphere or cloud attenuation yourself. Atmosphere.comp and the cloud passes already do imageColor*transmittance + inscatter on the HDR target afterwards (TransparencyMsaaCompose.glsl:22-25). Lights viewed through thick limb air or cloud will dim and redden on their own.\n\nNIGHT FACTOR\n- Use the terminator geometry: smoothstep on dot(sphereWorldNormal, directionToSun), with directionToSun already computed at :295, over about -0.10..+0.03 (GEE uses (0.03 - sinElev)/0.12, NightAt in NightLights.cs:37-41).\n- Optionally scale by (1 - luminance(transmittanceToSun)) inside the useAtmosphereLighting block for twilight.\n- Multiply by selfShadowFactor's complement only if eclipses should switch cities on.\n\nSOURCE DATA\n- For EarthStream, sample the night radiance from the same tile pyramid, page pool and page table as the day imagery (a second channel or a parallel layer). Black Marble-style VIIRS radiance, with Starbase and buildings painted in at the sub-metre patch.\n- Bake bindless handles into the shader at compile, as GEE's GroundTint does. UboPlanet has no spare field, and debugMode is the only unused slot.\n\nCALIBRATION\n- There is no auto-exposure (fixed TonemapExposure 1.25, no adaptation). Lights therefore do not need to fight adaptation; they need an absolute HDR scale.\n- Target about 0.02-0.3 linear for typical urban pixels and up to about 1-1.5 for dense cores and lit pads. Part emissive tops out around 1.6 (MeshIndirect.frag:279-294).\n- Stay under the threshold-bloom luminance of 3 unless glare is wanted. The threshold-free global bloom (10%) will add a soft halo from orbit for free.\n\nLAND, OCEAN AND DISTANCE\n- Gate the term to land and fade it with detailStrength or distance only if it shimmers.\n- The ocean is a separate pass on top, so coastal lights are covered where water is drawn.\n- Far zoom: the night map's mip chain is the orbit view. Consider a minimum per-pixel brightness or energy-preserving mip filtering (GEE's sprite min-size trick) so small towns don't vanish to sub-pixel.\n\nDISTANT EARTH (Moon SOI)\n- Only possible by also overriding DistantSphereFrag (DefaultAssets.xml:61) and adding an additive term not multiplied by `lighting`.\n- The material UBO has no body id or night texture, so that needs a baked handle, or GEE-style additive sprites instead. Low priority.\n\nSTARBASE AND STREET LIGHTS\n- Use punctual lights only for the few hero lights: pad floodlights, tower, tank farm. Submit them every frame via Program.LightSystem.CreateLightInstance(Light.CreateSpotLight/CreatePointLight(...), viewport).\n- Terrain sees only the top 8 by Intensity*Range\u00b2/dist\u00b2, diffuse-only and unshadowed. Building meshes get the clustered path: 1024 lights, up to 25 shadowed at High.\n- Everything else (street grid, windows, the city glow) should be the emissive night texture on terrain plus, for buildings, a StaticObject.frag emissive hook. Stock declares emissiveTextureIndex but never uses it, so this needs the same source patch, or GEE-style additive glow sprites.\n\nHOW TO INSTALL THE SHADER OVERRIDE, IN ORDER OF PREFERENCE\n1. A text patch at compile time: anchor-based edits of the stock Planet.frag as it is read, like GEE's transpiler on RenderCore.ShaderModuleUtils.FromFile. The file stays in Content/Core, so the relative #includes keep working and game updates only break anchors. If GEE is installed, coordinate with it by chaining off GEE's ReadShader, or fail soft with an error log.\n2. Native XML `<Shader Id=\"PlanetFrag\" Modify=\"Patch\" Path=\"...\"/>` in EarthStream's assets. It is clean and non-Harmony, but Path resolves under Content/Core. You would need an absolute or ../-relative path to the mod and a self-contained shader with copied or absolute includes, which goes stale on game updates.\n3. Do not use KittenExtensionsContinued/XPathPatch. It is broken on 6067 and Harmony-based anyway.",
+  "risks": [
+   "GEE conflict: GEE already transpiles ShaderModuleUtils.FromFile and rewrites Planet.frag, using the same anchors EarthStream would want: the RingShadows include and the surfaceColor line. With both installed, a second transpiler will not find File.ReadAllBytes, or GEE's GroundTint will fail its anchors. The satellite recolours also fight each other. Decide on an interop strategy or a 'GEE detected' mode.",
+   "Native Modify=\"Patch\" on PlanetFrag resolves Path against Content/Core and includes against the override file's own folder. A relocated shader needs absolute paths or copied includes that drift with each game update. Also, two mods patching the same Shader row will silently last-writer-wins.",
+   "Anchor-based text patching breaks when Ahwoo edits Planet.frag (it has a 'TEMP FIX' block, :100-119, and commented debug code that may change). Fail soft and log, as GEE does.",
+   "Forward-light budget: terrain gets only 8 lights in the main viewport, ranked from the camera. Adding many Starbase lights will flicker as they swap rank and may steal slots from vessel and engine lights (exhaust and explosion lights use the same list).",
+   "There is no auto-exposure today, but if Ahwoo adds eye adaptation later, a hand-tuned absolute night radiance will need re-calibration. Tie it to pbrExposure so a future exposure value flows through.",
+   "From the Moon or beyond, Earth is a DistantSphere and its night side stays black unless DistantSphereFrag is also overridden. The material UBO gives no way to identify Earth, so a baked handle comparison or sprites would be needed.",
+   "The tessellated and non-tessellated pipelines both use PlanetFrag (KSAsource.cs:190354-190372), so one override covers both. PlanetShadowPrePassFrag and PlanetDepthFrag are separate and need no change.",
+   "The HDR target is r11f_g11f_b10f: no negative values or alpha. Very bright point values will be quantized and bloomed."
+  ],
+  "open_questions": [
+   "Does Oliver want EarthStream to coexist with GEE (both install the same Planet.frag hook), or to replace GEE's satellite ground colour and city lights for Earth?",
+   "Is the Harmony text-patch acceptable for EarthStream? Oliver's other mods already use Harmony via StarMap. Or must it be the native XML Modify=\"Patch\" route, which needs absolute or copied includes?",
+   "Which night radiance source fits the 20 MB / licensing constraints (NASA Black Marble VIIRS is public domain), and at what resolution relative to the ~60 m day mosaic? Should it share the page pool as an extra channel or have its own pyramid?",
+   "Should eclipse shadows (selfShadowFactor from other bodies) or the ring shadow switch city lights on, or only the true terminator?",
+   "Not verified: the exact render-graph order of the GEE glow pass versus clouds, and whether the main opaque pass is MSAA-resolved before Atmosphere.comp. That only matters if EarthStream also draws sprites rather than an in-shader term."
+  ]
+ },
+ "research:lights-data-design": {
+  "summary": "Stock KSA (build 2026.12.7.6067) has no city lights. Planet.frag has no emissive term, there is no night-lights texture, and the only night effects are airglow and aurora. The `<City>` entries in Astronomicals.xml are map markers, not lights. The mod you remembered is almost certainly GEE (General Earth Enhancements) by KarloDerEchte. It was not taken down: the GitHub repo is still live and not archived (GPL-3.0, created 2026-11-02, last push 2026-11-09, no releases yet). It is just not installed in your mods folder. GEE does not use satellite night data or a terrain emissive layer. It builds city lights from OpenStreetMap vector tiles and draws them as instanced glow sprites, plus real point lights near the camera.\n\nFor EarthStream, the recommended design is a separate, sparse BC4 (one-channel compressed texture) night-radiance pyramid, down to about 500 m. It streams through its own BC4 page pool and page table, using the same tile addressing and prefetch as the imagery. Planet.frag adds it after line 368, with a fade-in as the sun sets (from about 3\u00b0 above to 6\u00b0 below the horizon) and a user-set gain. The game's atmosphere and cloud passes already dim everything under them (verified), so lights get attenuated without extra work. A coarser texture level gives distant glow.\n\nRecommended data:\n- **Global:** NASA Black Marble VNP46A4 or EOG VNL v2.2 annual masked, to get real radiance values. NASA GIBS VIIRS_Night_Lights tiles (no login) are the fastest way to prototype.\n- **Close range:** GHSL built-up 10 m (CC BY 4.0) and OSM roads and buildings, scaled so they add up to the VIIRS totals.\n- **Starbase:** generated from EarthStream's building footprints plus a baked far-field version of the four pad floodlights in KSAStarbaseLights.toml.\n\nGlobal 500 m BC4 is about 1.87 GB at full resolution (2.49 GB with mips), or about 1.45 GB (1.94 GB) for 75\u00b0N to 65\u00b0S only. Leaving out unlit pages should bring that to roughly 0.5\u20130.75 GB (estimate). A 4 km base level that is always loaded is only about 39 MB.",
+  "findings": [
+   {
+    "claim": "Stock KSA has no terrain night lights: Planet.frag's final colour is sun + environment + punctual lights only, with no emissive term.",
+    "evidence": "C:\\Program Files\\Ahwoo\\Games\\Kitten Space Agency\\Content\\Core\\Shaders\\Planet\\Planet.frag:366-368 (punctualLighting = SampleForwardLights(...); finalColor = lightColor*selfShadow*combinedShadow + environmentLighting*ao + punctualLighting). The UboPlanet struct (Shaders\\Common\\Planet.glsl:43-94) has colorMapId/normalMapId/biome/scattering/surge/ring IDs but no emissive or night map. A grep of the Shaders tree for 'night' only hits Atmosphere\\Airglow.glsl and Aurora.glsl.",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "The stock night-side effects are airglow and aurora, gated by a smoothstep on the sun-zenith cosine (0.05 to -0.25). That ramp is a reference for matching the look.",
+    "evidence": "Shaders\\Atmosphere\\Aurora.glsl:25-26 (#define NIGHT_SIDE_START_COS 0.05, NIGHT_SIDE_FULL_COS -0.25), :83-85 GetNightSide = smoothstep(START, FULL, cosSunZenith); Airglow.glsl:69 uses GetNightSide.",
+    "status": "verified",
+    "importance": "medium"
+   },
+   {
+    "claim": "The <City> entries in Astronomicals.xml (Auckland, NewYork, ...) are location markers, not lights.",
+    "evidence": "Content\\Core\\Astronomicals.xml:2282-2300; KSAsource.cs:13711 'public class CityReference : LocationReference', :13955 [XmlArrayItem(\"City\", typeof(CityReference))].",
+    "status": "verified",
+    "importance": "low"
+   },
+   {
+    "claim": "The remembered mod is GEE (General Earth Enhancements). It is still on GitHub (not archived, GPL-3.0, created 2026-11-02, last push 2026-11-09, no releases). It is not installed locally.",
+    "evidence": "gh api repos/KarloDerEchte/KSA-GEE-General-Earth-Enhancements -> archived:false, license GPL-3.0, pushed_at 2026-11-09. README lists 'Night: lit windows, street lights in towns, and city lights visible from orbit', with settings NightLights/CityGlow/RegionalLights/GlobalLights. Not present in C:\\Users\\Oliver\\Documents\\My Games\\Kitten Space Agency\\mods or manifest.toml. https://github.com/KarloDerEchte/KSA-GEE-General-Earth-Enhancements",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "GEE does city lights without satellite night data. RegionalLights.cs turns OSM vector tiles (zoom 8 regional, zoom 4 global) into scattered glow points: a Gaussian core per place sized by importance, a 450 m grid over residential and commercial landuse, and 300 m (motorway) or 400 m (trunk/primary) strings along roads. GlowRenderer/GlowTechnique draw them as instanced sprites, thinned with distance while keeping total brightness. NightLights.cs adds real point lights near the camera, because 'the game's static object shader has no emissive term'. Its night ramp is t = clamp((0.03 - sunSine)/0.12) then smoothstep, so sun from about +1.7\u00b0 to -5.2\u00b0. It only fetches tiles on the night side, with a sun margin so they are ready before the terminator arrives under time warp.",
+    "evidence": "src/RegionalLights.cs (header doc comment; RequestAround sun-margin skip; place/landuse/transportation branches with spacing 450 m, 300/400 m), src/NightLights.cs (NightAt, comment on no emissive), src/GlowRenderer.cs header, all fetched via gh api. The code is GPL-3.0: borrow ideas, not code, unless EarthStream is GPL-compatible.",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "Anything added to Planet.frag's output is automatically dimmed along the view path by the atmosphere, and also by 2D clouds. The compose step is main.rgb * transmittance + inscatter.",
+    "evidence": "Shaders\\TransparenciesMsaa\\TransparencyMsaaCompose.glsl:17-38 (imageStore(mainImageColor, _inputColor.rgb * transmittance + inscatter)); called from Atmosphere\\Atmosphere.comp:613 and Clouds\\2DCloud.comp:369. The main image is a float format (r11f_g11f_b10f, per the comment at line 16), so HDR emissive values are fine.",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "Exposure is fixed: PbrExposure is hard-coded to 1 and TonemapExposure is a user setting (default 1.25), with no auto-exposure or eye adaptation. Physically scaled city radiance (about 1e-4 to 1e-5 of sunlit ground) would be invisible, so a user-tunable night gain is needed.",
+    "evidence": "KSAsource.cs:168711 'PbrExposure = 1f' in SetCameraUbo; :67996-67997 [TomlField(\"tonemapExposure\")] TonemapExposure = 1.25f; Planet.frag:291 lightColor *= global.camera.pbrExposure. The sunlit-vs-city ratio is my own radiometry estimate (sunlit albedo-0.2 ground is about 3e6 nW/cm\u00b2/sr in the DNB band; a city core is about 50-300 nW/cm\u00b2/sr).",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "The default bloom threshold is high (blurThreshold 5, with the kawase downsample testing dot(e,lum) < threshold*4). Only very bright cores would bloom, so a soft glow at distance is better done in the shader by adding a coarser texture level.",
+    "evidence": "KSAsource.cs:179382 'private float _blurThreshold = 5f'; Shaders\\PostProcess\\kawase_downsample_with_thresholds.comp:97.",
+    "status": "verified",
+    "importance": "medium"
+   },
+   {
+    "claim": "Terrain already receives the KSAStarbase pad floodlights as forward punctual lights (and does so in planet shadow). Near the pad, an emissive bake would double-count them, so it should fade out close up.",
+    "evidence": "Planet.frag:366 comment 'outside the sun shadow terms so these lights read in planet shadow' plus SampleForwardLights. KSAStarbaseLights.toml: 4 lamps on KSAStarbasePad_Prefab_BaseA, lenses 25 m above the slab, range 320 m, intensity 9000 (light = intensity/d\u00b2; full sun = 9, so full-sun level at about 32 m), inner/outer 40/66\u00b0, colour (1.0, 0.95, 0.86), glow 60, ramp from sun 8\u00b0 above to 0\u00b0.",
+    "status": "verified",
+    "importance": "medium"
+   },
+   {
+    "claim": "If Earth is ever drawn as a DistantSphere instead of the terrain renderer, Planet.frag lights would disappear. DistantSphere.frag samples cubemaps by local normal and has only a generic per-vertex inEmissive.",
+    "evidence": "Shaders\\DistantSphere.frag:16 (inEmissive), :65 texture(samplerCube(globalTextureCubes[material.diffuseTextureId]...), inLocalNormal), :157 outColor = color + color*inEmissive. When Earth switches to DistantSphere (e.g. seen from the Moon) is not verified.",
+    "status": "inferred",
+    "importance": "medium"
+   },
+   {
+    "claim": "NASA GIBS serves VIIRS_Night_Lights and VIIRS_Black_Marble (2012 and 2016, default 2016-01-01) as EPSG:4326 PNG tiles on the '500m' tile matrix set, with 512 px tiles. Level 7 is 160x80 tiles (81920x40960 px, about 488 m/px). VIIRS_Night_Lights is RGBA with the lights in alpha. No login is needed.",
+    "evidence": "Parsed https://gibs.earthdata.nasa.gov/wmts/epsg4326/best/1.0.0/WMTSCapabilities.xml (layer identifiers, Format image/png, TileMatrixSet 500m, Values 2012-01-01/P1Y and 2016-01-01/P1Y; 500m TMS TileWidth 512, level 7 = 160x80). Fetched .../VIIRS_Night_Lights/default/2016-01-01/500m/7/28/36.png -> HTTP 200, 91,911 bytes, 512x512 RGBA 8-bit, showing McAllen/Reynosa-Brownsville/Matamoros. Saturated, tone-mapped, 2016 vintage.",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "NASA Black Marble VNP46A4 (Collection 2) is a yearly composite on a 15 arc-second linear lat/lon grid in HDF5. Data from 2012 on. DOI 10.5067/VIIRS/VNP46A4.002. Openly shared without restriction under the EOSDIS Data Use and Citation Guidance (citation requested). Scripted download needs an Earthdata Login token.",
+    "evidence": "https://ladsweb.modaps.eosdis.nasa.gov/missions-and-measurements/products/VNP46A4 (HDF-EOS5, 28 datasets including All-angle/Near-nadir/Off-nadir snow-free composites, DOI); https://www.earthdata.nasa.gov/data/catalog/laads-vnp46a4-2-0 ('openly shared, without restriction'); LAADS archive wget instructions use an EDL token.",
+    "status": "verified",
+    "importance": "high"
+   },
+   {
+    "claim": "VNP46A4 v2 files are large: each 10\u00b0x10\u00b0 tile (2400x2400 px at 15\u2033) is 70-220 MB because it carries about 28 layers. A full year is roughly 540 files, about 50-70 GB, so only the lit land tiles and one layer (NearNadir_Composite_Snow_Free) should be kept.",
+    "evidence": "https://ladsweb.modaps.eosdis.nasa.gov/archive/allData/5200/VNP46A4/2023/001.json sample: h00v01 135,878,073 B; h05v02 219,240,373 B; h09v12 69,707,298 B. The product page says about 540 files and about 92 MB. 2400 px = 10\u00b0*3600/15 (arithmetic). The layer name and scale/fill values were not confirmed: the user guide PDF returned 403.",
+    "status": "inferred",
+    "importance": "medium"
+   },
+   {
+    "claim": "EOG VIIRS Nighttime Lights annual v2.2 is the latest annual product: 15\u2033 global GeoTIFF (EPSG:4326, gzipped), with average/average-masked/median etc. variants. EOG says 'Many of the VIIRS Nighttime Lights data are available under Creative Commons Attribution 4.0'. Cite EOG/Payne Institute and Elvidge et al. 2021. Downloading needs a free EOG account.",
+    "evidence": "https://eogdata.mines.edu/products/vnl/ (quoted licence sentence, file variants, v2.2 latest). https://eogdata.mines.edu/nighttime_light/annual/v22/2023/ returns 302 to eogauth.mines.edu OpenID login. File sizes are not published, and the licence wording for this specific annual product is 'many', not explicit. The Earth Engine catalog calls the v2.2 data public domain.",
+    "status": "verified",
+    "importance": "medium"
+   },
+   {
+    "claim": "NASA Earth at Night (Black Marble) 2016/2012 flat maps come as 0.1\u00b0 (3600x1800), 3 km (13500x6750, 61 MB GeoTIFF) and 500 m in 8 tiles A1-D2 of 21600x21600 (about 163-480 MB each), in colour and grayscale. They are tone-mapped visual products, not radiance.",
+    "evidence": "https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps (file list, URL pattern .../imagerecords/144000/144897/ for 2016 grayscale, BlackMarble_2016_{tile}_geo_gray.tif); sizes from the Visible Earth listing via search. Above the 20 MB download cap, so not fetched.",
+    "status": "verified",
+    "importance": "low"
+   },
+   {
+    "claim": "GHSL GHS-BUILT-S R2023A (10 m, 2018 epoch, from Sentinel-2) is CC BY 4.0 and is a good global close-range mask for spreading 500 m radiance onto actual built-up pixels. OSM roads, buildings and landuse (ODbL) add street-light structure. A rendered raster counts as a Produced Work under ODbL and needs '\u00a9 OpenStreetMap contributors' attribution.",
+    "evidence": "JRC GHSL Data Package 2023 / data.jrc.ec.europa.eu (CC BY 4.0); https://jeodpp.jrc.ec.europa.eu/ftp/jrc-opendata/GHSL/GHS_BUILT_S_GLOBE_R2023A/ (GHS_BUILT_S_E2018_GLOBE_R2023A_54009_10). The ODbL Produced Work reading is mine.",
+    "status": "inferred",
+    "importance": "medium"
+   },
+   {
+    "claim": "Sizes for a one-channel BC4 night-radiance pyramid (0.5 byte per pixel, mips +33%): 15\u2033/500 m global 86400x43200 = 1.87 GB (2.49 GB with mips); 75\u00b0N-65\u00b0S only 86400x33600 = 1.45 GB (1.94 GB); 1 km = 0.47 GB (0.62 GB); 2 km = 117 MB (156 MB); 4 km = 29 MB (39 MB). Leaving out all-zero pages should cut the 500 m pyramid to roughly 0.5-0.75 GB. A Starbase patch of 8x6 km at 2 m is 6 MB (8 MB with mips). BC5 or BC6H (colour or true HDR) doubles everything.",
+    "evidence": "Arithmetic from the grid sizes. The lit-page fraction (about 20-30%) is an estimate, not measured.",
+    "status": "inferred",
+    "importance": "high"
+   },
+   {
+    "claim": "EarthStream is at the initial-commit stage: a README only, with no night-lights code or design yet.",
+    "evidence": "C:\\Users\\Oliver\\Code\\KSA-EarthStream: README.md (bulk data in D:\\KSAData), git log '7191981 Initial commit', grep for night/citylight/black marble finds nothing.",
+    "status": "verified",
+    "importance": "low"
+   }
+  ],
+  "recommended_design": "DATA PIPELINE (offline tool, outputs to D:\\KSAData)\n1. Base radiance: VNP46A4 NearNadir (or AllAngle) _Composite_Snow_Free for the latest year, in nW/cm\u00b2/sr. Download only the lit land tiles (needs an Earthdata token) and extract that one layer. Alternative with a smaller download: the EOG VNL v2.2 average_masked single GeoTIFF (free account, CC BY 4.0, already has background noise removed). Prototype path with no login: GIBS VIIRS_Night_Lights 2016 at 500m level 7 (alpha channel = lights, 8-bit tone-mapped; undo the curve roughly, or treat it as artistic). Credit 'NASA Black Marble / VIIRS' (plus EOG if used).\n2. Close range (optional, for the levels finer than 500 m near cities): dasymetric downscaling. Build a fine pattern P at about 30-60 m from GHSL built-up 10 m (CC BY 4.0) plus OSM roads weighted by class (motorway 1.0, trunk/primary 0.8, secondary 0.6, tertiary 0.45, residential 0.3, service 0.15, unlit tracks 0) and buildings weighted by footprint \u00d7 landuse (commercial/retail 1.0, industrial 0.7, residential 0.35). Then scale P inside each 500 m cell so its box-filtered mean equals the VIIRS value. Energy is conserved, so close views add detail without changing what orbit sees. Credit '\u00a9 OpenStreetMap contributors' for the raster.\n3. Starbase patch at 1-2 m:\n   - Lit roofs, walls and aprons from EarthStream's generated building footprints, by use (high-bay production tents and Starfactory bright, housing dim; Highway 4 unlit).\n   - A far-field bake of the four pad floodlights from KSAStarbaseLights.toml: ground irradiance = intensity/d\u00b2 inside the 40/66\u00b0 cone from lenses 25 m up, \u00d7 albedo, plus the tower lit face as a footprint.\n   - Scale the total against the VIIRS pixels around 25.99N 97.16W so the patch agrees with the global layer. Give pad floodlights their own gain: they reach full-sun level at about 32 m, roughly 100x brighter than real relative to the sun.\n4. Encoding: compute mips in LINEAR radiance (box filter, energy-preserving), then encode v = log2(1 + L/L0) / log2(1 + Lmax/L0), with L0 \u2248 0.5 and Lmax \u2248 1000 (gas flares clipped). Store as BC4 UNORM in the same tile and page layout as the imagery (e.g. 256 px + border). Omit all-zero pages: the page table marks them as constant black with no fetch. Optional colour channel: BC5 with G = LED fraction (heuristic by region or landuse), mixing sodium (1.0, 0.6, 0.25) and LED (1.0, 0.9, 0.8).\n\nSTREAMING\n- Use a separate BC4 physical pool (texture array) and a separate page table. Use the same tile IDs and quadtree as the imagery, but the lights pyramid stops at a coarser max level (500 m global; finer only in synthesised or Starbase regions). The shader clamps the level to the deepest one that exists. A BC4 page of 260\u00b2 is about 34 KB, so 1024 pages is about 34 MB.\n- Keep a 4 km (39 MB) or 2 km (156 MB) global base level always loaded. It covers orbit views and terminator sweeps under time warp, and is the fallback for misses.\n- Request only on the night side: the feedback pass writes lights requests only where the fade-in factor is above 0, so the day side costs nothing. For trajectory prefetch, run the same ground-track and horizon prediction as the imagery, but only for predicted times when sun elevation is below about +6\u00b0 at the tile. Use a larger lead under warp (Earth turns 15\u00b0/h), like GEE's early terminator margin.\n- Fade newly loaded pages in over about 0.3 s (a per-page fade in the page table, or a resident-since stamp) so they don't pop. Blend between the two nearest levels by fractional LOD exactly as for the imagery.\n\nSHADER (EarthStream Planet.frag override, insert after line 368)\n- sunSine = dot(normalize(inWorldPosition.xyz - global.lighting.planetPosition.xyz), directionToSun). Compute it yourself, because zenithDirection only exists inside the useAtmosphereLighting branch (line 310).\n- night = smoothstep(0.05, -0.10, sunSine), i.e. sun from about +3\u00b0 to -6\u00b0 (civil twilight). Optionally dim about 20% after local midnight.\n- L = L0*(exp2(v*K)-1) from SampleNightPages(dir, lod). Halo: Lg from the same function at lod+3, weighted by how many screen pixels one texel covers (strong from orbit, near zero up close). This replaces bloom, which only starts at threshold 5.\n- finalColor.rgb += night * nightGain * tint * (L + haloW*Lg). There is no auto-exposure (PbrExposure = 1), so nightGain is a setting, roughly 0.004-0.01 so a 100 nW city core lands near 0.4-1.0 linear before the tonemap.\n- Do not multiply by sun shadows or by atmosphere transmittance in Planet.frag: the atmosphere and 2D-cloud compose passes already apply view-path transmittance (verified).\n- Close-range sparkle: only once a texel covers less than about 50 m, use a world-anchored hash (fixed 20-25 m cells) times the dasymetric pattern so it doesn't shimmer.\n- Starbase: fade the baked pad-light footprint out within about 1-2 km of the camera, where the real forward lights from KSAStarbase.dll take over (Planet.frag:366).\n- Distant view: also patch DistantSphere.frag with a small 6x1024\u00b2 BC4 night cubemap (about 4 MB) so lights stay visible if Earth is drawn as a distant sphere.\n- Coexistence: detect GEE and turn off either its CityGlow or EarthStream lights to avoid doubling up.\n\nSOURCE RECOMMENDATION\n- Ship: VNP46A4 (NASA, open, cite DOI) or EOG VNL v2.2 masked (CC BY 4.0), plus GHSL (CC BY 4.0) and OSM (ODbL attribution) for detail.\n- Prototype: GIBS VIIRS_Night_Lights 2016.\n- Avoid: DMSP-OLS (30\u2033, 6-bit saturating, ends 2013) and Sentinel-2/Landsat (no night imaging).",
+  "risks": [
+   "No auto-exposure (PbrExposure fixed at 1, KSAsource.cs:168711): any physically scaled night layer is invisible without an artistic gain. The gain that looks right from orbit may look too bright low over a city, so the gain may need to depend on altitude.",
+   "Mixing the real pad floodlights (intensity 9000 = full sun at about 32 m) with VIIRS-calibrated cities gives inconsistent brightness: Starbase would blaze about 100x brighter than real relative to cities unless it gets a separate gain.",
+   "VIIRS has about 750 m footprint blooming and saturates in some products. The GIBS and Earth at Night tiles are 8-bit tone-mapped and clip city cores, so they are fine for looks but not physically linear.",
+   "Sampling and filtering in log space then decoding is slightly biased compared with linear filtering. Mips must be built in linear space or cities dim or brighten as the LOD changes from orbit.",
+   "VNP46A4 v2 tiles are 70-220 MB each (about 50-70 GB a year) and need an Earthdata token. The EOG download needs an account. Both are well over the 20 MB research download cap, so no data was downloaded.",
+   "The EOG annual licence is only stated as 'many ... CC BY 4.0' on the product page, and other catalogues call it public domain. Confirm from the v2.2 readme before shipping.",
+   "GEE is GPL-3.0: EarthStream must not copy its code unless it is GPL-compatible. Running both mods doubles the city lights.",
+   "DistantSphere path: if Earth is drawn by DistantSphere.frag, terrain-shader lights vanish unless that shader is patched too.",
+   "Lights over water (oil platforms, fishing fleets, ships) would be hidden by the ocean surface (Planet.frag returns early around line 96 where the ocean hides the terrain) unless the ocean shader also gets an emissive term.",
+   "Under heavy time warp the terminator sweeps fast. Without the always-loaded coarse base level, freshly dark regions would show missing or blurry lights while fine pages load."
+  ],
+  "open_questions": [
+   "What is EarthStream's level and tile scheme (projection, page size, page-table format)? It decides whether the lights get their own page table or extra bits in the imagery entry, and which level index 500 m maps to.",
+   "Does EarthStream use GPU feedback-buffer requests or CPU-side selection? Night-only requests depend on it.",
+   "When does KSA switch Earth to the DistantSphere renderer (e.g. from lunar distance)? If it does, the DistantSphere.frag night cubemap is needed.",
+   "Should lights carry colour (BC5 or BC6H, double the size) or use one tint plus hash variation?",
+   "Should the night layer be physically calibrated (radiance x gain) or artistically graded? It matters for how Starbase's pad lights relate to cities.",
+   "Is GEE still distributed through forum or SpaceDock listings? Only the GitHub repo was confirmed, and 'may have been removed' may refer to a listing that is gone or to your local uninstall.",
+   "Which year's composite: latest VNP46A4 (2023/2024) for current Starbase-area lighting, or 2016 GIBS for a no-login start?"
+  ]
+ },
+ "verify:engine-night": {
+  "verdicts": [
+   {
+    "claim": "Planet.frag has no night-lights/emissive term. finalColor = lightColor*selfShadowFactor*combinedShadowFactor + environmentLighting*ao + punctualLighting (Planet.frag:368), then outColor (:417).",
+    "verdict": "confirmed",
+    "correction": "Re-read Planet.frag:280-417 myself. The grep for night|emissi|citylight|glow|luminance over Planet.frag, Common/Planet.glsl and Common/Lighting.glsl returns only Lighting.glsl:13 EMISSIVE_MULTIPLIER, plus a comment at :395 that uses the word 'luminance'. VERIFIED."
+   },
+   {
+    "claim": "Night-side composition: sun term killed by transmittanceToSun, selfShadowFactor and the shadow prepass; ambient LUT scaled by selfShadowFactor*sunColor; punctual lights added outside the shadow terms; pbrExposure hard-coded to 1.0.",
+    "verdict": "confirmed",
+    "correction": "Planet.frag:291-366 matches line for line. KSAsource.cs:168711 sets PbrExposure = 1f. Ring shadow multiplies combinedShadowFactor and environmentLighting only (:359-360), so an added night term placed at :368 escapes it. VERIFIED."
+   },
+   {
+    "claim": "Atmosphere and clouds are composited after Planet.frag as color*transmittance + inscatter on the HDR main image, so a night term written in Planet.frag gets aerial-perspective and cloud attenuation for free.",
+    "verdict": "confirmed",
+    "correction": "TransparencyMsaaCompose.glsl:22-25 and Atmosphere.comp:609-613 confirmed (inscatter*sunColor + aurora, then CompositeTransparencies). I did not check the MSAA branch body (msaaSpecialization != 0). VERIFIED for the non-MSAA path, INFERRED for MSAA."
+   },
+   {
+    "claim": "No auto-exposure. TonemapExposure is a fixed setting (default 1.25). Bloom has a global blur mix of 0.1 plus a threshold bloom at luminance 3.",
+    "verdict": "confirmed",
+    "correction": "KSAsource.cs:67996-67997 confirmed. Grepping for AutoExposure|EyeAdapt|histogram finds only ImGui/profiler histograms. Bloom fields confirmed: _blurScalar 0.1, _blurOriginalScalar 0.85, _blurThreshold 3, _blurThresholdScalar 0.34. Note that the global bloom also scales the original image by 0.85, so it redistributes energy rather than purely adding. VERIFIED."
+   },
+   {
+    "claim": "DistantSphere inEmissive is not from XML. It comes from SpriteSphereBlend(pixelDiameter).sphereEmission*2, it is multiplicative (color + color*inEmissive), and the distant night side is black.",
+    "verdict": "confirmed",
+    "correction": "KSAsource.cs:183846/183858 and :234922-234926 (spriteEnd 4, emissionEnd 6) and DistantSphere.frag:156-157 confirmed. VERIFIED."
+   },
+   {
+    "claim": "Earth is drawn by PlanetRenderer only when it is the camera's effective nearby celestial. Otherwise it is drawn by DistantSphere when more than 2 px across.",
+    "verdict": "confirmed",
+    "correction": "The skip of effectiveNearbyCelestial == orbiter and `num3 > 2.0 && staticCelestial != null` are present near KSAsource.cs:235007-235029. The shader refs are confirmed (DistantSphereVert/Frag; PlanetRenderer uses ModLibrary.Get<ShaderReference> for both tess and non-tess). The exact SOI boundary behaviour is still INFERRED, as the finding states."
+   },
+   {
+    "claim": "Terrain uses only the forward list (FORWARD_LIGHTS_ONLY), capped at 16. The main clustered viewport picks 8, ranked by Intensity*Range\u00b2/dist\u00b2. Terrain response is diffuse-only and unshadowed. Meshes get clustered lighting with MaxLights 1024 and up to 64 shadow casters. Lights are re-submitted each frame.",
+    "verdict": "confirmed",
+    "correction": "WriteForwardLights (KSAsource.cs:341284-341329), CreateLightInstance (:341245-341269), MaxLights=1024 (:340622), int.Min(shadow slots,64) (:340688) and PunctualLighting.glsl:51-80 are all confirmed. One nuance the finding omits: the forward collection accepts only the FIRST 256 lights submitted per viewport (`if (nativeList.Count < 256)`), so ranking happens only among those. Submission order therefore matters once many lights exist. VERIFIED."
+   },
+   {
+    "claim": "StaticObject.frag declares emissiveTextureIndex but never uses it.",
+    "verdict": "confirmed",
+    "correction": "The only 'emissi' match in Mesh/StaticObject.frag is line 51 (struct field). VERIFIED."
+   },
+   {
+    "claim": "UboPlanet / CelestialTemplate / body XML have no night or emissive field. No night texture ships with the game.",
+    "verdict": "confirmed",
+    "correction": "Not re-read field by field. It is consistent with the grep results and with DefaultAssets.xml:160 having a single PlanetFrag entry. I accept the earlier line citations. VERIFIED (spot-check level)."
+   },
+   {
+    "claim": "The mod Oliver remembers is GEE (KarloDerEchte). It is not removed (repo unarchived, pushed 2026-11-09, v0.3.0), it is listed in content-index with no delisting, and it is not installed.",
+    "verdict": "confirmed",
+    "correction": "gh api returns archived=false, pushed_at 2026-11-09T15:00:13Z, latest release v0.3.0 (2026-11-09T15:00:16Z). index-status.toml delists only SillyFighterIII, PodRacer and MacOSMoltenPatcher. The GEE.toml abstract mentions 'city lights at night'. The mods folder has no GEE. VERIFIED."
+   },
+   {
+    "claim": "GEE patches Planet.frag source text through a Harmony transpiler on RenderCore.ShaderModuleUtils.FromFile (4-arg), replacing File.ReadAllBytes with its own ReadShader.",
+    "verdict": "confirmed",
+    "correction": "Confirmed in scratchpad gee/ShaderPatch.cs:35-48 and 66-86, and RenderCore ShaderModuleUtils.cs:86 calls File.ReadAllBytes(filePath). ReadShader also patches GroundClutter, TerrainMesh PrepareModifiers/FinalizeModifiers, Ocean.frag, PostProcess/composite.frag (a 'colour grade' via PostFx.Patch) and StaticObject.vert. The composite.frag colour grade will change how any night radiance looks after tonemapping. VERIFIED."
+   },
+   {
+    "claim": "KittenExtensionsContinued/XPathPatch v0.5.3 is unusable on 2026.12.7.6067 (its target methods don't exist) and is disabled in the manifest.",
+    "verdict": "confirmed",
+    "correction": "manifest.toml:21-23 has id KittenExtensionsContinued, enabled = false. Grepping KSAsource.cs for LoadAssetBundles|LoadPlanetMeshes|PrepareSystems|class XmlLoader finds nothing, and KSAsource.version.txt = 2026.12.7.6067. I did not re-read the decompiled XmlLoaderPatch.cs. VERIFIED."
+   },
+   {
+    "claim": "Native `<Shader Id=\"PlanetFrag\" Modify=\"Patch\" Path=\"...\"/>` works. The merged row keeps the defining (Core) mod, so Path resolves against Content/Core, and #includes resolve relative to the requesting file only.",
+    "verdict": "confirmed",
+    "correction": "Confirmed in IndexRow (KSAsource.cs:35511-35594): verbs Patch/Replace/Remove/*IfExists. Patch rejects only Parent and Abstract attributes (ReportMisusedOnPatch :35682), so Path is allowed. ToFlatRow uses ContentStamps.Read(entry.Defining).Mod (:35629-35642), RegisterRows sets serializedId.Mod from flatRow.Mod (:34688-34690), and Mod.GetPath = Path.Combine(DirectoryPath, localPath). ShaderReference.Compile requires File.Exists(ModPath) and then calls ShaderModuleUtils.FromFile(device, ModPath, ...). The include resolver is cb.cs:253 Utf8.Path.Combine(GetDirectoryName(requestingSource), source). Refinement: because this is Path.Combine, an absolute #include path also works, so a relocated shader could #include Core files by absolute path, though that is machine-specific. VERIFIED."
+   },
+   {
+    "claim": "Recommended placement: add nightLights after punctualLighting at Planet.frag:368, outside lightColor, ao and the ring-shadow multiply. Do not hand-apply atmosphere attenuation.",
+    "verdict": "confirmed",
+    "correction": "Consistent with the code as read. The nearest stock analogue is punctualLighting, which is deliberately added outside the shadow terms (comment at :365). INFERRED design, sound."
+   }
+  ],
+  "missed": [
+   "Oliver's own KSAStarship already submits punctual pad lights: C:\\Users\\Oliver\\Code\\KSAStarship\\src\\KSAStarbase\\Lights\\PadLightFeature.cs:121-124 calls Program.LightSystem.CreateLightInstance(Light.CreateSpotLight(...)), including a second 'glow' spot light per lamp. It was deployed recently (mods\\backup-before-pad-floodlights-deploy-20261210). This is direct prior art for the Starbase hero lights. It already competes for the 8-slot terrain forward budget, so EarthStream street or Starbase lights would share and steal slots from it. Any design should reuse or coordinate with PadLightFeature rather than add a second light submitter.",
+   "The forward-light candidate collection takes only the first 256 lights submitted per viewport (KSAsource.cs CreateLightInstance `if (nativeList.Count < 256)`). The Intensity*Range\u00b2/dist\u00b2 ranking runs only over those, so mass-submitting city or street lights can starve engine, exhaust and pad lights out of terrain lighting entirely, depending on submission order. This is not just rank flicker.",
+   "GEE's ShaderPatch also rewrites PostProcess/composite.frag (a colour grade via PostFx.Patch) and Water/Ocean.frag. With GEE installed, the tonemapped look of any EarthStream night radiance changes, and an EarthStream composite or ocean patch would collide too. The GEE conflict covers more than Planet.frag.",
+   "#include resolution uses Path.Combine, so absolute include paths work. A native Modify=\"Patch\" relocated shader could reference Core includes by absolute path instead of copying them, but this hard-codes the install path (e.g. C:\\Program Files\\Ahwoo\\...) into shipped XML or GLSL and is not portable. In practice that strengthens the case for the compile-time text patch (option 1).",
+   "Global bloom also scales the original image (_blurOriginalScalar 0.85, _blurThresholdOriginalScalar 1), so the 'free halo' is an energy redistribution. Calibration targets should be checked against the post-bloom result, not the raw HDR value."
+  ]
+ },
+ "verify:mod-hunt": {
+  "verdicts": [
+   {
+    "claim": "GEE - General Earth Enhancements (KarloDerEchte) is the KSA mod that adds Earth city lights, and it is still published, not removed.",
+    "verdict": "confirmed",
+    "correction": "Re-verified with the GitHub API: archived=false, created 2026-11-02, pushed 2026-11-09, GPL-3.0, 0 open issues, 8 releases up to v0.3.0 (GEE-0.3.0.zip, 54,675,035 bytes). README.md:22 has the night feature line. The forum thread #1527 is live: started Nov 2 2026 by 'Karlo', 1 reply ('Great Mod!'), says 'StarMap 0.4.8 or newer' and names no game version. KSAModding/content-index listings/GEE.toml exists. index-status.toml delists only SillyFighterIII, PodRacer and MacOSMoltenPatcher. The listing also says the mod was 'programmed entirely by Claude'."
+   },
+   {
+    "claim": "GEE was never on SpaceDock and is not installed locally. It may not work on the current build (6067).",
+    "verdict": "partly",
+    "correction": "The facts check out. GEE is not on spacedock.info/ksa/browse/new page 1, there is no GEE folder or manifest.toml entry, and there is no 'GEE' or 'shader patch installed' line anywhere in Documents/My Games/Kitten Space Agency/logs, so Oliver probably never ran it here. The compatibility doubt is weaker than stated, though. Both of GEE's Planet.frag anchors still appear exactly once in the 6067 Planet.frag (dated Dec 11): line 82 '#include \"../Common/RingShadows.glsl\"' and line 263 '    vec3 surfaceColor = blendedDiffuse.xyz;'. GEE normalises CRLF before matching. Every API it uses also still exists in the current binaries: BindlessTextureLibrary._emptyTexture, AddTexture(VkImageView) and SetTexture(int, VkImageView) in Planet.Render.Core.dll; StaticObjectRenderer.WriteCommandsBlended (KSAsource.cs:172376); LightSystem.CreateLightInstance (341245); Light.CreatePointLight (342970); uboPlanet.radius (Common/Planet.glsl:46). INFERRED: it is likely still compatible, but this is untested."
+   },
+   {
+    "claim": "GEE's city lights are procedural additive sprites built from OpenFreeMap vector tiles, not a texture or an emissive term in Planet.frag.",
+    "verdict": "confirmed",
+    "correction": "All numbers re-checked in the source. RegionalZoom=8 and GlobalZoom=4 (RegionalLights.cs:17-18). City radius is clamp(30*exp(-rank/8), 2, 20) km (line 404). Landuse lights are spaced 450 m and motorway/other road lights 300/400 m. Day-side tiles are skipped with a sun dot test (around lines 190-195). MaxSprites=400_000, MIN_RADIUS_PX=1.5, BlendAdditive with ReverseZDepthStencil.DepthTestNoWrite (GlowTechnique.cs:40,50,62). _thinPixels adapts between 1.5 and 32 (GlowRenderer.cs:28,230). NightAt is smoothstep(clamp((0.03-s)/0.12)) (NightLights.cs:39-40). Point lights go through Program.LightSystem.CreateLightInstance(Light.CreatePointLight(...)) (line 84). The draw happens in a postfix on StaticObjectRenderer.WriteCommandsBlended (Patches.cs:25,189)."
+   },
+   {
+    "claim": "GEE patches stock shaders with a Harmony transpiler on RenderCore.ShaderModuleUtils.FromFile that swaps File.ReadAllBytes. Planet.frag reads a satellite texture array plus a page-table texture through reserved bindless handles.",
+    "verdict": "confirmed",
+    "correction": "The open sub-point is now settled. ShaderModuleUtils lives in Planet.Render.Core.dll (namespace RenderCore), not in a separate RenderCore assembly. Decompiling the current DLL shows FromFile(Device, string, out VkShaderStageFlags, CompileOptions?) starting with 'byte[] array = File.ReadAllBytes(filePath);', so the hook works on 6067. One caveat was missed: #include files are resolved natively. RenderCore.Shaders.ShaderCompilerResolve.Resolve calls ShaderC.Callbacks.Resolve, an unmanaged function pointer, and does not read through ReadAllBytes. Included files such as Common/Planet.glsl therefore cannot be text-patched by this hook; only top-level stage files (.frag, .vert, .comp) can. GroundTint details also check out: AddTexture(blank.VkImageView) x2 (lines 80-81), SetTexture (238-239), Magic 12345, Width=16 and Height=1+10*16=161, R32G32B32A32SFloat, the no-loops comment (lines 19-20), and Satellite.cs:198/203/413 (256 px, 512 layers, R8G8B8A8UNorm, EOX s2cloudless_3857). One nuance was left out: GEE's Planet.frag patch does not replace albedo. Its comment says 'The colour comes from the photo; the brightness stays the game's', so it is a hue and contrast transfer that keeps the game's luminance and lighting."
+   },
+   {
+    "claim": "Stock KSA has no Earth night-light texture and no emissive term on the planet surface.",
+    "verdict": "confirmed",
+    "correction": "Re-grepped. Shaders/Planet and Common/Planet.glsl have no emissive, nightlight or citylight hits. The emissive textures in Content/Core/Textures are part and IVA atlases only (for example CoreCommandA_TextureAtlas_Emissive.ktx2 and T_LightPack_2_Emissive_Cold.ktx2). EarthSystem.xml has no night or emissive hits. In Astronomicals.xml the hits are only a Venus nightside comment (line 240) and a ring-brightness comment (line 5577)."
+   },
+   {
+    "claim": "Rhen's Moonlight (MIT, 2026-12-08) adds moonlight, starlight and a 3x 'night eyes' boost by editing one line of the mesh light shader in memory. It adds no city lights.",
+    "verdict": "confirmed",
+    "correction": "Repo created 2026-12-08, MIT, not archived. The README rows for 'Night eyes ... brighter (3 times)' and 'Shader line ... src/ShaderFix.cs' were confirmed."
+   },
+   {
+    "claim": "No other KSA city-lights or Earth night-texture mod exists, removed or otherwise.",
+    "verdict": "partly",
+    "correction": "The gaps in the earlier search are now closed. Ahwoo Mod Releases pages 4-6 have no city-lights, night or Earth-texture thread; the nearest is 'Polar Earth' (Nov 14 2025, Celestial), plus ShaderExtensions and MPFX. GitHub repo searches for 'KSA city lights', 'KSA night lights', 'kitten space agency night', 'KSA earth lights' and 'KSA blackmarble' returned nothing. The content-index has 63 listings with no other lights mod, and its commit messages show no removals other than the three delistings. Web search found only KSP/KSP2/Celestia/Orbiter results; SpaceDock 'Celestial Glow' is a KSP2 ambient-light mod. Discord was still not checked, so 'nothing else exists' remains inferred."
+   },
+   {
+    "claim": "Recommended design point 3: ShaderExtensions' <ShaderEx> on KittenExtensions Continued is a data-driven alternative, and KXC is already in Oliver's mods folder.",
+    "verdict": "partly",
+    "correction": "KXC is present in mods/, but Documents/My Games/Kitten Space Agency/manifest.toml has 'id = \"KittenExtensionsContinued\" enabled = false'. Oliver would have to enable it before this route works."
+   }
+  ],
+  "missed": [
+   "The shader-hook route can only text-patch top-level stage files (.frag, .vert, .comp), not includes such as Common/Planet.glsl, Common/RingShadows.glsl or Lighting/*. RenderCore.ShaderModuleUtils.FromFile (Planet.Render.Core.dll, decompiled) reads only the top-level file with File.ReadAllBytes. #includes are resolved by the native shaderc callback: ShaderCompilerResolve.Resolve calls ShaderC.Callbacks.Resolve through an unmanaged function pointer. Any EarthStream night or emissive term must therefore be injected into Planet.frag's own text, or the include content must be inlined into it. VERIFIED (ilspycmd on the installed Planet.Render.Core.dll).",
+   "GEE is probably still compatible with 2026.12.7.6067. Both of its Planet.frag anchors are present exactly once (Planet.frag:82 and :263), and every engine API it uses still exists with matching signatures. The original risk statement overstates the anchor-mismatch risk. INFERRED: no runtime test has been done.",
+   "Clash warning: EarthStream would put its Planet.frag patch through the same FromFile hook and on the same anchor lines (82 RingShadows include, 263 surfaceColor) that GEE uses. If both mods are installed, the second one to patch sees GEE's text already inserted. Because GEE's transpiler swaps the call operand, the two Harmony transpilers stack in priority order. EarthStream should pick anchors that are still present after GEE has patched, or detect GEE's '// ---- GEE' marker (GroundTint.cs:280).",
+   "GEE takes only hue and contrast from the imagery and keeps the game's luminance ('The colour comes from the photo; the brightness stays the game's', GroundTint.cs:20-21). That is a deliberate choice so the stock lighting still fits. EarthStream should decide whether to replace albedo or transfer colour; replacing albedo may clash with the stock lighting.",
+   "The bindless texture library is created with a capacity of 1024 slots (KSAsource.cs:168141, new BindlessTextureLibrary(_renderer, 1024, ...)). EarthStream's page pool should use a texture array behind one handle, as GEE does, not one handle per page.",
+   "KittenExtensionsContinued is disabled in manifest.toml. The ShaderExtensions/XPathPatch route needs it enabled first.",
+   "There is no trace of GEE in Oliver's game logs, so he probably saw it on the forum or content index rather than running it. The release zip is 54.7 MB, over the 20 MB download limit for this research, so the source was read through the GitHub contents API instead.",
+   "The content-index GEE listing says the mod was 'programmed entirely by Claude' and describes it as a hobby project with rough edges. This is useful context on its maturity and support expectations."
+  ]
+ },
+ "verify:lights-data-design": {
+  "verdicts": [
+   {
+    "claim": "Stock Planet.frag has no emissive or night term. finalColor = lightColor*self*combined + env*ao + punctual (366-368). Shader 'night' hits are only in Airglow/Aurora.",
+    "verdict": "confirmed",
+    "correction": "Verified at Planet.frag:365-368. zenithDirection exists only inside the useAtmosphereLighting branch (around line 305), so the lights code must compute sunSine itself, as the design says."
+   },
+   {
+    "claim": "The Aurora/Airglow night ramp is smoothstep(0.05, -0.25, cosSunZenith).",
+    "verdict": "confirmed",
+    "correction": "Aurora.glsl:25-26 and :83-85, Airglow.glsl:69."
+   },
+   {
+    "claim": "The <City> entries are location markers (CityReference : LocationReference).",
+    "verdict": "confirmed"
+   },
+   {
+    "claim": "The remembered mod is GEE. The repo is live, not archived, GPL-3.0, created 2026-11-02, last push 2026-11-09, NO releases. It is not installed locally.",
+    "verdict": "partly",
+    "correction": "The repo metadata is right (archived:false, GPL-3.0, pushed 2026-11-09T15:00:13Z), and nothing called GEE is in the mods folder or the KSA user folder. 'No releases' is wrong: gh api .../releases returns 8, including v0.3.0 (non-prerelease, 2026-11-09, GEE-0.3.0.zip 54.7 MB) and v0.2.2, v0.2.1, v0.2.0, v0.1.0. It is installable from the Releases page now."
+   },
+   {
+    "claim": "GEE builds city lights from OSM vector tiles (zoom 8 regional, zoom 4 global): Gaussian place cores, a 450 m landuse grid, 300/400 m road strings, instanced glow sprites, near-camera point lights because there is no emissive term, night ramp clamp((0.03-sunSine)/0.12), night-side-only fetch with a sun margin.",
+    "verdict": "confirmed",
+    "correction": "RegionalLights.cs:8-18, 162-194, 423, 437, 463 and NightLights.cs:9, 39. The spacings are multiplied by Coarseness(zoom) = 2^(8-zoom), so the zoom-4 global set uses 16x wider spacing (7.2 km grid, 4.8/6.4 km road strings). 'GEE does not use a terrain emissive layer' holds for its lights, but GEE does text-patch Planet.frag (see misses)."
+   },
+   {
+    "claim": "Output of Planet.frag is automatically dimmed by the atmosphere and 2D clouds (main.rgb*transmittance + inscatter). The main image is r11f_g11f_b10f.",
+    "verdict": "confirmed",
+    "correction": "TransparencyMsaaCompose.glsl:17-38 is a macro, CompositeTransparencies. It is called at Atmosphere.comp:613 and 2DCloud.comp:369, and also by UpscaleCloud, 2dRings, volumetric rings and exhaust compose. So volumetric clouds dim the lights too. That the atmosphere transmittance is the camera-to-surface path is inferred from usage."
+   },
+   {
+    "claim": "PbrExposure is hard-coded to 1 and TonemapExposure defaults to 1.25. There is no auto-exposure, so a user night gain is needed.",
+    "verdict": "confirmed",
+    "correction": "KSAsource.cs:168711 is the only PbrExposure assignment, and :67996-67997 is TonemapExposure. A grep for AutoExposure or EyeAdapt finds nothing. The radiometric ratio is the author's own estimate."
+   },
+   {
+    "claim": "The bloom threshold is 5 (kawase tests dot(e,lum) < threshold*4), so only very bright cores bloom.",
+    "verdict": "partly",
+    "correction": "_blurThreshold = 5 at 179382 and 185767 is right. A third bloom path (the threshold gaussian/kawase pair at KSAsource.cs:186282) defaults to 3 and can be tuned in ImGui (0-20). The conclusion still holds."
+   },
+   {
+    "claim": "The KSAStarbase pad floodlights already light terrain as forward lights: 4 lamps, 25 m, range 320, intensity 9000 (full sun at about 32 m), cone 40/66\u00b0, colour (1, 0.95, 0.86), glow 60, ramp 8\u00b0 to 0\u00b0.",
+    "verdict": "confirmed",
+    "correction": "KSAStarbaseLights.toml matches. sqrt(9000/9) = 31.6 m. Planet.frag:365-366 adds SampleForwardLights outside the shadow terms."
+   },
+   {
+    "claim": "If Earth is drawn as a DistantSphere the lights vanish. DistantSphere.frag has only a generic per-vertex inEmissive. When it switches is not verified.",
+    "verdict": "partly",
+    "correction": "The switch is now verified: KSAsource.cs:235006-235031 sets RenderSphereThisFrame for every StaticCelestial that is not camera.GetEffectiveNearbyCelestial() and is over 2 px on screen. So Earth seen from the Moon or deep space is a DistantSphere. Also, DistantSphere.frag:157 is outColor = color + color*inEmissive, which only scales lit colour. It gives exactly zero on the night side, so a night cubemap term would need a real shader patch, not the existing emissive."
+   },
+   {
+    "claim": "GIBS serves VIIRS_Night_Lights and VIIRS_Black_Marble (2012, 2016, default 2016) as PNG on the 500m TMS. Level 7 is 160x80 tiles of 512 px. The tile .../500m/7/28/36.png is 91,911 B, 512x512 RGBA. No login.",
+    "verdict": "confirmed",
+    "correction": "Verified from the capabilities and a fresh fetch (HTTP 200, 91,911 B, 512x512 colour type 6). The working REST path is https://gibs.earthdata.nasa.gov/wmts/epsg4326/best/VIIRS_Night_Lights/default/2016-01-01/500m/7/28/36.png. Inserting '1.0.0/' returns 400 'LAYER does not exist'. RGB is also non-zero (grey, R=G=B), not only alpha. The Starbase pixel (25.997N, 97.157W) is (0,0,0,1), essentially dark in the 2016 data."
+   },
+   {
+    "claim": "VNP46A4 v2 is a yearly 15\u2033 HDF5 product, about 540 files a year at 70-220 MB, roughly 50-70 GB, and needs an Earthdata token.",
+    "verdict": "confirmed",
+    "correction": "LAADS 2023/001.json lists 540 files, 52.87 GB in total, 69.3-219.2 MB each. Years 2012-2025 exist, and 2025/001 also has 540 files. The latest year is 2025, not '2023/2024' as the open questions say."
+   },
+   {
+    "claim": "EOG VNL v2.2 is the latest annual product. The licence wording is 'Many ... Creative Commons Attribution 4.0'. Download needs a login.",
+    "verdict": "confirmed",
+    "correction": "The product page sentence is verified. annual/v22/2023/ returns 302 to the eogauth OpenID login."
+   },
+   {
+    "claim": "Global 500 m BC4 is 1.87 GB (2.49 GB with mips). 75N-65S is 1.45 GB. 4 km is 29/39 MB. A 260\u00b2 BC4 page is about 34 KB.",
+    "verdict": "confirmed",
+    "correction": "The arithmetic checks: 86400x43200x0.5 B, 86400x33600x0.5 B, 10800x5400x0.5 B, 260x260x0.5 = 33.8 KB. The 20-30% lit-page fraction is an unmeasured estimate."
+   },
+   {
+    "claim": "EarthStream is at the initial-commit stage (README only).",
+    "verdict": "confirmed",
+    "correction": "git log shows only 7191981 Initial commit, and only README.md exists."
+   },
+   {
+    "claim": "Earth at Night file sizes, GHSL CC BY 4.0, ODbL Produced Work.",
+    "verdict": "unverifiable",
+    "correction": "Not re-fetched. The design does not depend on these."
+   }
+  ],
+  "missed": [
+   "GEE overlaps far more of EarthStream than night lights. Its README says it drapes satellite imagery (Sentinel-2 cloudless 2016) from altitude and recolours the game's terrain from it at every height (Satellite.cs), adds real elevation and lake beds (PrepareModifiers/FinalizeModifiers patches), and places Starbase's two launch towers with catch arms and the tank farm. That overlaps both EarthStream imagery and KSAStarship's Starbase. Coexistence needs designing for the whole mod, not just 'turn off CityGlow'.",
+   "GEE changes Planet.frag, Ocean.frag, composite.frag, StaticObject.frag/.vert and GroundClutter shaders by Harmony-patching RenderCore.ShaderModuleUtils' file read and replacing text at anchor strings (ShaderPatch.cs:67-84). A whole-file Planet.frag override from EarthStream would silently break GEE's anchors, or be overwritten. The same read-hook technique, inserting at the line-368 anchor, is a more robust way for EarthStream to inject its lights.",
+   "Data vintage: the 2016 GIBS prototype layer shows Starbase as black (the pixel at 25.997N 97.157W is 0,0,0,1) because the site barely existed then. A Starbase-calibrated scale needs VNP46A4 2025 (available now) or EOG 2023+.",
+   "DistantSphere's inEmissive is multiplicative (color*inEmissive at DistantSphere.frag:157), so it is zero at night. Any distant-sphere night lights need a new additive term and a night cubemap binding, not a reuse of the existing emissive. The switch is also confirmed: it happens for any non-nearby body over 2 px (KSAsource.cs:235006-235031), so it is a real case.",
+   "Planet.frag:94-97 writes black for terrain hidden by the ocean, and GEE separately patches Ocean.frag. Coastal or offshore lights (platforms, ports, below-sea-level polders) need an emissive hook in Ocean.frag too, and that collides with GEE's Ocean patch.",
+   "Volumetric and upscaled clouds (UpscaleCloud.comp:246) also go through CompositeTransparencies, so cloud cover dims the lights for free. Any precomputed glow or halo, however, is not dimmed by clouds that sit between the surface and the camera beyond what compose applies, so it can leak through thick cloud edges."
+  ]
+ }
+}

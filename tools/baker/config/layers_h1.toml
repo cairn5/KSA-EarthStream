@@ -1,0 +1,175 @@
+# EarthStream baker layer definitions for the HEIGHTS release (design 09, section 5.6): the same layers as layers.toml, rebaked
+# with the sea kept into D:/KSAData/pyramid_h1 (the carved height layer makes the sea; the photo is the sea bed you see
+# through it). Differences from layers.toml, and nothing else: output root; both aerials water_cut = "none"; Landsat has no
+# borrowed waterline and its sea fill is a sea-bed fill (mode = "seabed"). The work folder, colour fits, edge fields and
+# mips are the existing ones: run `bake.py --config config/layers_h1.toml bake ...`; `bake.py fields` and `fit` need not run again.
+# EarthStream baker layer definitions. Paths in [paths] may be overridden on the command line.
+# Globs are relative to paths.raw. Files ending in .part are always ignored (still downloading).
+
+[paths]
+raw = "D:/KSAData/raw"
+pyramid = "D:/KSAData/pyramid_h1"
+work = "D:/KSAData/work/baker"
+previews = "D:/KSAData/previews/baker_h1"
+osm = "D:/KSAData/raw/osm/starbase_osm_map_20261212.json"
+
+# Open-sea sand fill (research 04 section 5, datum A). Under the open-sea cut, KSA's own coast is 3-5 km east
+# of the real beach, so the cut ends the beach in a straight line against stock land. A layer with
+# `sea_fill = true` paints a fill under its cut that turns the stock ground into sand next to the beach and
+# dissolves back into it. `bake.py fit` writes the field it reads (fields/sea_fill.npz, water.sea_fill_field)
+# on a grid along the whole open-sea coastline of sea_polygons.json, from the Brazos Santiago pass south past
+# the Rio Grande mouth: the waterline (the aerials' own 1 m fields where they reach, Landsat's nodata beyond
+# them), the beach colour next to it (aerials 5-40 m inland, NOAA first; Landsat 30-90 m beyond the aerials),
+# the stock colour map (Earth_Diffuse mip 0, the colour the game draws there without imagery; its land colour
+# where KSA's own coast is near) and an along-shore weight. The fill (Layer.sea_fill_alpha/_colour):
+#   - coverage 1 from inland_m (under the photo) to alpha_m[0] out to sea, smoothstep to 0 at alpha_m[1];
+#   - colour, colour_mode "stock_luma": the stock colour brightened towards the beach's luminance (by
+#     luma_strength) at the waterline, back to the plain stock colour over colour_m; ("beach": the beach colour
+#     itself, fading to the stock colour);
+#   - both ramps are shifted by band-limited ground noise (noise_wavelengths_m, up to *_noise_m), faded in
+#     away from the waterline, so no iso-line runs parallel to the beach;
+#   - along the coast it fades over end_taper_m towards the ends of the chain, so it never ends in a corner.
+# Only Landsat has it. Its pages are base class: the shader never suppresses the stock biome detail under L10,
+# so the fill keeps the stock ground's own ripples and texture and its colour is multiplied by the same detail
+# as the ground around it; a stock-hued colour therefore reads as a sandier version of that ground. The 2026-12-13
+# blend2 fill (beach colour, also in the aerial (detail-class) pages, alpha 1 -> 0 over 400 m, 400 m grid-end
+# tapers) came out flat and pale under the detail suppression: a pale strip with a straight edge and square ends.
+# Offline A/B (scratch model of the shader calibrated on the 08:28 and 09:49 descent shots) preferred this over
+# a beach-coloured fill in either class and over a narrow aerial fill on top.
+[sea_fill]
+cell_m = 20.0                     # field grid (EPSG:32614)
+grid_landward_m = 1500.0          # grid extent either side of the coastline chain
+grid_seaward_m = 3500.0
+end_taper_m = 4000.0              # along-shore fade at both ends of the chain
+beach_sigma_m = 150.0             # along-shore smoothing of the beach colour
+stock_sigma_m = 1500.0            # reach of the land colour used where the stock texels are part sea
+inland_m = [40.0, 80.0]           # the fill stops this far landward (under the photo)
+alpha_m = [200.0, 1200.0]         # coverage 1 -> 0 over this seaward range ...
+alpha_noise_m = 400.0             # ... shifted by up to this much of ground noise
+colour_mode = "stock_luma"
+luma_strength = 0.2               # 0 = plain stock colour, 1 = stock hue at the beach's full luminance
+colour_m = [0.0, 1100.0]          # brightened -> plain stock colour over this seaward range ...
+colour_noise_m = 350.0            # ... likewise
+noise_wavelengths_m = [3000.0, 1500.0, 750.0, 375.0, 190.0]
+noise_gain = 0.6
+# Heights release: mode = "seabed" retargets the fill from "sand over stock land" to "the sea bed under the carved water".
+# Coverage follows the height layer's offshore ramp (full to 10 km from the real coast, 0 by 20 km: offshore.npz, written by
+# bake_heights.py prepare); the colour is the beach colour at the waterline fading to a dark neutral with depth (water
+# distance from land stands for depth: the layer's synthetic depths grow with it); landward it stops under the photo as before.
+mode = "seabed"
+offshore_field = "D:/KSAData/work/heights/offshore.npz"
+seabed_m = [0.0, 700.0]                 # beach colour -> seabed_colour over this water distance from land
+seabed_colour = [0.010, 0.014, 0.017]   # (distance proxy; unused while seabed_height_root is set)
+# Depth colouring (2026-12-14): the game draws real, very clear water over the carved sea bed, so the fill is read as the sea
+# bed itself. Depth comes from the baked height layer (KSA metres, water <= -0.3): beach colour at 0 m, exponentially to the
+# deep colour, deep + (beach - deep) * exp(-depth / efold): 37% beach at efold (3 m), ~3% at 10 m. Beyond the height layer's
+# data the fill is the deep colour.
+seabed_height_root = "D:/KSAData/pyramid_h1/starbase_heights"
+seabed_efold_m = 3.0
+seabed_deep_colour = [0.010, 0.030, 0.045]   # display-linear, very dark blue-green
+
+# ---------------------------------------------------------------------------------------
+[layers.starbase_noaa2022]
+kind = "albedo"
+encoding = "srgb"                 # pages are sRGB-encoded colour, straight (not premultiplied) alpha
+source_type = "rgb8"
+glob = "imagery/noaa_14632/*.tif"
+bands = [1, 2, 3]                 # RGBN: colour from 1-3; NIR (4) only draws the waterline
+nir_band = 4
+# EPSG:6343 = NAD83(2011) / UTM 14N. Shift to WGS84 (~ITRF2014) properly: ~1.1 m at Starbase.
+datum_shift = "itrf2014_to_nad83_2011"
+datum_epoch = 2023.0              # flown winter 2022-23
+min_level = 11
+max_level = 18
+priority = 100
+attribution = "NOAA Office for Coastal Management / NGS: 2022-23 Brownsville, TX RGBN orthoimagery (project 14632, InPort 80107)"
+licence = "CC0"
+# Inside these polygons NOAA (early 2023) fades to alpha 0 so the runtime falls back to the
+# lower-priority NAIP 2024 layer, which shows Pad B's tower and the Gigabay.
+cutout_polygons = "naip_override_polygons.json"
+cutout_feather_m = 12.0
+max_sub = 4
+# Blending (research 04). Alpha is coverage x footprint feather x open-sea cut x cutouts, each a
+# function of ground position from the fields `bake.py fields` writes; colour fits from `bake.py fit`.
+feather_m = 250.0                 # alpha 0 at the footprint edge -> 1 at 250 m inside
+water_cut = "sea_surf"            # heights release: only the surf zone of the open sea is kept ("sea" cut it all, "all" cut inland water too)
+surf_keep_m = [200.0, 500.0]      # the photo's open sea: full to 200 m seaward of the waterline, 0 by 500 m (Landsat's sea bed fill shows beyond)
+water_feather_m = 10.0            # across the waterline
+# NOAA is the colour reference of the site and is never pulled to another layer (Landsat follows it,
+# see gulf_landsat202507.aerial_match). No sand fill in the aerial pages: under the cut Landsat's fill shows
+# ([sea_fill] above), which keeps the stock detail.
+sea_fill = false
+
+[layers.starbase_naip2024]
+kind = "albedo"
+encoding = "srgb"
+source_type = "rgb8"
+glob = "imagery/naip_2024/*.tif"
+bands = [1, 2, 3]
+nir_band = 4
+# EPSG:26914 says plain NAD83, but NAIP coordinates are the current NAD83(2011) realisation.
+datum_shift = "itrf2014_to_nad83_2011"
+datum_epoch = 2024.8              # flown 2024-10-14
+min_level = 11
+max_level = 17
+priority = 90
+attribution = "USDA FPAC Business Center, NAIP 2024 (Texas, 60 cm, flown 2024-10-14)"
+licence = "Public domain"
+max_sub = 4
+feather_m = 250.0
+water_cut = "sea_surf"
+surf_keep_m = [200.0, 500.0]
+water_feather_m = 10.0
+# Robust global gain to NOAA (land, clear of the cutouts) plus a 60 m low-pass gain field near NOAA's
+# edge and cutouts. No pull to Landsat: Landsat follows the aerials (gulf_landsat202507.aerial_match).
+colour_fit = { reference = "starbase_noaa2022", sigma_m = 60.0, taper_m = 300.0, global_match = true }
+sea_fill = false
+
+[layers.gulf_landsat202507]
+kind = "albedo"
+encoding = "reflectance"
+source_type = "reflectance"
+glob = "global/olm_landsat_v2_202507/*"   # one directory per 1x1 degree tile, red/green/blue.tif inside
+bands = ["red", "green", "blue"]
+scale = 2.5e-5                    # DN -> surface reflectance (OLM ARD v2: reflectance x 40000; nodata 65000 from the files)
+min_level = 5
+max_level = 10
+priority = 10
+attribution = "OpenLandMap / OpenGeoHub: Landsat ARD v2 bimonthly-monthly composite, July 2025 (30 m), derived from USGS Landsat"
+licence = "CC-BY-4.0"
+max_sub = 4
+feather_m = 25000.0               # soft edge of the regional box over stock
+water_cut = "none"                # OLM nodata is already all water
+# shore_from: none in the heights release, the aerials keep their sea so there is no waterline to borrow
+water_feather_m = 10.0
+# Pulled to stock Earth_Diffuse near its footprint edge only; the Gulf interior keeps Landsat's look.
+# Stock land is 2-3x darker than this tone curve, so the gain may go down to 0.25 at the edge.
+colour_fit = { reference = "stock", sigma_m = 25000.0, taper_m = 150000.0, global_match = false, clamp = [0.25, 4.0] }
+# ...and pulled to the aerial composite (NOAA over NAIP) at low frequency under the aerials, so the L10 -> L11
+# change and the aerial feathers match; the gain is extrapolated from the nearest aerial land and fades to 1
+# over taper_m (Landsat's tone is ~2x brighter than NOAA at Starbase). The pull is on luminance (sigma_m,
+# falling back to far_sigma_m) with only a limited chroma correction: the per-channel ratio over the luminance
+# ratio, from the smooth far_sigma_m fit, to the power `chroma`, clamped to 1 +- chroma_clamp. The full
+# per-channel pull of blend2 (median 0.47, 0.53, 0.79: blue relatively 1.5x) turned the lomas around the site
+# grey-lavender and left a greyer halo out to 20 km.
+aerial_match = { sigma_m = 400.0, far_sigma_m = 3000.0, taper_m = 20000.0, clamp = [0.3, 3.0], chroma = 0.35, chroma_clamp = 0.08 }
+# The open-sea sand fill along the whole beach ([sea_fill] above), under the aerials' cut and past them.
+sea_fill = true
+  [layers.gulf_landsat202507.tone]
+  # reflectance -> display-linear; see colour.reflectance_tone
+  gain = 3.2
+  black = [0.010, 0.012, 0.020]   # per R, G, B: removes most of the blue haze lift
+  exposure_gamma = 0.92
+  knee = 0.80
+
+[layers.night_gibs2016]
+kind = "night"
+encoding = "srgb-grey"            # R = G = B = GIBS overlay composited over black, sRGB-encoded; filtered in linear
+source_type = "gibs"
+glob = "night/gibs_viirs_2016_l7/*.png"
+min_level = 5
+max_level = 9
+priority = 10
+attribution = "NASA EOSDIS GIBS: VIIRS Night Lights 2016 (Suomi NPP / NOAA-20 VIIRS DNB, NASA Earth Observatory)"
+licence = "NASA open data"
+max_sub = 4

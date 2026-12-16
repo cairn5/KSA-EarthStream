@@ -1,0 +1,22 @@
+{
+ "linz_mahia": {
+  "face": 1,
+  "level": 17,
+  "x": 11931,
+  "y": 63092,
+  "url_suffix": "/BJ42_5000_0510.tiff",
+  "crop": "linz_mahia_crop.gtif",
+  "ref": "ref_linz_mahia.rgba",
+  "shift_m": 0.48867660911580696
+ },
+ "eri_lc39a": {
+  "face": 3,
+  "level": 17,
+  "x": 76380,
+  "y": 29306,
+  "url_suffix": "/20241013dC0803645w283645n.tif",
+  "crop": "eri_lc39a_crop.gtif",
+  "ref": "ref_eri_lc39a.rgba",
+  "shift_m": 0.0
+ }
+}

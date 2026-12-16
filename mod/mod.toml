@@ -1,0 +1,312 @@
+name = "EarthStream"
+
+# EarthStream has no part or asset XML yet: everything is in EarthStream.dll (and EarthStream.Core.dll beside it),
+# which StarMap loads. src/EarthStream builds both DLLs into this folder; mod/Shaders/EarthStream.glsl is spliced into Core Planet.frag
+# at run time (tools/ShaderCheck compiles the same splice offline).
+
+[StarMap]
+EntryAssembly = "EarthStream"
+
+# EarthStream's own settings. Every key is optional; a bad value keeps its default and is logged.
+# This file holds the settings Oliver flies with, local data paths included. Before a release: no D:\ paths, and heights
+# and hideGroundObjects judged again for players without that data or KSAStarship's feature/earthstream-ground.
+[EarthStream]
+# Safety net, for a first launch after a game update. true = install only the Planet.frag swap, compiled with the debug overlays and showing
+# the anchored checker; no imagery streaming (no page pool, no IO threads, no pyramid reads), whatever the keys
+# below say. false = the keys below apply as written.
+safeMode = false
+# Root of the generated data (pyramid\, buildings\ ...). Literal string, so backslashes stay as they are.
+dataRoot = 'D:\KSAData'
+# The body EarthStream draws on (Astronomicals.xml id).
+body = "Earth"
+# false = never touch Planet.frag; the game stays fully stock.
+shaderInjection = true
+# "vt" = imagery streaming plus debug views; "overlays" = debug views only;
+# "passthrough" = hooks compiled to identity (proves the splice only).
+shaderVariant = "vt"
+# Debug view at start-up: "off", "checker" (anchored 1/10/100 m face-uv checkerboard), "faceuv" (page grid),
+# "level" (heat map of the imagery level drawn, L5 blue .. L18 red) or "residency" (green = the level the pixel
+# wants is resident, yellow = 1-2 levels short, red = 3+ short, dark blue = no imagery).
+debugMode = "off"
+# Overlay opacity over the terrain albedo, 0..1.
+debugOpacity = 0.6
+# Show the EarthStream window (debug view switch and status) at start-up.
+showWindow = true
+# Key chord that shows or hides the window (its X only hides it). "none" = no hotkey.
+windowHotkey = "Ctrl+Shift+E"
+
+# ---- Imagery streaming (virtual texture). Needs shaderVariant = "vt". ----
+# false = no streaming (the shader still compiles with imagery support but never draws it).
+streaming = true
+# Nothing is opened or allocated until the camera is within this many km of the body's surface (and the shader
+# swap is in place). Above about 26,000 km the imagery has faded out anyway.
+activationAltitudeKm = 30000.0
+# Folder with one sub-folder per layer (layer.json + f<face>/L<level>.pack). Empty = <dataRoot>\pyramid (the 12 Dec
+# bake, no blending). pyramid_blend3 is the one checked in game on 13 Dec (blending, tone, sea fill, clutter masks).
+pyramid = 'D:\KSAData\pyramid_blend3'
+# Page pool size in 256x256 pages (about 350 KiB each with mips): 1024 = ~350 MiB VRAM. 64..8192.
+poolPages = 1024
+# Most pages uploaded per frame (each is 256 KiB of copies plus three blits).
+uploadsPerFrame = 16
+# Background threads reading and inflating pages.
+ioThreads = 2
+# How many pages the camera may ask for (clamped to what the pool can hold).
+cameraPages = 640
+# Refine while one imagery texel covers more than this many screen pixels (higher = blurrier, cheaper).
+pixelsPerTexel = 1.0
+# Finest level streamed, 5..18 (18 = ~0.15 m texels at Starbase).
+maxLevel = 18
+# Shader level bias: positive = sharper (more shimmer), negative = softer. -4..4.
+levelBias = 0.0
+# Seconds a newly arrived page takes to fade in over the coarser one, at any frame rate. 0 = at once.
+fadeSeconds = 1.0
+# 0..1: pull the imagery's per-channel colour at coarse scale towards the stock Earth texture (the stock colour map at
+# mip stockMatchMip against the imagery's L5 table). The baked layers are already fitted to the stock (bake.py fit),
+# so this is a safety knob for a pyramid baked without fits.
+colourMatch = 0.0
+# Stock mip compared by colourMatch (2 = ~6 km at the stock's 4096² faces).
+stockMatchMip = 2.0
+# Multiplier on the imagery colour.
+colourGain = 1.0
+# Biome detail tiling fades out under imagery as the drawn level goes from start to end.
+detailFadeStartLevel = 11.0
+detailFadeEndLevel = 14.0
+# Finest level of the base imagery class (the layers that start at the coarsest level: Landsat). Detail layers
+# (aerials) stop filling from their ancestors above it; the shader composites the base under them per texel.
+# "auto" = from the pyramid; -1 = off (one class, the old behaviour); else 5..18.
+baseMaxLevel = "auto"
+# Imagery magnification filter when the drawn level is at the pyramid's finest: "bicubic" (Catmull-Rom, sharper)
+# or "bilinear".
+magnify = "bicubic"
+# 0..1: how much the stock terrain material (detail normal, roughness, AO) is suppressed under imagery that is
+# finer than the detail fade start. 0 = stock material everywhere.
+materialSuppression = 1.0
+# Overall imagery opacity, 0..1 (also a slider in the window).
+imageryOpacity = 1.0
+
+# ---- On-demand imagery (design 10). Needs the imagery (safeMode = false, "vt", streaming on). Off in safe mode. ----
+# Sentinel-2 everywhere on Earth (L5..L12: the 120 m mosaic to L8, the 10 m WorldCover 2021 composite from L9), and
+# aerial photos where published (when this build has the aerial layer), fetched by HTTP range reads of public
+# cloud-optimised GeoTIFFs as the camera and the predictor need them, baked into pages on 2 background threads and kept
+# in a local cache. A page that is not baked yet keeps its parent (or the stock texture) showing until it arrives.
+# Anything going wrong switches the on-demand imagery off for the session; the local and stock imagery stay.
+# Sources: Copernicus Sentinel data (Sentinel Hub 120 m mosaic, ESA WorldCover consortium), CC-BY 4.0; credits in the
+# "EarthStream on-demand" window.
+onDemand = true
+# Stutter diagnosis: log EarthStream's main-thread time and .NET GC pauses every 5 s ("FrameProbe" lines).
+frameProbe = false
+# true = leave out the local pack layers the on-demand layers replace: starbase_noaa2022 and starbase_naip2024 (by the
+# on-demand aerial layer, when it exists). gulf_landsat202507 always stays, under Sentinel-2, for its sea-bed fill.
+# Height layers always stay local.
+onDemandReplacesLocal = true
+# Fetch and bake aerial photos where published: the US (NOAA, NAIP), and France, Spain, Switzerland, Austria and the
+# Netherlands from their own map services. Skipped with a log line if this build has no aerial layer.
+onDemandAerials = true
+# Roads and railways from OpenStreetMap (through Overture Maps, ODbL) painted into the ground (L13..L17, cache group
+# "maps") where no aerial photo shows them. Main roads from far off, then streets, then tracks and paths close up.
+onDemandRoads = true
+# Folder URL with the map archive (transportation.pmtiles). "" = Overture's newest release, looked up once a session.
+mapRoot = ""
+# Read the game's own height map (Earth_Height.ktx2, read only) to see where stock draws sea: open water fades to KSA's
+# ocean only there; where stock has land instead (inland lakes such as the Great Lakes, the strip between the real coast
+# and stock's coarse coast) the Sentinel-2 water stays, over a plain water colour where it has no data. false = the old
+# rule (open water fades to stock everywhere, so stock ground shows on lakes and near coasts).
+onDemandStockSea = true
+# Which 10 m Sentinel-2 source bakes L9..L12: "worldcover" = ESA WorldCover 2021 composite (default), or
+# "earthindex" = Earth Genome's Earth Index Imagery V7 (cloud-free medoid, Aug 2025 - Aug 2026, CC-BY 4.0; fresher,
+# but very bright ground such as desert sand is clipped in its files). Each choice has its own cache folder
+# (ondemand_s2 / ondemand_s2ei); L5..L8 and the water cut are the same.
+s2Source = "worldcover"
+# Cache folder for baked pages and fetched source blocks. "" = <dataRoot>\cache. Only one EarthStream process may use
+# it at a time (a lock file): a second game or the prefetch tool on the same folder leaves on-demand off.
+cacheRoot = ""
+# Most disk the baked pages may take, GB (least recently used pages go first; a page is about 50-150 KB).
+cacheMaxGB = 20.0
+# Most disk the fetched source blocks may take, GB, for each cache group (Sentinel-2, aerials). They save fetching a
+# source block again for the next page that needs it.
+blockCacheMaxGB = 2.0
+# Simultaneous HTTP range requests per cache group, 1..32. 24 fills a 40 Mbit/s line; 6 reached half of that.
+fetchConcurrency = 24
+# While baking, collect garbage at least this many milliseconds apart: many pauses of about 3 ms that fit inside a frame,
+# where .NET by itself makes one of 10 to 25 ms every second. 0 = leave it to .NET.
+gcPaceMs = 200
+# Pages in progress at once, 1..24. Most of that time is waiting for the network; the computing is shared by at most four
+# lowest-priority threads, whatever this says.
+bakeThreads = 12
+# true = in orbit and on a fast entry, also make the ground along the path: ahead, a little behind, and out to the horizon.
+orbitCorridor = true
+# true = no network: only pages already in the cache show (also a checkbox in the on-demand window).
+fetchOffline = false
+
+# ---- Ground clutter under imagery (research 05). Needs the imagery (safeMode = false, "vt", streaming on). ----
+# true = thin the stock trees, shrubs and grass where imagery covers the ground, by the baked vegetation masks
+# (<pyramid>\<layer>\clutter_L<level>.esmk, tools\clutter). Where no imagery covers the ground the stock clutter
+# is unchanged. If anything about the game's clutter shaders or data has changed, clutter stays stock.
+clutterMask = true
+# Per ecotype (Astronomicals.xml keys): [lo, hi, cap], each 0..1. Under full imagery coverage a stock candidate is kept
+# with probability cap * smoothstep(lo, hi, vegetation density of the photo); false = leave that ecotype stock.
+# clutterOther applies to ecotypes without their own key. Tree and SmallTree start above 0.6, the cap the aerial
+# masks put on green ground (clutter.toml green_cap): green dunes and lomas there keep no stock pines; only "woody"
+# Landsat pixels (R up to 1) keep a few. Shrub (TreeType10-12, conifer-like models, 5 m apart) keeps ~25 % on green
+# ground and none on bare sand: the real dunes and lomas carry grass and low scrub.
+clutterTree = [0.62, 0.95, 0.30]
+clutterSmallTree = [0.62, 0.95, 0.50]
+clutterShrub = [0.30, 0.90, 0.50]
+clutterGrass = [0.15, 0.45, 1.0]
+clutterOther = [0.30, 0.70, 1.0]
+# Per layer: how far the policies above thin under that layer, 0..1 (1 = in full, 0 = stock clutter). Each layer's
+# clutter.json carries its own value from tools\clutter\config\clutter.toml (the aerials 1, Gulf Landsat 0.4, so the
+# 800 km Landsat footprint keeps most of its trees); this key overrides it, e.g.
+# clutterLayerStrength = { gulf_landsat202507 = 0.4, starbase_noaa2022 = 1.0 }
+# The on-demand tree mask below is the layer "ondemand_vegetation" here (default 1).
+
+# ---- Tree mask on demand (design 08 vegetation tier). Needs clutterMask and onDemand. ----
+# true = fetch the Meta/WRI High Resolution Canopy Height Maps (CC BY 4.0, ~1.2 m, 2018-2020 imagery) round the camera,
+# bake them into L13 tree-mask pages (cache group "vegetation", about 1.1 km each) and keep stock trees only where the
+# map has trees (canopy 1-3 m counts as low scrub, 3-10 m and up as forest), everywhere on land, not only under the
+# hand-baked masks. The Starbase masks (NOAA, NAIP and the Landsat window) still win inside their own boxes; the
+# regional Gulf Landsat mask gives way to it. A window update is copied over 24 frames and re-scatters only the kinds of
+# clutter whose range the change reaches. On since 15 Dec (measured: no hitches while the window moves).
+# Cost: about 1 MB fetched and 10 KB of disk per 1 km page.
+onDemandVegetation = true
+# true = fill forest and scrub with extra trees and shrubs (the game's own models) as densely as the canopy map says. The
+# game alone plants a tree every 18 m at best and none below 7 m above sea level. Read when the game loads.
+forestFill = true
+# Their grid, m (6..30), and how far they reach, m (500..5500). Video memory grows with (reach / grid) squared: ~100 MB here.
+forestSpacingM = 10.0
+forestRangeM = 3500.0
+# The window's edge in L13 pages, 4..24 (14 = about 15 km square, ~46 MB of video memory).
+vegetationWindowPages = 14
+# No tree-mask bakes or window moves above this height over the ground, km (clutter is not drawn far above it).
+vegetationMaxAltitudeKm = 15.0
+# Per ecotype: the cap under the canopy map (replaces the cap above there; 1 = a full forest keeps every stock tree),
+# or a negative number to leave that ecotype to the other masks (a canopy map cannot see grass).
+vegetationCap = { Tree = 1.0, SmallTree = 1.0, Shrub = 1.0, Grass = -1, Other = 1.0 }
+
+# ---- Night lights (design 11). Needs onDemand. ----
+# true = city lights on the night side: NASA's night map (2016, about 500 m; up to 10 MB fetched where you are, no login),
+# and below 18 km street lamps along mapped roads and lit windows, as bright in all as NASA's map says. About 50 MB of
+# video memory.
+nightLights = true
+# Their brightness, 0..10 (1 = as tuned).
+nightGain = 1.0
+# Street light on the foot of walls, warm windows, red lights on the corners of roofs from 60 m up, and real lights at the
+# street lamps nearest the camera (they light buildings and vessels). Adds a few lines to the game's part shader that only
+# our buildings use; false leaves that shader alone and the windows white.
+buildingLights = true
+
+# ---- Buildings (research 06, M7). Visual only: no colliders, nothing in saves. Off in safe mode. ----
+# The merged Starbase set from tools\buildings\merge_buildings.py: OSM footprints, with the fitted LoD2 roofs where
+# they passed. Each building stands on the game's own terrain (sampled under its footprint, with an 8 m plinth
+# below), so it sits where KSA's ground is. Buildings over the launch pads and KSAStarship's structures (Tower 1,
+# the launch mount) are left out. starbase_merged2 (13 Dec) adds the Pad A tank farm, which KSAStarship does not model.
+# The meshes and the atlas join the game's shared buffers at boot, where a failure is outside the mod's fail-soft.
+# On since 13 Dec: eight windowed boots with buildings and the M7b atlas, all clean. Set false if boot ever fails.
+buildings = true
+# Folder with manifest.json and tiles\, relative to dataRoot unless rooted.
+buildingsSet = 'buildings\starbase_merged2'
+# "partmodel" (casts cascaded shadows; default) or "staticobject" (lit like the launch pads, no shadows).
+buildingsRenderer = "partmodel"
+# Near buildings (LOD0) cast shadows.
+buildingsShadows = true
+# 0 = the set's own values: LOD0 out to 1500 m, nothing under 2 px, nothing beyond 40 km.
+buildingsLod0M = 0
+buildingsMinPixels = 0
+buildingsMaxKm = 0
+# Also draw buildings into the small vessel reflection probes.
+buildingsInProbes = false
+# The set's site atlas (roofs from the 2022 ortho, wall trims; tools\buildings\texture_buildings.py) when it has one;
+# false = the plain grey material.
+buildingsMaterials = true
+# ---- Buildings on demand (design 11). Needs onDemand. Visual only. ----
+# true = buildings anywhere on Earth from OpenStreetMap, Microsoft and Google footprints (through Overture Maps, ODbL):
+# the large ones out to 8 km or more, all of them within 2 km, with mapped heights where there are any and likely ones elsewhere.
+# The Starbase set above wins inside its own area, and launch pads stay clear.
+onDemandBuildings = true
+# true = their roofs show the aerial photo where there is one, from what is already in the cache. Up to about 60 MB of
+# video memory. Elsewhere, and when false, each roof has a plain colour.
+photoRoofs = true
+# Off until Oliver has seen them (tested on the test profile, 16 Dec). Both use the buildings' mesh memory (at most a twelfth of it) and need onDemandBuildings.
+# true = cars on mapped car parks within 1.5 km. Where there is an aerial photo, a car stands only where the photo shows one.
+parkedCars = false
+# true = mapped pylons, wind turbines, radio masts, lightning towers and water towers: those from 60 m up out to 10 km, others to 5 km.
+landmarks = false
+# MB of the game's mesh memory set aside at load for them (central Paris needs about this much).
+# Towers are drawn 8 to 20 km out, small houses 2 to 3 km: as far as this memory allows where you are. 0 = none, no buildings.
+meshArenaMB = 96
+
+# ---- Ground taken over from other mods. Off in safe mode and whenever the imagery is off. ----
+# StaticSubObject ids (mod XML) whose meshes are not drawn, so the imagery is the ground there. Without the key: the
+# concrete slab KSAStarship puts at "Starbase OLM A" (edge and tiles; its floodlight masts stay). Only the drawing
+# goes: the slab's collider and 0.3 m pad height stay, so craft stand and spawn as before and no save changes.
+# [] = hide nothing, right for KSAStarship's feature/earthstream-ground, which has dropped its own ground. For older ones:
+# ["KSAStarbasePad_Subpart_BaseEdge", "KSAStarbasePad_Subpart_BaseTileA", "KSAStarbasePad_Subpart_BaseTileB"]
+hideGroundObjects = []
+
+# ---- Trajectory prediction and prefetch (M5b, research 07). Needs the imagery. Off in safe mode. ----
+# While the controlled vehicle can reach the ground (in the atmosphere, or periapsis below the air), a worker thread
+# predicts its path and impact twice a second from the game's own accelerometer (drag and lift as they are being
+# applied), and the pages along the track and around the impact are streamed before the vehicle gets there. If
+# anything about it goes wrong it switches itself off and the imagery carries on without it.
+predict = true
+# Most of the streaming pool the predictor may hold, 0..0.6 (the camera always keeps the rest).
+predictShare = 0.35
+# Pages needed within this many seconds count toward the predictor's share; later ones only fill spare room.
+predictLeadSeconds = 120
+# No prediction above this time warp.
+predictMaxWarp = 10
+# The six dispersion paths that give the impact ellipse (drag, density, cross-range).
+predictDispersion = true
+# JSON lines (snapshots, plans, residency events at L11+, 1 Hz frame stats, the actual impact) in the game's log
+# folder as EarthStream-telemetry-<date>.jsonl, for tools\prefetch_report. The impact line also goes to the log.
+predictTelemetry = false
+# Clip-stack face slots, 1..3: 1 = the nadir cube face only (imagery across a face edge falls back to ~1.2 km
+# texels); 3 = the nadir face and both faces across its nearer edges, so a camera near an edge sees full detail.
+faceSlots = 3
+
+# ---- Real terrain heights (research 09). Off in safe mode. Independent of the imagery and of its fail-soft. ----
+# A streamed height layer replaces the stock ground inside its coverage (Starbase: real beach, dunes, flats and
+# lagoons, the pad at 2.9 m, not on a 65 m plateau), both drawn and for physics. Off without the
+# key. It arms once, in the first frame, or not at all: if anything it needs is missing the ground
+# stays stock everywhere. Once armed it is never taken back in that session.
+heights = true
+# Pyramid root used while the heights are armed: the height layer plus the imagery baked to go with it (the sea
+# kept, sea-bed fill offshore). "" = <dataRoot>\pyramid_h1. With heights off or not armed, `pyramid` above is used.
+heightsPyramid = ""
+# The far ocean (camera above 10-20 km) follows the real coast inside coverage: Ocean.frag is spliced. false = the
+# stock mask, which calls most of Laguna Madre land from high up.
+heightsOceanMask = true
+# Far-ocean mask depths in metres [d0, d1]: water shallower than d0 is drawn as land (photo colour), deeper than d1
+# as opaque ocean. [1.5, 4.0] keeps shallow lagoons photo-coloured from orbit.
+heightsOceanMaskDepthM = [0.15, 0.8]
+# Land is not sea: a craft standing on dry real ground is not in the ocean (stock would count the pad as within
+# reach of the waves) ...
+heightsOceanContactFix = true
+# ... ocean height queries there return the still sea level, so radar altitude reads to the ground ...
+heightsOceanQueryFix = true
+# ... and no underwater fog for a camera over dry ground.
+heightsUnderwaterFix = true
+# Far water is drawn a little lower (vertex spacing x heightsSagK, at most heightsSagCapM metres), so shallow water
+# far from the camera stays under the ocean mesh, which sags between its vertices.
+heightsSagK = 0.003
+heightsSagCapM = 5.0
+# Which height level the terrain mesh reads, in levels: -0.5 reads one level coarser than the mesh spacing asks for
+# (calmer, no shimmer); 0 reads the sharpest level.
+heightsLevelBias = -0.5
+# Debug: reserved for a tint of the ground that comes from the height layer (no effect yet).
+heightsDebugTint = false
+# Debug: draw the game's own terrain-height markers (256 spheres at the physics ground height) round the camera.
+heightsDebugMarkers = false
+# Real ground anywhere: 30 m heights baked into height pages L5..L11 as the camera needs them. Needs heights = true and
+# onDemand = true. Close up (L9 and finer) it is the bare earth (GEDTM30), city centres cut down to their ground by one
+# general rule; the far view, the sea and the poles come from Copernicus GLO-30. The hand-baked Starbase heights still win
+# inside their coverage. A save loads onto the ground it was made on (earthstream-ground.txt beside it; none = no real ground).
+onDemandHeights = false
+# A baked page does not replace stock ground within this many metres of a landed, splashed or low craft (below the
+# altitude that follows), so the ground never moves under a craft at rest; it switches once the craft has left.
+onDemandHeightsGuardM = 2000
+onDemandHeightsGuardAltitudeM = 1000
+# With onDemandHeights: USGS 3DEP 1 m lidar heights (bare earth, public domain) at L11..L15 over GLO-30 in the
+# contiguous US, where published, found through The National Map. Blends into GLO-30 over 250 m at the lidar's edge;
+# the Starbase hand-baked heights still win inside their coverage. Off by default.
+onDemandHeights3dep = false

@@ -14,3 +14,12 @@ __pycache__/
 *.ktx2
 *.zip
 data/
+# built mod folders: only their sources are tracked
+mod/*.dll
+mod/*.pdb
+driver-mod/
+tools/pointcloud/__pycache__/
+.pytest_cache/
+*.esmk
+# the biome plants: small, made by tools/biomes, shipped with the mod
+!mod/Textures/Biomes/*.ktx2

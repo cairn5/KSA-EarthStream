@@ -1,0 +1,257 @@
+{
+ "note": "made by make_bake_fixtures.py; see its docstring",
+ "tile": 128,
+ "files": {
+  "https://esa-worldcover-s2.s3.eu-central-1.amazonaws.com/rgbnir/2021/N25/ESA_WorldCover_10m_2021_v200_N25W098_S2RGBNIR.tif": "wc_N25W098.gtif",
+  "https://esa-worldcover-s2.s3.eu-central-1.amazonaws.com/rgbnir/2021/N26/ESA_WorldCover_10m_2021_v200_N26W098_S2RGBNIR.tif": "wc_N26W098.gtif",
+  "https://esa-worldcover-s2.s3.eu-central-1.amazonaws.com/rgbnir/2021/N46/ESA_WorldCover_10m_2021_v200_N46E006_S2RGBNIR.tif": "wc_N46E006.gtif",
+  "https://sentinel-s2-l2a-mosaic-120.s3.amazonaws.com/2020/7/12/14R/B04.tif": "s2m_2020_7_12_14R_B04.gtif",
+  "https://sentinel-s2-l2a-mosaic-120.s3.amazonaws.com/2020/7/12/14R/B03.tif": "s2m_2020_7_12_14R_B03.gtif",
+  "https://sentinel-s2-l2a-mosaic-120.s3.amazonaws.com/2020/7/12/14R/B02.tif": "s2m_2020_7_12_14R_B02.gtif",
+  "https://sentinel-s2-l2a-mosaic-120.s3.amazonaws.com/2020/7/12/31T/B04.tif": "s2m_2020_7_12_31T_B04.gtif",
+  "https://sentinel-s2-l2a-mosaic-120.s3.amazonaws.com/2020/7/12/31T/B03.tif": "s2m_2020_7_12_31T_B03.gtif",
+  "https://sentinel-s2-l2a-mosaic-120.s3.amazonaws.com/2020/7/12/31T/B02.tif": "s2m_2020_7_12_31T_B02.gtif",
+  "https://sentinel-s2-l2a-mosaic-120.s3.amazonaws.com/2020/7/12/32T/B04.tif": "s2m_2020_7_12_32T_B04.gtif",
+  "https://sentinel-s2-l2a-mosaic-120.s3.amazonaws.com/2020/7/12/32T/B03.tif": "s2m_2020_7_12_32T_B03.gtif",
+  "https://sentinel-s2-l2a-mosaic-120.s3.amazonaws.com/2020/7/12/32T/B02.tif": "s2m_2020_7_12_32T_B02.gtif"
+ },
+ "fetched": {
+  "bytes": 15655124,
+  "requests": 34,
+  "seconds": 18.8
+ },
+ "pages": [
+  {
+   "name": "wc_starbase_L12",
+   "source": "worldcover",
+   "key": "f3/L12/1790_1041",
+   "face": 3,
+   "level": 12,
+   "x": 1790,
+   "y": 1041,
+   "why": "OLM-A; straddles tiles N25W098 and N26W098; mip 0, 2x2 sub-samples",
+   "tone": {
+    "gain": 3.2,
+    "black": [
+     0.01,
+     0.012,
+     0.02
+    ],
+    "exposure_gamma": 0.92,
+    "knee": 0.8
+   },
+   "ref": "ref_wc_starbase_L12.espg",
+   "constant": false,
+   "plans": [
+    {
+     "raster": "https://esa-worldcover-s2.s3.eu-central-1.amazonaws.com/rgbnir/2021/N25/ESA_WorldCover_10m_2021_v200_N25W098_S2RGBNIR.tif",
+     "sub": 2,
+     "mip": 0,
+     "kernel": "linear",
+     "footprint": 1.378823303511439,
+     "level": 0,
+     "r_lo": -91,
+     "r_hi": 221,
+     "c_lo": 9824,
+     "c_hi": 10184
+    },
+    {
+     "raster": "https://esa-worldcover-s2.s3.eu-central-1.amazonaws.com/rgbnir/2021/N26/ESA_WorldCover_10m_2021_v200_N26W098_S2RGBNIR.tif",
+     "sub": 2,
+     "mip": 0,
+     "kernel": "linear",
+     "footprint": 1.378823303511439,
+     "level": 0,
+     "r_lo": 11909,
+     "r_hi": 12221,
+     "c_lo": 9824,
+     "c_hi": 10184
+    }
+   ]
+  },
+  {
+   "name": "wc_starbase_L10",
+   "source": "worldcover",
+   "key": "f3/L10/448_261",
+   "face": 3,
+   "level": 10,
+   "x": 448,
+   "y": 261,
+   "why": "coast south-east of Starbase; overview level 2, 2x2 sub-samples (on-demand coarse rule)",
+   "tone": {
+    "gain": 3.2,
+    "black": [
+     0.01,
+     0.012,
+     0.02
+    ],
+    "exposure_gamma": 0.92,
+    "knee": 0.8
+   },
+   "ref": "ref_wc_starbase_L10.espg",
+   "constant": false,
+   "plans": [
+    {
+     "raster": "https://esa-worldcover-s2.s3.eu-central-1.amazonaws.com/rgbnir/2021/N25/ESA_WorldCover_10m_2021_v200_N25W098_S2RGBNIR.tif",
+     "sub": 2,
+     "mip": 2,
+     "kernel": "linear",
+     "footprint": 5.518354754906596,
+     "level": 2,
+     "r_lo": 149,
+     "r_hi": 461,
+     "c_lo": 2610,
+     "c_hi": 2970
+    }
+   ]
+  },
+  {
+   "name": "wc_jorat_L11",
+   "source": "worldcover",
+   "key": "f4/L11/1987_910",
+   "face": 4,
+   "level": 11,
+   "x": 1987,
+   "y": 910,
+   "why": "farmland and forest north of Lake Geneva, 46.55 N (4326 longitude stretch 1.45); overview level 1, 2x2",
+   "tone": {
+    "gain": 3.2,
+    "black": [
+     0.01,
+     0.012,
+     0.02
+    ],
+    "exposure_gamma": 0.92,
+    "knee": 0.8
+   },
+   "ref": "ref_wc_jorat_L11.espg",
+   "constant": false,
+   "plans": [
+    {
+     "raster": "https://esa-worldcover-s2.s3.eu-central-1.amazonaws.com/rgbnir/2021/N46/ESA_WorldCover_10m_2021_v200_N46E006_S2RGBNIR.tif",
+     "sub": 2,
+     "mip": 1,
+     "kernel": "linear",
+     "footprint": 2.939600084189815,
+     "level": 1,
+     "r_lo": 2613,
+     "r_hi": 2829,
+     "c_lo": 4098,
+     "c_hi": 4524
+    }
+   ]
+  },
+  {
+   "name": "s2m_starbase_L8",
+   "source": "s2mosaic",
+   "key": "f3/L8/111_65",
+   "face": 3,
+   "level": 8,
+   "x": 111,
+   "y": 65,
+   "why": "Starbase, zone 14R, three band files",
+   "tone": {
+    "gain": 3.2,
+    "black": [
+     0.01,
+     0.012,
+     0.02
+    ],
+    "exposure_gamma": 0.92,
+    "knee": 0.8
+   },
+   "ref": "ref_s2m_starbase_L8.espg",
+   "constant": false,
+   "plans": [
+    {
+     "raster": "https://sentinel-s2-l2a-mosaic-120.s3.amazonaws.com/2020/7/12/14R",
+     "sub": 2,
+     "mip": 0,
+     "kernel": "linear",
+     "footprint": 1.5388901256223002,
+     "level": 0,
+     "r_lo": 5158,
+     "r_hi": 5546,
+     "c_lo": 3691,
+     "c_hi": 4094
+    }
+   ]
+  },
+  {
+   "name": "s2m_geneva_L8",
+   "source": "s2mosaic",
+   "key": "f4/L8/250_115",
+   "face": 4,
+   "level": 8,
+   "x": 250,
+   "y": 115,
+   "why": "straddles UTM zones 31T and 32T at 6 E",
+   "tone": {
+    "gain": 3.2,
+    "black": [
+     0.01,
+     0.012,
+     0.02
+    ],
+    "exposure_gamma": 0.92,
+    "knee": 0.8
+   },
+   "ref": "ref_s2m_geneva_L8.espg",
+   "constant": false,
+   "plans": [
+    {
+     "raster": "https://sentinel-s2-l2a-mosaic-120.s3.amazonaws.com/2020/7/12/31T",
+     "sub": 2,
+     "mip": 0,
+     "kernel": "linear",
+     "footprint": 1.2491507055509519,
+     "level": 0,
+     "r_lo": 1468,
+     "r_hi": 1717,
+     "c_lo": 4156,
+     "c_hi": 4506
+    },
+    {
+     "raster": "https://sentinel-s2-l2a-mosaic-120.s3.amazonaws.com/2020/7/12/32T",
+     "sub": 2,
+     "mip": 0,
+     "kernel": "linear",
+     "footprint": 1.2495805390851529,
+     "level": 0,
+     "r_lo": 1449,
+     "r_hi": 1719,
+     "c_lo": 284,
+     "c_hi": 650
+    }
+   ]
+  },
+  {
+   "name": "noaa_olma_L16",
+   "source": "cog",
+   "key": "f3/L16/28654_16662",
+   "face": 3,
+   "level": 16,
+   "x": 28654,
+   "y": 16662,
+   "why": "NOAA 14632 tile 684000e 2877000n at OLM-A, EPSG:6343 with the ITRF2014 -> NAD83(2011) shift at 2023.0",
+   "tone": null,
+   "ref": "ref_noaa_olma_L16.espg",
+   "constant": false,
+   "plans": [
+    {
+     "raster": "noaa_14632",
+     "sub": 2,
+     "mip": 1,
+     "kernel": "linear",
+     "footprint": 2.8768326017008565,
+     "level": 1,
+     "r_lo": 452,
+     "r_hi": 816,
+     "c_lo": 1119,
+     "c_hi": 1498
+    }
+   ],
+   "path": "D:/KSAData/raw/imagery/noaa_14632/2022_684000e_2877000n_orthomosaic.tif"
+  }
+ ]
+}

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Out-of-game prefetch client (design 10 section 7, build section 10.7): enumerates the page keys of an area or a route
+       and bakes them through the same scheduler and the same cache the game uses. References the bake library and Core
+       only, never the mod assembly. Usage: scripts/README.md. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>EarthStream.Prefetch</RootNamespace>
+    <AssemblyName>EarthStream.Prefetch</AssemblyName>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\EarthStream.Bake\EarthStream.Bake.csproj" />
+    <ProjectReference Include="..\..\src\EarthStream.Core\EarthStream.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="EarthStream.Bake.Tests" />
+  </ItemGroup>
+</Project>

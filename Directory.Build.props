@@ -1,0 +1,15 @@
+<Project>
+  <!-- Shared settings for every EarthStream project. KsaDir points at the game install; the mod and tools
+       reference its DLLs with Private=false, so nothing from the game is ever copied into our output. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Every build is optimised: a plain `dotnet build` (Debug) is what gets deployed, and the bakes run several times slower without. -->
+    <Optimize>true</Optimize>
+    <KsaDir Condition="'$(KsaDir)' == ''">C:\Program Files\Ahwoo\Games\Kitten Space Agency</KsaDir>
+    <EarthStreamDataRoot Condition="'$(EarthStreamDataRoot)' == ''">D:\KSAData</EarthStreamDataRoot>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,500 @@
+{
+  "version": 1,
+  "generatedBy": "tools/buildings/make_exclusions.py",
+  "landmark": {
+    "key": "Starbase OLM A",
+    "lat": 25.996143841726674,
+    "lon": -97.15441574026951,
+    "source": "Content/Core/Astronomicals.xml"
+  },
+  "zones": [
+    {
+      "name": "tower_1",
+      "match": "any",
+      "reason": "KSAStarship's KSAStarbase_Prefab_TowerA (OLIT-1 / Tower 1) stands -32 m E +0 m N of the mount axis (vehicle.xml PartRef Position)",
+      "source": "starbase/vehicle.xml, KSAStarbaseTowers.toml [[tower]]",
+      "polygon": [
+        [
+          25.99614384,
+          -97.15458583
+        ],
+        [
+          25.99617876,
+          -97.15459095
+        ],
+        [
+          25.99621129,
+          -97.15460594
+        ],
+        [
+          25.99623923,
+          -97.15462979
+        ],
+        [
+          25.99626067,
+          -97.15466088
+        ],
+        [
+          25.99627414,
+          -97.15469707
+        ],
+        [
+          25.99627874,
+          -97.15473592
+        ],
+        [
+          25.99627414,
+          -97.15477476
+        ],
+        [
+          25.99626067,
+          -97.15481096
+        ],
+        [
+          25.99623923,
+          -97.15484204
+        ],
+        [
+          25.99621129,
+          -97.15486589
+        ],
+        [
+          25.99617876,
+          -97.15488089
+        ],
+        [
+          25.99614384,
+          -97.154886
+        ],
+        [
+          25.99610893,
+          -97.15488089
+        ],
+        [
+          25.99607639,
+          -97.15486589
+        ],
+        [
+          25.99604845,
+          -97.15484204
+        ],
+        [
+          25.99602702,
+          -97.15481096
+        ],
+        [
+          25.99601354,
+          -97.15477476
+        ],
+        [
+          25.99600894,
+          -97.15473592
+        ],
+        [
+          25.99601354,
+          -97.15469707
+        ],
+        [
+          25.99602702,
+          -97.15466088
+        ],
+        [
+          25.99604845,
+          -97.15462979
+        ],
+        [
+          25.99607639,
+          -97.15460594
+        ],
+        [
+          25.99610893,
+          -97.15459095
+        ]
+      ]
+    },
+    {
+      "name": "olm_a_mount",
+      "match": "any",
+      "reason": "KSAStarship's KSAStarbase_Prefab_MountA (OLM-A launch mount) stands with its axis on the landmark",
+      "source": "KSAStarbaseTowers.toml [[site]], starbase/vehicle.xml",
+      "polygon": [
+        [
+          25.99614384,
+          -97.15426566
+        ],
+        [
+          25.99617876,
+          -97.15427077
+        ],
+        [
+          25.99621129,
+          -97.15428576
+        ],
+        [
+          25.99623923,
+          -97.15430962
+        ],
+        [
+          25.99626067,
+          -97.1543407
+        ],
+        [
+          25.99627414,
+          -97.1543769
+        ],
+        [
+          25.99627874,
+          -97.15441574
+        ],
+        [
+          25.99627414,
+          -97.15445458
+        ],
+        [
+          25.99626067,
+          -97.15449078
+        ],
+        [
+          25.99623923,
+          -97.15452187
+        ],
+        [
+          25.99621129,
+          -97.15454572
+        ],
+        [
+          25.99617876,
+          -97.15456071
+        ],
+        [
+          25.99614384,
+          -97.15456582
+        ],
+        [
+          25.99610893,
+          -97.15456071
+        ],
+        [
+          25.99607639,
+          -97.15454572
+        ],
+        [
+          25.99604845,
+          -97.15452186
+        ],
+        [
+          25.99602702,
+          -97.15449078
+        ],
+        [
+          25.99601354,
+          -97.15445458
+        ],
+        [
+          25.99600894,
+          -97.15441574
+        ],
+        [
+          25.99601354,
+          -97.1543769
+        ],
+        [
+          25.99602702,
+          -97.1543407
+        ],
+        [
+          25.99604845,
+          -97.15430962
+        ],
+        [
+          25.99607639,
+          -97.15428576
+        ],
+        [
+          25.99610893,
+          -97.15427077
+        ]
+      ]
+    },
+    {
+      "name": "pad_a_base",
+      "match": "any",
+      "reason": "KSAStarship's KSAStarbasePad_Prefab_BaseA slab (120 m E-W x 80 m N-S, centre -5.0 m E +0.0 m N of the landmark, collider BoxCollider1) replaces the stock pad at 'Starbase OLM A'; +3 m margin",
+      "source": "KSAStarbasePadAssets.xml + KSAStarbaseLaunchSite.xml",
+      "polygon": [
+        [
+          25.99575713,
+          -97.15509612
+        ],
+        [
+          25.99575713,
+          -97.15383542
+        ],
+        [
+          25.99653055,
+          -97.15383541
+        ],
+        [
+          25.99653055,
+          -97.15509612
+        ]
+      ]
+    },
+    {
+      "name": "pad_a_tank_farm",
+      "match": "tanks_and_vaporizers",
+      "active": false,
+      "reason": "Pad A tank farm (plan D8: skip what KSAStarship models). Only storage tanks and vaporizers inside the OSM tank-farm area are dropped; GSE buildings stay",
+      "source": "OSM way 1002874668 'SpaceX Orbital Launch Pad Tank Farm'",
+      "polygon": [
+        [
+          25.9974497,
+          -97.1545728
+        ],
+        [
+          25.9972011,
+          -97.1533714
+        ],
+        [
+          25.9970941,
+          -97.153394
+        ],
+        [
+          25.9968194,
+          -97.1534637
+        ],
+        [
+          25.9967776,
+          -97.1535281
+        ],
+        [
+          25.9967695,
+          -97.1536314
+        ],
+        [
+          25.9968096,
+          -97.1538156
+        ],
+        [
+          25.9965839,
+          -97.1538694
+        ],
+        [
+          25.9967297,
+          -97.1545716
+        ],
+        [
+          25.996758,
+          -97.1546957
+        ],
+        [
+          25.996806,
+          -97.154739
+        ],
+        [
+          25.9967829,
+          -97.1547763
+        ],
+        [
+          25.9968539,
+          -97.155133
+        ],
+        [
+          25.9971569,
+          -97.156593
+        ],
+        [
+          25.9973031,
+          -97.1565603
+        ],
+        [
+          25.9974907,
+          -97.156502
+        ],
+        [
+          25.9977958,
+          -97.1564034
+        ],
+        [
+          25.9974856,
+          -97.154949
+        ],
+        [
+          25.9975251,
+          -97.1549363
+        ]
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "name": "display_vehicles",
+      "active": false,
+      "reason": "retired Starship/Super Heavy vehicle on display, mapped as a building; a static copy could be confused with (or clash visually with) KSAStarship's flyable vehicles. Oliver to decide"
+    }
+  ],
+  "osm": [
+    {
+      "type": "way",
+      "id": 732730820,
+      "name": "Starhopper",
+      "tags": {
+        "building": "rocket",
+        "height": "17.9",
+        "historic": "monument"
+      },
+      "group": "display_vehicles",
+      "offsetFromLandmarkM": [
+        -295.1,
+        270.2
+      ],
+      "reason": "retired Starship/Super Heavy vehicle on display, mapped as a building"
+    },
+    {
+      "type": "way",
+      "id": 968227804,
+      "name": "",
+      "tags": {
+        "building:part": "yes",
+        "height": "15.1"
+      },
+      "group": "display_vehicles",
+      "offsetFromLandmarkM": [
+        -303.3,
+        270.9
+      ],
+      "reason": "retired Starship/Super Heavy vehicle on display, mapped as a building"
+    },
+    {
+      "type": "way",
+      "id": 968227806,
+      "name": "",
+      "tags": {
+        "building:part": "yes",
+        "height": "15.1"
+      },
+      "group": "display_vehicles",
+      "offsetFromLandmarkM": [
+        -290.4,
+        276.9
+      ],
+      "reason": "retired Starship/Super Heavy vehicle on display, mapped as a building"
+    },
+    {
+      "type": "way",
+      "id": 968227808,
+      "name": "",
+      "tags": {
+        "building:part": "yes",
+        "height": "15.1"
+      },
+      "group": "display_vehicles",
+      "offsetFromLandmarkM": [
+        -291.7,
+        262.7
+      ],
+      "reason": "retired Starship/Super Heavy vehicle on display, mapped as a building"
+    },
+    {
+      "type": "way",
+      "id": 968227810,
+      "name": "",
+      "tags": {
+        "building:part": "yes",
+        "height": "17.9",
+        "min_height": "4.4"
+      },
+      "group": "display_vehicles",
+      "offsetFromLandmarkM": [
+        -295.1,
+        270.2
+      ],
+      "reason": "retired Starship/Super Heavy vehicle on display, mapped as a building"
+    },
+    {
+      "type": "way",
+      "id": 1249367958,
+      "name": "HLS Nosecone",
+      "tags": {
+        "building": "yes"
+      },
+      "group": "display_vehicles",
+      "offsetFromLandmarkM": [
+        -3492.2,
+        -1109.9
+      ],
+      "reason": "retired Starship/Super Heavy vehicle on display, mapped as a building"
+    },
+    {
+      "type": "way",
+      "id": 1270592420,
+      "name": "S20",
+      "tags": {
+        "building": "industrial",
+        "height": "50.3 m",
+        "historic": "monument"
+      },
+      "group": "display_vehicles",
+      "offsetFromLandmarkM": [
+        -3571.3,
+        -1137.8
+      ],
+      "reason": "retired Starship/Super Heavy vehicle on display, mapped as a building"
+    },
+    {
+      "type": "way",
+      "id": 1487066435,
+      "name": "B12",
+      "tags": {
+        "building": "industrial",
+        "height": "69 m",
+        "historic": "monument"
+      },
+      "group": "display_vehicles",
+      "offsetFromLandmarkM": [
+        -3596.2,
+        -1159.9
+      ],
+      "reason": "retired Starship/Super Heavy vehicle on display, mapped as a building"
+    },
+    {
+      "type": "way",
+      "id": 968227813,
+      "name": "Starbase Integration Tower 1",
+      "tags": {
+        "building": "yes",
+        "height": "143",
+        "man_made": "tower"
+      },
+      "zone": "tower_1",
+      "offsetFromLandmarkM": [
+        -32.0,
+        -1.9
+      ],
+      "reason": "KSAStarship's KSAStarbase_Prefab_TowerA (OLIT-1 / Tower 1) stands -32 m E +0 m N of the mount axis (vehicle.xml PartRef Position)"
+    },
+    {
+      "type": "way",
+      "id": 1015326398,
+      "name": "",
+      "tags": {
+        "building:part": "yes",
+        "height": "143",
+        "min_height": "137"
+      },
+      "zone": "tower_1",
+      "offsetFromLandmarkM": [
+        -29.6,
+        -1.4
+      ],
+      "reason": "KSAStarship's KSAStarbase_Prefab_TowerA (OLIT-1 / Tower 1) stands -32 m E +0 m N of the mount axis (vehicle.xml PartRef Position)"
+    }
+  ],
+  "notes": [
+    "Zones are lat/lon polygons ([lat, lon] pairs). A footprint is excluded if its OSM id is listed or if a zone whose 'match' filter it passes contains its centroid or over half its area.",
+    "Each id entry names its 'zone' or 'group'; setting that zone's or group's 'active' to false also switches off its id entries.",
+    "KSAStarship does not model the tank farm today (no tank parts in KSAStarbaseAssets.xml); it is excluded because plan decision D8 lists it. Set the zone's 'active' to false, or rerun with --tank-farm off, to generate those tanks instead.",
+    "Group 'display_vehicles' (B12, S20, Starhopper, the HLS nosecone) is listed but inactive by default, so they are generated as static steel cylinders. Set its 'active' to true (or --display-vehicles on) to drop them.",
+    "Tower 2 (Pad B / OLIT-2, OSM way 1207227015) and Pad 2 are not modelled by KSAStarship and are generated."
+  ]
+}

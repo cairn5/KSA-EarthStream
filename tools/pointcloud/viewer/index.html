@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Starbase lidar point cloud</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1117; color: #dde3ea;
+    font: 12px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  canvas { display: block; outline: none; }
+  #panel { position: absolute; top: 10px; left: 10px; width: 270px; max-height: calc(100% - 20px); overflow-y: auto;
+    background: rgba(18, 22, 30, 0.88); border: 1px solid #2b3442; border-radius: 6px; padding: 8px 10px; box-sizing: border-box; }
+  #panel.hidden { display: none; }
+  #panel h1 { font-size: 13px; margin: 0 0 6px; }
+  #panel h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #8fa1b5; margin: 10px 0 4px; }
+  .row { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+  .row label { flex: 0 0 92px; color: #b8c4d2; }
+  .row input[type=range] { flex: 1; min-width: 0; }
+  .row .val { flex: 0 0 58px; text-align: right; font-variant-numeric: tabular-nums; color: #e9eef4; }
+  select, button { background: #1f2733; color: #dde3ea; border: 1px solid #3a4658; border-radius: 4px; padding: 3px 6px; font: inherit; }
+  button:hover { background: #2a3546; cursor: pointer; }
+  button.active { background: #806a00; border-color: #d4b000; }
+  select { flex: 1; }
+  .classes { display: grid; grid-template-columns: 1fr auto; gap: 1px 6px; }
+  .classes label { display: flex; align-items: center; gap: 5px; }
+  .classes .swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+  .classes .count { color: #8fa1b5; text-align: right; font-variant-numeric: tabular-nums; }
+  .presets { display: flex; flex-wrap: wrap; gap: 4px; }
+  #hud { position: absolute; top: 10px; right: 10px; background: rgba(18, 22, 30, 0.8); border: 1px solid #2b3442;
+    border-radius: 6px; padding: 6px 10px; font: 12px/1.45 ui-monospace, Consolas, monospace; white-space: pre; pointer-events: none; }
+  #compass { position: absolute; right: 18px; bottom: 18px; width: 44px; height: 44px; border-radius: 50%;
+    background: rgba(18, 22, 30, 0.8); border: 1px solid #2b3442; pointer-events: none; }
+  #compass div { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform-origin: 0 0; }
+  #compass span { position: absolute; left: -5px; top: -21px; color: #ff6b4a; font-weight: bold; font-size: 11px; }
+  #compass i { position: absolute; left: -1px; top: -12px; width: 2px; height: 12px; background: #ff6b4a; }
+  #help { position: absolute; left: 10px; bottom: 10px; background: rgba(18, 22, 30, 0.8); border: 1px solid #2b3442;
+    border-radius: 6px; padding: 6px 10px; color: #9fb0c3; font-size: 11px; pointer-events: none; }
+  #measureLabel { position: absolute; display: none; transform: translate(-50%, -140%); background: rgba(0, 0, 0, 0.75);
+    color: #ffd400; padding: 2px 6px; border-radius: 4px; font: 12px ui-monospace, Consolas, monospace; pointer-events: none; white-space: pre; }
+  #measureOut, #pickOut { font: 11px/1.45 ui-monospace, Consolas, monospace; white-space: pre; color: #e9eef4; margin-top: 4px; }
+  #status { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); font-size: 15px; color: #9fb0c3; }
+  .legend { font-size: 11px; color: #9fb0c3; margin-top: 2px; }
+</style>
+</head>
+<body>
+<div id="panel">
+  <h1 id="title">Starbase lidar</h1>
+  <div class="legend" id="subtitle"></div>
+
+  <h2>Camera presets</h2>
+  <div class="presets" id="presets"></div>
+
+  <h2>Colour</h2>
+  <div class="row"><label>Mode</label><select id="colorMode"></select></div>
+  <div class="legend" id="colorLegend"></div>
+  <div class="row" id="rampMinRow"><label>Ramp min (m)</label><input type="range" id="rampMin"><span class="val" id="rampMinV"></span></div>
+  <div class="row" id="rampMaxRow"><label>Ramp max (m)</label><input type="range" id="rampMax"><span class="val" id="rampMaxV"></span></div>
+
+  <h2>Classes</h2>
+  <div class="classes" id="classes"></div>
+
+  <h2>Height clip (NAVD88 m)</h2>
+  <div class="row"><label>Hide below</label><input type="range" id="clipLo"><span class="val" id="clipLoV"></span></div>
+  <div class="row"><label>Clip above</label><input type="range" id="clipHi"><span class="val" id="clipHiV"></span></div>
+
+  <h2>Points</h2>
+  <div class="row"><label>Point budget</label><input type="range" id="budget" min="1" max="30" step="0.5" value="8"><span class="val" id="budgetV"></span></div>
+  <div class="row"><label>Size mode</label><select id="sizeMode"></select></div>
+  <div class="row"><label>Point size</label><input type="range" id="pointSize" min="0.2" max="4" step="0.05" value="1"><span class="val" id="pointSizeV"></span></div>
+  <div class="row"><label>Max px</label><input type="range" id="maxPx" min="2" max="80" step="1" value="40"><span class="val" id="maxPxV"></span></div>
+  <div class="row"><label>Detail (px)</label><input type="range" id="refine" min="0.5" max="4" step="0.1" value="1"><span class="val" id="refineV"></span></div>
+
+  <h2>Eye-dome lighting</h2>
+  <div class="row"><label><input type="checkbox" id="edlOn" checked> enabled</label></div>
+  <div class="row"><label>Strength</label><input type="range" id="edlStrength" min="0" max="4" step="0.05" value="1"><span class="val" id="edlStrengthV"></span></div>
+  <div class="row"><label>Radius (px)</label><input type="range" id="edlRadius" min="0.5" max="4" step="0.1" value="1.4"><span class="val" id="edlRadiusV"></span></div>
+
+  <h2>Navigation</h2>
+  <div class="row"><label>Fly speed</label><input type="range" id="flySpeed" min="0" max="1" step="0.01" value="0.45"><span class="val" id="flySpeedV"></span></div>
+
+  <h2>Measure</h2>
+  <div class="row"><button id="measureBtn">Measure (M)</button><button id="measureClear">Clear</button></div>
+  <div id="measureOut"></div>
+  <div id="pickOut"></div>
+</div>
+
+<div id="hud"></div>
+<div id="compass"><div id="compassNeedle"><i></i><span>N</span></div></div>
+<div id="help">Left drag: orbit &middot; Right drag: pan &middot; Wheel: zoom to cursor &middot; Double-click: orbit around point<br>
+W/A/S/D fly &middot; Q/E down/up &middot; Shift fast &middot; Alt slow &middot; M measure &middot; Esc clear &middot; 1-9 presets &middot; C colour mode &middot; H hide panel</div>
+<div id="measureLabel"></div>
+<div id="status">Loading index...</div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

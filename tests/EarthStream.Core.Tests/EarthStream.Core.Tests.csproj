@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Console test runner: dotnet run on this project, optionally followed by a name filter.
+       A plain exe with no test-framework packages keeps it offline and fast; exit code 0 = all passed. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>EarthStream.Core.Tests</RootNamespace>
+    <AssemblyName>EarthStream.Core.Tests</AssemblyName>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\EarthStream.Core\EarthStream.Core.csproj" />
+  </ItemGroup>
+  <!-- The mod's IO-side fill uses only Core types; compiled in here so its Deferred handling is tested offline
+       (ShaderCheck links the same file). -->
+  <ItemGroup>
+    <Compile Include="..\..\src\EarthStream\Streaming\CoverageFillSource.cs" Link="Linked\CoverageFillSource.cs" />
+  </ItemGroup>
+</Project>
