@@ -17,13 +17,16 @@ internal static class PartGlowHook
 {
     public static string Status { get; private set; } = "not installed";
 
+    /// <summary>The part shaders are ours, so a building can dissolve in.</summary>
+    public static bool On => Status == "on";
+
     public static void Install(Harmony harmony)
     {
         MethodInfo? compile = AccessTools.DeclaredMethod(typeof(ShaderReference), nameof(ShaderReference.CompileVariantWithCustomOptions), [typeof(CompileOptions)]);
         if (compile == null || compile.ReturnType != typeof(VkShaderModule?))
         {
             Status = "stock (game changed: CompileVariantWithCustomOptions not found)";
-            Log.Warning($"Building lights: {Status}; windows stay white, no street light on walls, no roof lights.");
+            Log.Warning($"Building lights: {Status}; windows stay white, no street light on walls, no roof lights, and new buildings rise instead of fading in.");
             return;
         }
         harmony.Patch(compile, prefix: new HarmonyMethod(typeof(PartGlowHook), nameof(CompilePrefix)));

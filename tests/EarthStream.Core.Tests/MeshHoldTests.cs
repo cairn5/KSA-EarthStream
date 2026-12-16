@@ -21,6 +21,7 @@ public static class MeshHoldTests
         Assert.True(Fly(3, 260) == 3 && Fly(3, 499) == 3 && Fly(3, 501) == 2, "up: at twice the distance");
         Assert.True(Fly(2, 1500) == 2 && Fly(2, 2100) == 1, "and so at each one");
         Assert.True(Fly(3, 1500) == 2, "a leap up passes over the finest, not over the next");
+        Assert.True(Fly(1, 13900) == 1 && Fly(1, 14100) == 0, "high up by no more than the relief");
         Assert.True(Fly(3, 50000) == 0, "far off it is the game's choice");
         Assert.True(Fly(3, double.PositiveInfinity) == 0, "no ground below");
     }

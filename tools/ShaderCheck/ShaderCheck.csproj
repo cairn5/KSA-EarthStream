@@ -28,6 +28,8 @@
     <Compile Include="..\..\src\EarthStream\Config\EarthStreamConfig.cs" Link="Linked\EarthStreamConfig.cs" />
     <Compile Include="..\..\src\EarthStream\Gpu\PoolSampling.cs" Link="Linked\PoolSampling.cs" />
     <Compile Include="..\..\src\EarthStream\Shader\ClutterPatch.cs" Link="Linked\ClutterPatch.cs" />
+    <Compile Include="..\..\src\EarthStream\Shader\ClutterFadePatch.cs" Link="Linked\ClutterFadePatch.cs" />
+    <Compile Include="..\..\src\EarthStream\Shader\BuildingShadowPatch.cs" Link="Linked\BuildingShadowPatch.cs" />
     <Compile Include="..\..\src\EarthStream\Shader\PartGlowPatch.cs" Link="Linked\PartGlowPatch.cs" />
     <Compile Include="..\..\src\EarthStream\Prediction\PrefetchBridge.cs" Link="Linked\PrefetchBridge.cs" />
     <Compile Include="..\..\src\EarthStream\Shader\HeightPatch.cs" Link="Linked\HeightPatch.cs" />

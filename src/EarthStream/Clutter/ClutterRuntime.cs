@@ -123,6 +123,7 @@ internal static class ClutterRuntime
             return masks;
         });
 
+        FadeSlots.Install(harmony);
         harmony.Patch(buildPipeline, prefix: new HarmonyMethod(typeof(ClutterRuntime), nameof(BuildPipelinePrefix)));
         harmony.Patch(buildResources, postfix: new HarmonyMethod(typeof(ClutterRuntime), nameof(BuildResourcesPostfix)));
         harmony.Patch(buildEcotypeData, postfix: new HarmonyMethod(typeof(ClutterRuntime), nameof(BuildEcotypeDataPostfix)));
@@ -143,9 +144,11 @@ internal static class ClutterRuntime
         try
         {
             id = shaderReference?.Id;
-            if (id != ClutterPatch.GenerateId && id != ClutterPatch.CollisionId)
+            bool cull = id == ClutterFadePatch.ShaderId && FadeSlots.Installed;
+            string lost = cull ? "new plants do not fade in" : "the clutter mask is off";
+            if (id != ClutterPatch.GenerateId && id != ClutterPatch.CollisionId && !cull)
                 return true;
-            string key = VariantKey(id, compileOptions.HasValue);
+            string key = VariantKey(id!, compileOptions.HasValue);
             Spliced[key] = false; // until proven otherwise
             if (FailSoft.Disabled || !_installed)
                 return true;
@@ -156,10 +159,11 @@ internal static class ClutterRuntime
             }
 
             string path = Path.GetFullPath(shaderReference.ModPath);
-            SpliceResult splice = ClutterPatch.Build(File.ReadAllText(path), _library);
+            string stock = File.ReadAllText(path);
+            SpliceResult splice = cull ? ClutterFadePatch.Build(stock) : ClutterPatch.Build(stock, _library);
             if (!splice.Ok)
             {
-                Log.WarnOnce("clutter-anchor-" + key, $"{path} did not splice; it stays stock and the clutter mask is off:\n  " + string.Join("\n  ", splice.Errors));
+                Log.WarnOnce("clutter-anchor-" + key, $"{path} did not splice; it stays stock and {lost}:\n  " + string.Join("\n  ", splice.Errors));
                 return true;
             }
 
@@ -172,7 +176,7 @@ internal static class ClutterRuntime
             }
             catch (ShaderException ex)
             {
-                Log.WarnOnce("clutter-compile-" + key, $"Spliced {path} ({key}) did not compile; it stays stock and the clutter mask is off. "
+                Log.WarnOnce("clutter-compile-" + key, $"Spliced {path} ({key}) did not compile; it stays stock and {lost}. "
                                                        + $"Run tools/ShaderCheck to reproduce:\n{ex.Message}");
                 return true;
             }
@@ -194,7 +198,7 @@ internal static class ClutterRuntime
             if (pipeline.IsNull())
             {
                 // Never hand the renderer a null pipeline: let the stock method build this one.
-                Log.WarnOnce("clutter-nullpipe-" + key, $"Spliced {path} ({key}) gave a null pipeline; it stays stock and the clutter mask is off.");
+                Log.WarnOnce("clutter-nullpipe-" + key, $"Spliced {path} ({key}) gave a null pipeline; it stays stock and {lost}.");
                 return true;
             }
             __result = pipeline;
