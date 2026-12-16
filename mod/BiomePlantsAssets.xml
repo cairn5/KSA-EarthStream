@@ -1,0 +1,610 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written by tools/biomes/plants/build_plants.py. Not loaded yet: see docs/research/12-biome-plants.md. -->
+<Assets>
+  <MeshAtlas Id="EarthStream_BiomePlants" Path="Meshes/Biomes/BiomePlants.glb" HostOnly="true" />
+  <Texture Id="EarthStream_Foliage_Diffuse" Path="Textures/Biomes/Foliage_Diffuse.ktx2" Category="Terrain" />
+  <Texture Id="EarthStream_Foliage_Opacity" Path="Textures/Biomes/Foliage_Opacity.ktx2" Category="Terrain" />
+  <Texture Id="EarthStream_Cards_Diffuse" Path="Textures/Biomes/Cards_Diffuse.ktx2" Category="Terrain" />
+  <Texture Id="EarthStream_Cards_Opacity" Path="Textures/Biomes/Cards_Opacity.ktx2" Category="Terrain" />
+  <Texture Id="EarthStream_Flat_Normal" Path="Textures/Biomes/Flat_Normal.ktx2" Category="Terrain" />
+  <Texture Id="EarthStream_Flat_Pbr" Path="Textures/Biomes/Flat_Pbr.ktx2" Category="Terrain" />
+  <Texture Id="EarthStream_Flat_Thickness" Path="Textures/Biomes/Flat_Thickness.ktx2" Category="Terrain" />
+  <GroundClutterMaterial Id="EarthStream_Foliage">
+    <Diffuse Ref="EarthStream_Foliage_Diffuse" />
+    <Normal Ref="EarthStream_Flat_Normal" />
+    <AoRoughMetal Ref="EarthStream_Flat_Pbr" />
+    <Opacity Ref="EarthStream_Foliage_Opacity" />
+    <Thickness Ref="EarthStream_Flat_Thickness" />
+    <DoubleSided Value="true" />
+    <KeepBackfaceNormals Value="true" />
+    <DistanceFadeDither Value="true" />
+    <UsesCustomNormals Value="true" />
+  </GroundClutterMaterial>
+  <GroundClutterMaterial Id="EarthStream_Cards">
+    <Diffuse Ref="EarthStream_Cards_Diffuse" />
+    <Normal Ref="EarthStream_Flat_Normal" />
+    <AoRoughMetal Ref="EarthStream_Flat_Pbr" />
+    <Opacity Ref="EarthStream_Cards_Opacity" />
+    <Thickness Ref="EarthStream_Flat_Thickness" />
+    <DoubleSided Value="true" />
+    <KeepBackfaceNormals Value="true" />
+    <DistanceFadeDither Value="true" />
+    <UsesCustomNormals Value="true" />
+  </GroundClutterMaterial>
+  <ClutterObject Id="EarthStream_broadleaf_tree" AngularDamping="0.5">
+    <Atlas Ref="EarthStream_BiomePlants" />
+    <Substances>
+      <Substance Ref="Wood.OakWhite" Phase="Solid">
+        <Volume M3="1.6" />
+      </Substance>
+    </Substances>
+    <LODs>
+      <LOD MinScreenSize="512">
+        <Meshes><Mesh Ref="EarthStream_broadleaf_tree_Lod0" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="316">
+        <Meshes><Mesh Ref="EarthStream_broadleaf_tree_Lod1" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="220">
+        <Meshes><Mesh Ref="EarthStream_broadleaf_tree_Lod2" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="96">
+        <Meshes><Mesh Ref="EarthStream_broadleaf_tree_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="0.001">
+        <Meshes><Mesh Ref="EarthStream_broadleaf_tree_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+    </LODs>
+    <Colliders>
+      <Capsule Key="Trunk">
+        <LocationAsmb X="0" Y="4.25" Z="0" />
+        <Collider2Asmb X="0" Y="0" Z="0" />
+        <LengthY M="7.94" />
+        <Radius M="0.28" />
+      </Capsule>
+    </Colliders>
+  </ClutterObject>
+  <ClutterObject Id="EarthStream_broadleaf_shrub" AngularDamping="0">
+    <Atlas Ref="EarthStream_BiomePlants" />
+    <LODs>
+      <LOD MinScreenSize="400">
+        <Meshes><Mesh Ref="EarthStream_broadleaf_shrub_Lod0" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="250">
+        <Meshes><Mesh Ref="EarthStream_broadleaf_shrub_Lod1" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="150">
+        <Meshes><Mesh Ref="EarthStream_broadleaf_shrub_Lod2" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="64">
+        <Meshes><Mesh Ref="EarthStream_broadleaf_shrub_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="0.001">
+        <Meshes><Mesh Ref="EarthStream_broadleaf_shrub_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+    </LODs>
+    <Colliders />
+  </ClutterObject>
+  <ClutterObject Id="EarthStream_conifer_tree" AngularDamping="0.5">
+    <Atlas Ref="EarthStream_BiomePlants" />
+    <Substances>
+      <Substance Ref="Wood.OakWhite" Phase="Solid">
+        <Volume M3="1.1" />
+      </Substance>
+    </Substances>
+    <LODs>
+      <LOD MinScreenSize="512">
+        <Meshes><Mesh Ref="EarthStream_conifer_tree_Lod0" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="316">
+        <Meshes><Mesh Ref="EarthStream_conifer_tree_Lod1" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="220">
+        <Meshes><Mesh Ref="EarthStream_conifer_tree_Lod2" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="96">
+        <Meshes><Mesh Ref="EarthStream_conifer_tree_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="0.001">
+        <Meshes><Mesh Ref="EarthStream_conifer_tree_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+    </LODs>
+    <Colliders>
+      <Capsule Key="Trunk">
+        <LocationAsmb X="0" Y="6.25" Z="0" />
+        <Collider2Asmb X="0" Y="0" Z="0" />
+        <LengthY M="12.1" />
+        <Radius M="0.2" />
+      </Capsule>
+    </Colliders>
+  </ClutterObject>
+  <ClutterObject Id="EarthStream_conifer_shrub" AngularDamping="0">
+    <Atlas Ref="EarthStream_BiomePlants" />
+    <LODs>
+      <LOD MinScreenSize="400">
+        <Meshes><Mesh Ref="EarthStream_conifer_shrub_Lod0" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="250">
+        <Meshes><Mesh Ref="EarthStream_conifer_shrub_Lod1" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="150">
+        <Meshes><Mesh Ref="EarthStream_conifer_shrub_Lod2" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="64">
+        <Meshes><Mesh Ref="EarthStream_conifer_shrub_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="0.001">
+        <Meshes><Mesh Ref="EarthStream_conifer_shrub_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+    </LODs>
+    <Colliders />
+  </ClutterObject>
+  <ClutterObject Id="EarthStream_evergreen_oak" AngularDamping="0.5">
+    <Atlas Ref="EarthStream_BiomePlants" />
+    <Substances>
+      <Substance Ref="Wood.OakWhite" Phase="Solid">
+        <Volume M3="1.5" />
+      </Substance>
+    </Substances>
+    <LODs>
+      <LOD MinScreenSize="512">
+        <Meshes><Mesh Ref="EarthStream_evergreen_oak_Lod0" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="316">
+        <Meshes><Mesh Ref="EarthStream_evergreen_oak_Lod1" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="220">
+        <Meshes><Mesh Ref="EarthStream_evergreen_oak_Lod2" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="96">
+        <Meshes><Mesh Ref="EarthStream_evergreen_oak_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="0.001">
+        <Meshes><Mesh Ref="EarthStream_evergreen_oak_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+    </LODs>
+    <Colliders>
+      <Capsule Key="Trunk">
+        <LocationAsmb X="0" Y="2.5" Z="0" />
+        <Collider2Asmb X="0" Y="0" Z="0" />
+        <LengthY M="4.28" />
+        <Radius M="0.36" />
+      </Capsule>
+    </Colliders>
+  </ClutterObject>
+  <ClutterObject Id="EarthStream_chaparral" AngularDamping="0">
+    <Atlas Ref="EarthStream_BiomePlants" />
+    <LODs>
+      <LOD MinScreenSize="400">
+        <Meshes><Mesh Ref="EarthStream_chaparral_Lod0" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="250">
+        <Meshes><Mesh Ref="EarthStream_chaparral_Lod1" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="150">
+        <Meshes><Mesh Ref="EarthStream_chaparral_Lod2" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="64">
+        <Meshes><Mesh Ref="EarthStream_chaparral_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="0.001">
+        <Meshes><Mesh Ref="EarthStream_chaparral_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+    </LODs>
+    <Colliders />
+  </ClutterObject>
+  <ClutterObject Id="EarthStream_rainforest_tree" AngularDamping="0.5">
+    <Atlas Ref="EarthStream_BiomePlants" />
+    <Substances>
+      <Substance Ref="Wood.OakWhite" Phase="Solid">
+        <Volume M3="7.0" />
+      </Substance>
+    </Substances>
+    <LODs>
+      <LOD MinScreenSize="512">
+        <Meshes><Mesh Ref="EarthStream_rainforest_tree_Lod0" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="316">
+        <Meshes><Mesh Ref="EarthStream_rainforest_tree_Lod1" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="220">
+        <Meshes><Mesh Ref="EarthStream_rainforest_tree_Lod2" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="96">
+        <Meshes><Mesh Ref="EarthStream_rainforest_tree_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="0.001">
+        <Meshes><Mesh Ref="EarthStream_rainforest_tree_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+    </LODs>
+    <Colliders>
+      <Capsule Key="Trunk">
+        <LocationAsmb X="0" Y="10.5" Z="0" />
+        <Collider2Asmb X="0" Y="0" Z="0" />
+        <LengthY M="20.1" />
+        <Radius M="0.45" />
+      </Capsule>
+    </Colliders>
+  </ClutterObject>
+  <ClutterObject Id="EarthStream_rainforest_shrub" AngularDamping="0">
+    <Atlas Ref="EarthStream_BiomePlants" />
+    <LODs>
+      <LOD MinScreenSize="400">
+        <Meshes><Mesh Ref="EarthStream_rainforest_shrub_Lod0" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="250">
+        <Meshes><Mesh Ref="EarthStream_rainforest_shrub_Lod1" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="150">
+        <Meshes><Mesh Ref="EarthStream_rainforest_shrub_Lod2" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="64">
+        <Meshes><Mesh Ref="EarthStream_rainforest_shrub_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="0.001">
+        <Meshes><Mesh Ref="EarthStream_rainforest_shrub_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+    </LODs>
+    <Colliders />
+  </ClutterObject>
+  <ClutterObject Id="EarthStream_acacia" AngularDamping="0.5">
+    <Atlas Ref="EarthStream_BiomePlants" />
+    <Substances>
+      <Substance Ref="Wood.OakWhite" Phase="Solid">
+        <Volume M3="0.55" />
+      </Substance>
+    </Substances>
+    <LODs>
+      <LOD MinScreenSize="512">
+        <Meshes><Mesh Ref="EarthStream_acacia_Lod0" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="316">
+        <Meshes><Mesh Ref="EarthStream_acacia_Lod1" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="220">
+        <Meshes><Mesh Ref="EarthStream_acacia_Lod2" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="96">
+        <Meshes><Mesh Ref="EarthStream_acacia_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="0.001">
+        <Meshes><Mesh Ref="EarthStream_acacia_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+    </LODs>
+    <Colliders>
+      <Capsule Key="Trunk">
+        <LocationAsmb X="0" Y="2.75" Z="0" />
+        <Collider2Asmb X="0" Y="0" Z="0" />
+        <LengthY M="5.08" />
+        <Radius M="0.21" />
+      </Capsule>
+    </Colliders>
+  </ClutterObject>
+  <ClutterObject Id="EarthStream_thornbush" AngularDamping="0">
+    <Atlas Ref="EarthStream_BiomePlants" />
+    <LODs>
+      <LOD MinScreenSize="400">
+        <Meshes><Mesh Ref="EarthStream_thornbush_Lod0" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="250">
+        <Meshes><Mesh Ref="EarthStream_thornbush_Lod1" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="150">
+        <Meshes><Mesh Ref="EarthStream_thornbush_Lod2" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="64">
+        <Meshes><Mesh Ref="EarthStream_thornbush_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="0.001">
+        <Meshes><Mesh Ref="EarthStream_thornbush_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+    </LODs>
+    <Colliders />
+  </ClutterObject>
+  <ClutterObject Id="EarthStream_desert_tree" AngularDamping="0.5">
+    <Atlas Ref="EarthStream_BiomePlants" />
+    <Substances>
+      <Substance Ref="Wood.OakWhite" Phase="Solid">
+        <Volume M3="0.2" />
+      </Substance>
+    </Substances>
+    <LODs>
+      <LOD MinScreenSize="512">
+        <Meshes><Mesh Ref="EarthStream_desert_tree_Lod0" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="316">
+        <Meshes><Mesh Ref="EarthStream_desert_tree_Lod1" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="220">
+        <Meshes><Mesh Ref="EarthStream_desert_tree_Lod2" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="96">
+        <Meshes><Mesh Ref="EarthStream_desert_tree_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="0.001">
+        <Meshes><Mesh Ref="EarthStream_desert_tree_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+    </LODs>
+    <Colliders>
+      <Capsule Key="Trunk">
+        <LocationAsmb X="0" Y="1.4" Z="0" />
+        <Collider2Asmb X="0" Y="0" Z="0" />
+        <LengthY M="2.44" />
+        <Radius M="0.18" />
+      </Capsule>
+    </Colliders>
+  </ClutterObject>
+  <ClutterObject Id="EarthStream_desert_shrub" AngularDamping="0">
+    <Atlas Ref="EarthStream_BiomePlants" />
+    <LODs>
+      <LOD MinScreenSize="400">
+        <Meshes><Mesh Ref="EarthStream_desert_shrub_Lod0" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="250">
+        <Meshes><Mesh Ref="EarthStream_desert_shrub_Lod1" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="150">
+        <Meshes><Mesh Ref="EarthStream_desert_shrub_Lod2" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="64">
+        <Meshes><Mesh Ref="EarthStream_desert_shrub_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="0.001">
+        <Meshes><Mesh Ref="EarthStream_desert_shrub_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+    </LODs>
+    <Colliders />
+  </ClutterObject>
+  <ClutterObject Id="EarthStream_palm" AngularDamping="0.5">
+    <Atlas Ref="EarthStream_BiomePlants" />
+    <Substances>
+      <Substance Ref="Wood.OakWhite" Phase="Solid">
+        <Volume M3="0.9" />
+      </Substance>
+    </Substances>
+    <LODs>
+      <LOD MinScreenSize="512">
+        <Meshes><Mesh Ref="EarthStream_palm_Lod0" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="316">
+        <Meshes><Mesh Ref="EarthStream_palm_Lod1" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="220">
+        <Meshes><Mesh Ref="EarthStream_palm_Lod2" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="96">
+        <Meshes><Mesh Ref="EarthStream_palm_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="0.001">
+        <Meshes><Mesh Ref="EarthStream_palm_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+    </LODs>
+    <Colliders>
+      <Capsule Key="Trunk">
+        <LocationAsmb X="0" Y="4.1" Z="0" />
+        <Collider2Asmb X="0" Y="0" Z="0" />
+        <LengthY M="7.82" />
+        <Radius M="0.19" />
+      </Capsule>
+    </Colliders>
+  </ClutterObject>
+  <ClutterObject Id="EarthStream_palmetto" AngularDamping="0">
+    <Atlas Ref="EarthStream_BiomePlants" />
+    <LODs>
+      <LOD MinScreenSize="400">
+        <Meshes><Mesh Ref="EarthStream_palmetto_Lod0" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="250">
+        <Meshes><Mesh Ref="EarthStream_palmetto_Lod1" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="150">
+        <Meshes><Mesh Ref="EarthStream_palmetto_Lod2" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="64">
+        <Meshes><Mesh Ref="EarthStream_palmetto_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="0.001">
+        <Meshes><Mesh Ref="EarthStream_palmetto_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+    </LODs>
+    <Colliders />
+  </ClutterObject>
+  <ClutterObject Id="EarthStream_mangrove" AngularDamping="0.5">
+    <Atlas Ref="EarthStream_BiomePlants" />
+    <Substances>
+      <Substance Ref="Wood.OakWhite" Phase="Solid">
+        <Volume M3="0.3" />
+      </Substance>
+    </Substances>
+    <LODs>
+      <LOD MinScreenSize="512">
+        <Meshes><Mesh Ref="EarthStream_mangrove_Lod0" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="316">
+        <Meshes><Mesh Ref="EarthStream_mangrove_Lod1" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="220">
+        <Meshes><Mesh Ref="EarthStream_mangrove_Lod2" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="96">
+        <Meshes><Mesh Ref="EarthStream_mangrove_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="0.001">
+        <Meshes><Mesh Ref="EarthStream_mangrove_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+    </LODs>
+    <Colliders>
+      <Capsule Key="Trunk">
+        <LocationAsmb X="0" Y="1.5" Z="0" />
+        <Collider2Asmb X="0" Y="0" Z="0" />
+        <LengthY M="2.4" />
+        <Radius M="0.3" />
+      </Capsule>
+    </Colliders>
+  </ClutterObject>
+  <ClutterObject Id="EarthStream_marsh_shrub" AngularDamping="0">
+    <Atlas Ref="EarthStream_BiomePlants" />
+    <LODs>
+      <LOD MinScreenSize="400">
+        <Meshes><Mesh Ref="EarthStream_marsh_shrub_Lod0" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="250">
+        <Meshes><Mesh Ref="EarthStream_marsh_shrub_Lod1" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="150">
+        <Meshes><Mesh Ref="EarthStream_marsh_shrub_Lod2" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="64">
+        <Meshes><Mesh Ref="EarthStream_marsh_shrub_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="0.001">
+        <Meshes><Mesh Ref="EarthStream_marsh_shrub_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+    </LODs>
+    <Colliders />
+  </ClutterObject>
+  <ClutterObject Id="EarthStream_birch" AngularDamping="0.5">
+    <Atlas Ref="EarthStream_BiomePlants" />
+    <Substances>
+      <Substance Ref="Wood.OakWhite" Phase="Solid">
+        <Volume M3="0.05" />
+      </Substance>
+    </Substances>
+    <LODs>
+      <LOD MinScreenSize="512">
+        <Meshes><Mesh Ref="EarthStream_birch_Lod0" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="316">
+        <Meshes><Mesh Ref="EarthStream_birch_Lod1" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="220">
+        <Meshes><Mesh Ref="EarthStream_birch_Lod2" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="96">
+        <Meshes><Mesh Ref="EarthStream_birch_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="0.001">
+        <Meshes><Mesh Ref="EarthStream_birch_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+    </LODs>
+    <Colliders>
+      <Capsule Key="Trunk">
+        <LocationAsmb X="0" Y="1.7" Z="0" />
+        <Collider2Asmb X="0" Y="0" Z="0" />
+        <LengthY M="3.16" />
+        <Radius M="0.12" />
+      </Capsule>
+    </Colliders>
+  </ClutterObject>
+  <ClutterObject Id="EarthStream_dwarf_willow" AngularDamping="0">
+    <Atlas Ref="EarthStream_BiomePlants" />
+    <LODs>
+      <LOD MinScreenSize="400">
+        <Meshes><Mesh Ref="EarthStream_dwarf_willow_Lod0" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="250">
+        <Meshes><Mesh Ref="EarthStream_dwarf_willow_Lod1" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="150">
+        <Meshes><Mesh Ref="EarthStream_dwarf_willow_Lod2" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="64">
+        <Meshes><Mesh Ref="EarthStream_dwarf_willow_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="0.001">
+        <Meshes><Mesh Ref="EarthStream_dwarf_willow_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+    </LODs>
+    <Colliders />
+  </ClutterObject>
+</Assets>

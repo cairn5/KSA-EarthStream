@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- PlantCheck: reads mod/BiomePlantsAssets.xml, its GLB and its KTX2 textures with the game's own loader classes, and
+       checks what the game checks when it loads clutter. No game launch, no graphics device. "dotnet run" in this folder.
+       Game DLLs are referenced with Private=false and loaded from $(KsaDir) at run time. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>EarthStream.PlantCheck</RootNamespace>
+    <PlatformTarget>x64</PlatformTarget>
+    <ModFolder>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..\..\mod'))</ModFolder>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\ShaderCheck\GameAssemblies.cs" Link="GameAssemblies.cs" />
+    <Reference Include="$(KsaDir)\KSA.dll;$(KsaDir)\Brutal.*.dll;$(KsaDir)\Planet.*.dll">
+      <Private>false</Private>
+    </Reference>
+    <AssemblyMetadata Include="KsaDir" Value="$(KsaDir)" />
+    <AssemblyMetadata Include="ModFolder" Value="$(ModFolder)" />
+  </ItemGroup>
+</Project>

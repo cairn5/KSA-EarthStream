@@ -21,3 +21,5 @@ driver-mod/
 tools/pointcloud/__pycache__/
 .pytest_cache/
 *.esmk
+# the biome plants: small, made by tools/biomes, shipped with the mod
+!mod/Textures/Biomes/*.ktx2
