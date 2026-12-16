@@ -1,5 +1,7 @@
 # Handoff: step 3, footprint buildings on demand (design 08 §7)
 
+> **16 Dec, afternoon:** lidar ground, the mesh flicker and fades: `docs/HANDOFF-lidar-fades.md`.
+>
 > **16 Dec:** newer state, measurements and open decisions are in `docs/reports/2026-12-16-overnight.md`.
 
 Written 15 Dec 2026, at the end of step 2. Branch `feature/streaming-engine`. Read this first, then `docs/research/08-fusion-terrain-design.md` (F3, F10, the tier table), `docs/research/06-buildings-ingame-design.md` (how buildings are drawn today) and `docs/research/10-ondemand-baker-design.md` (the on-demand machinery step 3 should reuse).
