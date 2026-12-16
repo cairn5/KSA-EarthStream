@@ -64,6 +64,30 @@ public sealed class Glo30Layer : IOnDemandLayer
     public const int BareFromLevel = 9;
     private readonly BareGround _ground = new();
 
+    /// <summary>
+    /// Keep the sea bed under water where the game's own is shallow: stock adds bumps to its height map that stand out of
+    /// shallow sea as painted land (the Cape, the Needles, 16 Dec).
+    /// </summary>
+    public bool SeaBed { get; init; } = true;
+
+    /// <summary>Stock ground this deep cannot reach the surface: from here the stock bed takes over, fully at the second depth.</summary>
+    public const double BumpDepthM = 80, DeepM = 160;
+
+    /// <summary>The stock map's height at every texel, or null when all of it is deep, or there is no stock map or no photo this far north or south.</summary>
+    private static float[]? ShallowBed(PageKey key)
+    {
+        if (WaterRule.DefaultStock is not { } stock || !WaterRule.Reaches(PageFootprint.LatLonBounds(key))) return null;
+        var (lat, lon) = GroundFields.LatLon(key, 1);
+        var bed = new float[lat.Length];
+        bool any = false;
+        for (int i = 0; i < bed.Length; i++)
+        {
+            bed[i] = stock.HeightAt(lat[i], lon[i]);
+            any |= bed[i] > -DeepM;
+        }
+        return any ? bed : null;
+    }
+
     private static bool HasGaps(float[] acc)
     {
         for (int t = 2; t < acc.Length; t += 3)
@@ -71,7 +95,7 @@ public sealed class Glo30Layer : IOnDemandLayer
         return false;
     }
 
-    private int OwnVersion => BareEarth ? 3 : 1;
+    private int OwnVersion => (BareEarth ? 3 : 1) + (SeaBed && WaterRule.DefaultStock != null ? 4 : 0);
 
     /// <summary>Both height layers, for <see cref="Cache.OnDemandCacheOptions.OtherLayers"/>.</summary>
     public static IReadOnlyList<Cache.CacheLayer> CacheLayers => [new(LayerName, Group, Recipe.Heights), new(Usgs3depLayer.LayerName, Group, Recipe.Heights)];
@@ -100,7 +124,8 @@ public sealed class Glo30Layer : IOnDemandLayer
     {
         if (!MayCover(key)) return null;
         var factor = await _rule.PageFactorAsync(key, context.Open, ct);
-        if (factor == null) return null;   // open sea everywhere: stock ground and KSA's ocean, nothing fetched
+        float[]? bed = SeaBed ? ShallowBed(key) : null;
+        if (factor == null && bed == null) return null;   // open, deep sea everywhere: stock ground and KSA's ocean, nothing fetched
         var baker = _bakers.GetValue(context, c => new Glo30PageBaker(c.Open));
         float[]? acc = BareEarth && key.Level >= BareFromLevel ? await _ground.AccumulateAsync(key, context.Open, ct) : null;
         if (acc == null) acc = await baker.AccumulateAsync(key, ct);
@@ -114,8 +139,17 @@ public sealed class Glo30Layer : IOnDemandLayer
                 for (int c = 0; c < 3; c++) acc[t + c] += seen[t + c] * rest;
             }
         }
+        if (bed != null)
+        {
+            factor ??= new float[bed.Length];
+            if (acc == null)
+            {
+                acc = new float[bed.Length * 3]; // no tile: sea everywhere
+                for (int t = 0; t < bed.Length; t++) acc[t * 3 + 2] = 1f;
+            }
+        }
         if (acc == null) return null;
-        var rgba = Glo30PageBaker.Encode(acc, factor);
+        var rgba = Glo30PageBaker.Encode(acc, factor, bed);
         if (rgba == null) return null;
         var (blob, constant) = PageBaker.Blob(rgba);
         return new BakedPage(key, rgba, blob, constant);

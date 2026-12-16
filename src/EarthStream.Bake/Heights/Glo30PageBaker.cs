@@ -245,7 +245,11 @@ public sealed class Glo30PageBaker
     /// The h22c10 page (256 x 256 x 4 bytes) from the accumulators and a per-texel coverage factor (null = 1); null when
     /// no texel has coverage.
     /// </summary>
-    public static byte[]? Encode(float[] acc, float[]? factor)
+    /// <param name="bed">
+    /// The stock map's height per texel, or null. Water then keeps its coverage over shallow stock ground however far out, and
+    /// goes from the flat <see cref="WaterMaxM"/> by the shore down to the stock depth as the factor falls.
+    /// </param>
+    public static byte[]? Encode(float[] acc, float[]? factor, float[]? bed = null)
     {
         const int n = PageLayout.PageSize * PageLayout.PageSize;
         if (acc.Length != n * 3) throw new ArgumentException("accumulators must be 256 x 256 x 3", nameof(acc));
@@ -259,7 +263,13 @@ public sealed class Glo30PageBaker
             {
                 bool land = l / d >= 0.5f;
                 h = land ? Math.Max(hl / l, LandMinM) : WaterMaxM;
-                c = Math.Clamp(d, 0f, 1f) * (factor?[t] ?? 1f);
+                double near = factor?[t] ?? 1f;
+                if (bed != null && !land)
+                {
+                    h += Math.Min(0, bed[t] - WaterMaxM) * (1 - near);
+                    near = Math.Max(near, 1 - GroundFields.Smoothstep(Glo30Layer.BumpDepthM, Glo30Layer.DeepM, -bed[t]));
+                }
+                c = Math.Clamp(d, 0f, 1f) * near;
             }
             uint code = HeightCodec.Encode(h, c);
             HeightCodec.Write(rgba.AsSpan(t * 4, 4), code);
