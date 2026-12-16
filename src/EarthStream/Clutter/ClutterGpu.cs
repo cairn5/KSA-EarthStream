@@ -12,7 +12,7 @@ namespace EarthStream.Clutter;
 
 /// <summary>
 /// The masks and the region directory on the GPU: one RG8 image per hand-baked mask, at most one RG8 image for the
-/// on-demand vegetation window (<see cref="VegetationRuntime"/>), and one 16x1 RGBA32F directory, created with the same
+/// on-demand vegetation window (<see cref="VegetationRuntime"/>), and one 16x25 RGBA32F directory (the biomes' plants in it too), created with the same
 /// SimpleVkTexture route the game's clutter curve LUTs use, uploaded into the command buffer the game hands to
 /// GroundClutterPlacementData.BuildResources (submitted and waited for before any clutter dispatch), and registered in the bindless library. Released through the game's retire queue.
 /// <para>The hand-baked masks are uploaded once. The vegetation window is replaced as the camera moves and pages arrive,
@@ -62,8 +62,8 @@ internal sealed class ClutterGpu : IDisposable
                 gpu._static.Add(new ClutterRegion(mask.Face, mask.Level, mask.X0, mask.Y0, mask.Width, mask.Height, handle, DirectoryPriority(m), m.Layer, m.Strength));
             }
             gpu.Regions = gpu.Ordered();
-            byte[] directory = MemoryMarshal.AsBytes(ClutterDirectory.Build(gpu.Regions).AsSpan()).ToArray();
-            gpu._directory = gpu.Upload("EarthStream_ClutterDirectory", renderer, ClutterDirectory.Width, 1, VkFormat.R32G32B32A32SFloat, directory, stagingPool, commandBuffer);
+            byte[] directory = MemoryMarshal.AsBytes(ClutterDirectory.Build(gpu.Regions, ForestEcotypes.Biomes).AsSpan()).ToArray();
+            gpu._directory = gpu.Upload("EarthStream_ClutterDirectory", renderer, ClutterDirectory.Width, ClutterDirectory.Height, VkFormat.R32G32B32A32SFloat, directory, stagingPool, commandBuffer);
             if (vegetationSize > 0)
                 gpu._window = new VegetationWindowGpu(renderer, textures, vegetationSize, commandBuffer);
             return gpu;
@@ -99,13 +99,13 @@ internal sealed class ClutterGpu : IDisposable
         ClutterRegion? region = null;
         if (_window.RecordSlice(commandBuffer, frameIndex, out ClutterMask mask, out int handle))
             region = new ClutterRegion(mask.Face, mask.Level, mask.X0, mask.Y0, mask.Width, mask.Height, handle,
-                VegetationRuntime.Priority, VegetationLayer.LayerName, _strength, Vegetation: true);
+                ForestEcotypes.Biomes != null ? VegetationRuntime.BiomePriority : VegetationRuntime.Priority, VegetationLayer.LayerName, _strength, Vegetation: true);
         else if (!_removeVegetation)
             return false;
         _removeVegetation = false;
         VegetationRegion = region;
         Regions = Ordered();
-        _window.RecordDirectory(commandBuffer, frameIndex, _directory!.Value.Texture, ClutterDirectory.Build(Regions));
+        _window.RecordDirectory(commandBuffer, frameIndex, _directory!.Value.Texture, ClutterDirectory.Build(Regions, ForestEcotypes.Biomes));
         return true;
     }
 

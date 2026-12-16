@@ -95,7 +95,7 @@ public static class ClutterTests
         Assert.Equal("naip", regions[1].Name);
         Assert.Equal("gulf", regions[2].Name);
         float[] t = ClutterDirectory.Build(regions);
-        Assert.Equal(64, t.Length);
+        Assert.Equal(ClutterDirectory.Width * ClutterDirectory.Height * 4, t.Length);
         Assert.Equal(3f, t[0]); Assert.Equal(14f, t[1]); Assert.Equal(1f, t[2]); Assert.Equal(2f, t[3]);
         Assert.Equal(3f, t[4]); Assert.Equal(4f, t[5]); Assert.Equal(6f, t[6]);
         Assert.Equal(7f, t[17]); Assert.Equal(10f, t[18]); Assert.Equal(5f, t[22]);
@@ -299,9 +299,9 @@ public static class ClutterTests
         ClutterPolicy forest = ClutterPolicy.Filling(ClutterFill.Forest);
         Assert.Near(1, Keep([veg], [canopy], d, forest), 1e-5);
         Assert.Near(0, Keep([photo], [canopy], d, forest), 1e-6, "a photo mask plants nothing");
-        Assert.Near(0, Keep([photo, veg], [canopy, canopy], d, forest), 1e-6, "and wins where it lies over the canopy map");
+        Assert.Near(0, Keep([photo, veg], [canopy, canopy], d, forest), 1e-6, "and, without biome plants, wins where it lies over the canopy map");
         Assert.Near(0, Keep([], [], d, forest), 1e-6, "no mask, no plants");
-        Assert.Near(128 / 255.0, Keep([veg], [half], d, forest), 1e-4, "half covered");
+        Assert.Near(32 / 63.0, Keep([veg], [half], d, forest), 1e-4, "half covered");
     }
 
     [Test]

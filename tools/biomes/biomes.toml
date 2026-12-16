@@ -6,7 +6,7 @@
 #   small = trees 3 to 8 m
 #   tall  = trees over 8 m
 # ground = share of the shrub grid (one place every 4 m) that grows on open ground the canopy map sees as bare, and only
-#          where ESA WorldCover calls it shrub, grass, marsh, mangrove or moss. Never on crops, buildings, sand or water.
+#          where ESA WorldCover calls it shrub, marsh, mangrove or moss. Never on grass, crops, buildings, sand or water.
 
 [plants]
 # id = what it stands for
@@ -28,6 +28,8 @@ mangrove        = "Mangrove"
 marsh_shrub     = "Salt-marsh shrub"
 birch           = "Mountain birch"
 dwarf_willow    = "Dwarf willow and cushion plants"
+# New plants go at the end: the mod numbers the plants by their place in this list.
+pine            = "Southern pine (slash, longleaf)"
 
 [biome.0]
 name = "None (ice, bare rock)"
@@ -68,14 +70,14 @@ tall = { evergreen_oak = 1.0 }
 name = "Tropical wet"
 ground = 0.0
 low = { rainforest_shrub = 1.0 }
-small = { rainforest_shrub = 0.3, rainforest_tree = 0.7 }
+small = { rainforest_tree = 1.0 }
 tall = { rainforest_tree = 1.0 }
 
 [biome.6]
 name = "Savanna and tropical dry"
 ground = 0.04
 low = { thornbush = 1.0 }
-small = { acacia = 0.8, thornbush = 0.2 }
+small = { acacia = 1.0 }
 tall = { acacia = 0.6, evergreen_oak = 0.4 }
 
 [biome.7]
@@ -89,8 +91,8 @@ tall = { desert_tree = 1.0 }
 name = "Subtropical coast (Florida)"
 ground = 0.20
 low = { palmetto = 0.6, chaparral = 0.3, marsh_shrub = 0.1 }
-small = { evergreen_oak = 0.85, palm = 0.15 }
-tall = { evergreen_oak = 0.55, broadleaf_tree = 0.25, palm = 0.20 }
+small = { evergreen_oak = 0.45, pine = 0.40, palm = 0.15 }
+tall = { pine = 0.42, evergreen_oak = 0.28, broadleaf_tree = 0.15, palm = 0.15 }
 
 [biome.9]
 name = "Wetland and mangrove"
@@ -114,6 +116,13 @@ small = { desert_tree = 1.0 }
 tall = { desert_tree = 0.5, evergreen_oak = 0.5 }
 
 [biome.12]
+name = "Southern pine woods (American South)"
+ground = 0.0
+low = { broadleaf_shrub = 1.0 }
+small = { pine = 0.50, broadleaf_tree = 0.35, evergreen_oak = 0.15 }
+tall = { pine = 0.50, broadleaf_tree = 0.42, evergreen_oak = 0.08 }
+
+[biome.13]
 name = "Warm temperate"
 ground = 0.0
 low = { broadleaf_shrub = 1.0 }
@@ -149,12 +158,12 @@ biome = 9
 why = "Subtropical evergreen forest outside the tropics (south Japan, south China) looks like a round-crowned wood."
 resolve = 1
 lat = [25.0, 90.0]
-biome = 12
+biome = 13
 [[rule]]
 why = "The same south of the tropics."
 resolve = 1
 lat = [-90.0, -25.0]
-biome = 12
+biome = 13
 [[rule]]
 why = "Mountain regions above the trees."
 resolve = 10
@@ -190,23 +199,39 @@ why = "Mangrove regions are drawn far too wide for single trees: they take the b
 name = "(?i)mangrove"
 biome = -1
 [[rule]]
-why = "The American South. Its pines are round-topped, so our spruce would look wrong: round-crowned trees only."
-name = "Southeast US|Piney Woods|Mississippi lowland|East Central Texas"
+why = "The American South, where about half the woods are pine."
+name = "Southeast US|Piney Woods"
 biome = 12
 [[rule]]
-why = "Houston and the Louisiana coast: grassland with round-crowned trees, not savanna."
+why = "The same South without the pines: river-bottom hardwoods and the post oak belt."
+name = "Mississippi lowland|East Central Texas"
+biome = 13
+[[rule]]
+why = "Houston and the Louisiana coast: grassland with round-crowned trees, not savanna and not pine wood."
 name = "Western Gulf coastal grasslands"
-biome = 12
+biome = 13
 [[rule]]
 why = "South of Corpus Christi the same region is half dry: salt flats, thorn scrub, mesquite (Boca Chica)."
 name = "Western Gulf coastal grasslands"
 lat = [0.0, 28.0]
 biome = 11
 [[rule]]
-why = "The Florida peninsula, where cabbage palms and saw palmetto are native."
+why = "The Florida peninsula, where slash pine, cabbage palm and saw palmetto are native."
 name = "Southeast US conifer savannas|Florida|South Florida rocklands"
 lat = [24.0, 30.0]
 lon = [-83.5, -79.5]
+biome = 8
+[[rule]]
+why = "The dry ridge from Miami to Palm Beach, which RESOLVE draws as part of the Everglades: pine land, not mangroves."
+name = "Everglades"
+lat = [25.6, 26.95]
+lon = [-80.35, -79.9]
+biome = 8
+[[rule]]
+why = "The south end of that ridge: Homestead and Long Pine Key, the South Florida pine rocklands."
+name = "Everglades"
+lat = [25.35, 25.6]
+lon = [-80.75, -80.35]
 biome = 8
 [[rule]]
 why = "Antarctic coast and bare polar desert: nothing to plant."

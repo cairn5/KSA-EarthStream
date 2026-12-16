@@ -24,7 +24,7 @@ namespace EarthStream.Clutter;
 internal sealed class VegetationWindowGpu : IDisposable
 {
     private const int Slices = 24;
-    private const int DirectoryBytes = ClutterDirectory.Width * 16;
+    private const int DirectoryBytes = ClutterDirectory.Width * ClutterDirectory.Height * 16;
 
     private readonly GpuTextureSystem _textures;
     private readonly SimpleVkTexture[] _images = new SimpleVkTexture[2];
@@ -124,7 +124,7 @@ internal sealed class VegetationWindowGpu : IDisposable
     {
         MemoryMarshal.AsBytes(texels.AsSpan()).CopyTo(_memory[frameIndex].AsSpan());
         Barrier(commandBuffer, directory, VkImageLayout.ShaderReadOnlyOptimal, VkImageLayout.TransferDstOptimal);
-        Copy(commandBuffer, frameIndex, 0, directory, 0, ClutterDirectory.Width, 1);
+        Copy(commandBuffer, frameIndex, 0, directory, 0, ClutterDirectory.Width, ClutterDirectory.Height);
         Barrier(commandBuffer, directory, VkImageLayout.TransferDstOptimal, VkImageLayout.ShaderReadOnlyOptimal);
     }
 

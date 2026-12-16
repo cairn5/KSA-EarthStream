@@ -1,6 +1,8 @@
 name = "EarthStream"
+# The plants of each biome (docs/research/12-biome-plants.md).
+assets = ["BiomePlantsAssets.xml"]
 
-# EarthStream has no part or asset XML yet: everything is in EarthStream.dll (and EarthStream.Core.dll beside it),
+# Apart from the plants everything is in EarthStream.dll (and EarthStream.Core.dll beside it),
 # which StarMap loads. src/EarthStream builds both DLLs into this folder; mod/Shaders/EarthStream.glsl is spliced into Core Planet.frag
 # at run time (tools/ShaderCheck compiles the same splice offline).
 
@@ -172,6 +174,9 @@ onDemandVegetation = true
 # true = fill forest and scrub with extra trees and shrubs (the game's own models) as densely as the canopy map says. The
 # game alone plants a tree every 18 m at best and none below 7 m above sea level. Read when the game loads.
 forestFill = true
+# true = the plants that belong to the place (pines, palms and palmetto in Florida, salt scrub at Boca Chica, 13 kinds of
+# country in all) instead of the game's conifers, also low scrub on open ground. Needs forestFill. Read when the game loads.
+biomePlants = true
 # Their grid, m (6..30), and how far they reach, m (500..5500). Video memory grows with (reach / grid) squared: ~100 MB here.
 forestSpacingM = 10.0
 forestRangeM = 3500.0

@@ -38,9 +38,9 @@ def sheet(table, rgb, alpha, crgb, calpha, objects):
     views = [("side", 0, 4, 0), ("from above, 45°", 30, 45, 0), ("straight down", 0, 90, 0), ("far card, side", 0, 4, 3), ("far card, 45°", 30, 45, 3)]
     cw, ch = len(views) * S + 2 * PAD, HEAD + S + FOOT + PAD
     names = list(PLANTS)
-    im = Image.new("RGB", (2 * cw + 3 * PAD, 74 + 9 * ch + PAD), (250, 250, 248))
+    im = Image.new("RGB", (2 * cw + 3 * PAD, 74 + (len(names) + 1) // 2 * ch + PAD), (250, 250, 248))
     d = ImageDraw.Draw(im)
-    d.text((PAD * 2, 12), "EarthStream biome plants: one tree and one shrub per set", font=font(26, True), fill=(30, 34, 30))
+    d.text((PAD * 2, 12), "EarthStream biome plants: trees and shrubs by biome", font=font(26, True), fill=(30, 34, 30))
     d.text((PAD * 2, 46), "Near model (first three pictures) and the flat picture used beyond about 50 m (last two). The white bar is the length written beside it.", font=font(15), fill=(80, 84, 80))
     for i, name in enumerate(names):
         x0, y0 = PAD + (i % 2) * (cw + PAD), 74 + (i // 2) * ch
@@ -118,10 +118,10 @@ def scenes(table, data):
     # title, biome, share of the shrub grid, of the tree grid small and tall, ground colour
     list_ = [("Boca Chica", "11", 0.16, 0, 0, (176, 168, 140)), ("Cape Canaveral, by LC-39A", "8", 0.22, 0.05, 0.02, (164, 162, 122)),
              ("Merritt Island", "8", 0.20, 0.18, 0.16, (140, 146, 100)), ("Vandenberg", "4", 0.16, 0.02, 0.01, (174, 162, 118)),
-             ("Houston", "12", 0.08, 0.12, 0.40, (128, 142, 92)), ("Finland", "2", 0.14, 0.18, 0.40, (120, 130, 92)),
+             ("Houston", "13", 0.08, 0.12, 0.40, (128, 142, 92)), ("Piney Woods, east Texas", "12", 0.08, 0.10, 0.62, (134, 136, 92)), ("London", "1", 0.12, 0.08, 0.14, (120, 142, 84)), ("Finland", "2", 0.14, 0.18, 0.40, (120, 130, 92)),
              ("Amazon", "5", 0.02, 0.03, 0.9, (88, 100, 62)), ("Serengeti", "6", 0.06, 0.06, 0.01, (186, 172, 112))]
     w, h = 900, 470
-    im = Image.new("RGB", (2 * w + 30, 4 * (h + 36) + 50), (250, 250, 248))
+    im = Image.new("RGB", (2 * w + 30, (len(list_) + 1) // 2 * (h + 36) + 50), (250, 250, 248))
     d = ImageDraw.Draw(im)
     d.text((14, 10), "Plants mixed by the biome table, about 125 m of ground from edge to edge, seen from the air (plain renderer, plain ground colour)", font=font(18, True), fill=(30, 34, 30))
     for i, (title, biome, low, small, tall, ground) in enumerate(list_):
