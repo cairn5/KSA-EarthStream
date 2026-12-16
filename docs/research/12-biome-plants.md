@@ -1,9 +1,9 @@
 # Research 12: plants by biome
 
-Nineteen trees and shrubs for the kinds of country on Earth, and a map that says which grow where. **Nothing here is switched on:** the
-files are in `mod/`, but `mod.toml` does not name them, so the game does not load them. Section 6 says how to wire them in.
+Nineteen trees and shrubs for the kinds of country on Earth, and a map that says which grow where. **On by default since
+16 Dec** (`biomePlants`, read when the game loads). Section 6 says how it works in the game.
 
-Pictures: [every plant](12-biome-plants-sheet.png), [patches of ground from the air](12-biome-plants-scenes.jpg).
+Pictures: [every plant](12-biome-plants-sheet.png), [patches of ground from the air](12-biome-plants-scenes.jpg), [in the game](12-biome-plants-game.jpg).
 Tools: `tools/biomes` (README there). Line numbers are for KSA 2026.12.7.6067 (`KSAsource.cs`).
 
 ## 1. The idea
@@ -45,8 +45,8 @@ the biome beside them, and mangroves grow where WorldCover's 10 m class says so.
 | 2 Conifer and boreal | heath 80, broadleaf bush 20 | conifer 80, birch 20 | conifer 90, broadleaf 10 | 2 % |
 | 3 Temperate grassland | broadleaf bush 50, desert shrub 50 | broadleaf | broadleaf | 2 % |
 | 4 Mediterranean | chaparral | evergreen oak | evergreen oak | 15 % |
-| 5 Tropical wet | large-leaved bush | rainforest tree 70, bush 30 | rainforest tree | 0 |
-| 6 Savanna and tropical dry | thorn bush | acacia 80, thorn bush 20 | acacia 60, evergreen oak 40 | 4 % |
+| 5 Tropical wet | large-leaved bush | rainforest tree | rainforest tree | 0 |
+| 6 Savanna and tropical dry | thorn bush | acacia | acacia 60, evergreen oak 40 | 4 % |
 | 7 Desert | desert shrub | desert tree | desert tree | 5 % |
 | 8 Subtropical coast (Florida) | palmetto 60, chaparral 30, marsh shrub 10 | evergreen oak 45, **pine 40**, palm 15 | **pine 42**, evergreen oak 28, broadleaf 15, palm 15 | 20 % |
 | 9 Wetland and mangrove | marsh shrub 80, mangrove 20 | mangrove | mangrove 50, rainforest tree 50 | 12 % |
@@ -56,8 +56,8 @@ the biome beside them, and mangroves grow where WorldCover's 10 m class says so.
 | 13 Warm temperate | broadleaf bush | broadleaf 60, evergreen oak 40 | broadleaf 80, evergreen oak 20 | 0 |
 | 0 None (ice, rock) | - | - | - | 0 |
 
-\* Share of the 4 m shrub grid that grows where the canopy map sees nothing and WorldCover says shrub, grass, marsh, mangrove or
-moss. Never on crops, buildings, sand or water.
+\* Share of the 4 m shrub grid that grows where the canopy map sees nothing and WorldCover says shrub, marsh, mangrove or
+moss. Never on grass, crops, buildings, sand or water.
 
 Palms grow in one biome, the Florida peninsula, where the cabbage palm is native, and are 15 % of its trees.
 Pines grow in two, Florida (8) and the American South (12). `test_biomes.py` holds both, and the order of the plants.
@@ -93,18 +93,18 @@ shrubs every 4 m), before the game's slope rule and launch pad clearance, so the
 
 | Place | Biome | Land cover | Low scrub | Trees | Plants that would stand there |
 |---|---|---|---:|---:|---|
-| Boca Chica | Gulf coast scrub (south Texas) | water 34 %, marsh 32 %, grass 20 % | 28,638 | 0 | marsh shrub 14,319, desert shrub 7,159, thornbush 7,159 |
-| Boca Chica, 5 km inland | Gulf coast scrub (south Texas) | water 58 %, marsh 23 %, bare 10 % | 17,244 | 0 | marsh shrub 8,622, desert shrub 4,311, thornbush 4,311 |
-| Cape Canaveral, LC-39A | Subtropical coast (Florida) | water 41 %, trees 24 %, grass 19 % | 21,848 | 792 | palmetto 13,109, chaparral 6,554, marsh shrub 2,185, evergreen oak 344, pine 318, palm 119, broadleaf tree 11 |
-| Merritt Island, 6 km inland | Subtropical coast (Florida) | trees 52 %, water 24 %, grass 11 % | 25,715 | 10,301 | palmetto 15,429, chaparral 7,715, pine 4,264, evergreen oak 3,417, marsh shrub 2,572, palm 1,545, broadleaf tree 1,075 |
+| Boca Chica | Gulf coast scrub (south Texas) | water 34 %, marsh 32 %, grass 20 % | 17,803 | 0 | marsh shrub 8,901, desert shrub 4,451, thornbush 4,451 |
+| Boca Chica, 5 km inland | Gulf coast scrub (south Texas) | water 58 %, marsh 23 %, bare 10 % | 12,733 | 0 | marsh shrub 6,366, desert shrub 3,183, thornbush 3,183 |
+| Cape Canaveral, LC-39A | Subtropical coast (Florida) | water 41 %, trees 24 %, grass 19 % | 12,352 | 792 | palmetto 7,411, chaparral 3,706, marsh shrub 1,235, evergreen oak 344, pine 318, palm 119, broadleaf tree 11 |
+| Merritt Island, 6 km inland | Subtropical coast (Florida) | trees 52 %, water 24 %, grass 11 % | 20,291 | 10,301 | palmetto 12,175, chaparral 6,087, pine 4,264, evergreen oak 3,417, marsh shrub 2,029, palm 1,545, broadleaf tree 1,075 |
 | London (Hyde Park) | Temperate broadleaf | built 49 %, trees 35 %, grass 13 % | 20,842 | 8,438 | broadleaf shrub 20,842, broadleaf tree 7,334, conifer tree 1,104 |
 | Houston (Memorial Park) | Warm temperate | trees 71 %, grass 19 %, built 5 % | 15,212 | 20,866 | broadleaf tree 15,512, broadleaf shrub 15,212, evergreen oak 5,354 |
-| Vandenberg, SLC-4 | Mediterranean | grass 51 %, trees 34 %, shrub 8 % | 24,732 | 668 | chaparral 24,732, evergreen oak 668 |
-| Amazon | Tropical wet | trees 100 % | 3 | 39,999 | rainforest tree 39,997, rainforest shrub 6 |
+| Vandenberg, SLC-4 | Mediterranean | grass 51 %, trees 34 %, shrub 8 % | 5,769 | 668 | chaparral 5,769, evergreen oak 668 |
+| Amazon | Tropical wet | trees 100 % | 3 | 39,999 | rainforest tree 39,999, rainforest shrub 3 |
 | Sahara | Desert | bare 100 % | 0 | 0 | nothing |
-| Finland | Conifer and boreal | trees 87 %, grass 13 %, water 0 % | 21,600 | 27,028 | conifer tree 23,585, conifer shrub 17,280, broadleaf shrub 4,320, broadleaf tree 1,963, birch 1,479 |
-| Kourou, ELA-3 | Tropical wet | trees 57 %, grass 37 %, marsh 3 % | 19,054 | 14,051 | rainforest shrub 20,904, rainforest tree 12,201 |
-| Ocala National Forest | Subtropical coast (Florida) | trees 96 %, grass 3 %, bare 0 % | 7,406 | 28,094 | pine 11,717, evergreen oak 8,567, palmetto 4,444, palm 4,214, broadleaf tree 3,596, chaparral 2,222, marsh shrub 741 |
+| Finland | Conifer and boreal | trees 87 %, grass 13 %, water 0 % | 21,003 | 27,028 | conifer tree 23,585, conifer shrub 16,803, broadleaf shrub 4,201, broadleaf tree 1,963, birch 1,479 |
+| Kourou, ELA-3 | Tropical wet | trees 57 %, grass 37 %, marsh 3 % | 19,054 | 14,051 | rainforest shrub 19,054, rainforest tree 14,051 |
+| Ocala National Forest | Subtropical coast (Florida) | trees 96 %, grass 3 %, bare 0 % | 5,738 | 28,094 | pine 11,717, evergreen oak 8,567, palm 4,214, broadleaf tree 3,596, palmetto 3,443, chaparral 1,721, marsh shrub 574 |
 | Piney Woods (Sam Houston forest) | Southern pine woods (American South) | trees 68 %, grass 31 %, water 1 % | 10,750 | 19,616 | broadleaf shrub 10,750, pine 9,808, broadleaf tree 7,955, evergreen oak 1,853 |
 | Kagoshima, south Japan | Temperate broadleaf | trees 92 %, crops 3 %, grass 3 % | 8,416 | 27,754 | broadleaf tree 23,839, broadleaf shrub 8,416, conifer tree 3,915 |
 
@@ -138,51 +138,46 @@ Format rules found, and kept:
 - Trees have one trunk capsule and a wood volume, for collisions. Shrubs have neither.
 
 Checks: the textures were decoded and compared with their originals (error 1 to 3 of 255); their format descriptors equal the stock
-files' byte for byte; `PlantCheck` loads the XML, meshes and textures with the game's own classes and passes. **Not checked: how
-they look in the game.** The pictures come from a plain renderer without shadows, haze or the game's exposure.
+files' byte for byte; `PlantCheck` loads the XML, meshes and textures with the game's own classes and passes. The pictures here
+come from a plain renderer; section 6 has what the game showed.
 
-## 6. How to wire it in
+## 6. In the game
 
-Not done here. In this order; each step can be tried alone.
+| Part | Where |
+|---|---|
+| Assets | `mod.toml`: `assets = ["BiomePlantsAssets.xml"]` |
+| Map and table | `PlantBiomes` (Core): reads `mod/Biomes` once on a pool thread and keeps the map as runs per row. Object numbers follow the plant list's order, trees and scrub apart; only plants the table uses |
+| The two kinds of clutter | `ForestEcotypes`: our trees every 10 m to 3.5 km, our shrubs every 4 m to 600 m (no colliders). If anything is missing it logs why, and the game's models stand there as before. The game's `ModLibrary.TryGet` does not find clutter objects; `AllClutterObjects` does |
+| The game's conifers | Its Tree, SmallTree and Shrub go wherever the canopy map is known (`ClutterRuntime.PolicyFor`); its grass stays |
+| Open ground and mangroves | `CanopyGround` (Bake): WorldCover at 10 m into the low two bits of the canopy page's G. Shrub, marsh and moss only, and nothing within about 13 m of sand, road, buildings or water |
+| On the graphics card | No new texture: the region directory grew from 16 x 1 to 16 x 25 texels. Rows 1 to 16: the biome of each 1 km of the window; rows 17 to 24: each biome's plants |
+| The choice | `EsClutterPlant` in `EarthStreamClutter.glsl`, the same in both placement shaders, so you hit the tree you see. Its C# twin is `ClutterReplay.Fill` |
+| New concrete | The canopy map is from 2018 to 2020. Where a site's own photo mask (Starbase) is no longer green, nothing is planted |
 
-1. **Load the assets.** `mod/mod.toml`, top level (beside `name`): `assets = ["BiomePlantsAssets.xml"]`. This costs the 6.3 MB of
-   textures and 1.4 MB of meshes even with the feature off.
-2. **Config.** `EarthStreamConfig`: `biomePlants = false` at first, needing `onDemandVegetation` and `forestFill`.
-3. **The kinds.** `ForestEcotypes.PopulatePrefix`: with `biomePlants`, give `EarthStreamForest` the ten trees and `EarthStreamScrub`
-   the nine shrubs, in the order of `biomes.json`, through `ModLibrary.TryGet<ClutterObjectTemplate>` (38746); if one is missing, keep
-   today's stock models. Limits: 5 x objects may not pass 256 (`ClutterEcotypeRenderData`), and ten gives 50. Add the mangrove, the
-   desert tree and the shrubs that the table uses in the other list to both lists. Set the scrub's collision type to None (no
-   colliders, cheaper, and the game warns about collidable objects without one). Scale 0.7 to 1.4 suits both.
-4. **The stock plants.** Where the canopy map is known, stock Tree, SmallTree and Shrub must go, or conifers stay among the new plants:
-   `vegetationCap` 0 for these three. Grass can stay.
-5. **The page.** `VegetationLayer` also reads WorldCover's `Map` file for the page (10 m; `WaterRule` has the URL root and reads its
-   coarse level today). Put two flags in the low bits of G (coverage keeps six bits): 1 = scrub may grow on open ground, 2 = mangrove.
-   The window stays RG8, so no more graphics memory. Raise the layer's version. **A page baked by another version is deleted when
-   the cache opens**, so try it on `cache_test`.
-6. **Biome and shares on the GPU.** One small RGBA32F texture beside the region directory (`ClutterGpu`): the window's biome ids (the
-   window is 15 km, a map cell 5 km, so 8 x 8 is plenty) and per biome the running totals of its shares. Read `biome_map.png` once,
-   on a pool thread; it is 26 MB unpacked, so keep only the cells round the window.
-7. **The shader.** `EarthStreamClutter.glsl`: `EsClutterFillRamp` gets the open-ground share for shrubs. New `EsClutterObject(...)`
-   looks up the biome, takes the small or tall list by density (the mask's 0.6 + 0.4 x tall: over about 0.86 is tall), and picks by
-   the hash. `ClutterPatch` gets a third anchor, the line `objectId = min(uint(randomFloats.z * float(ecotypeInfo.numObjects)),
-   ecotypeInfo.numObjects - 1u);`, which stands once in both `Generate.comp` and `GenerateCollision.comp`. Both must get it, or you
-   would hit trees other than those you see. Jitter the biome lookup by a few hundred metres with the hash, so that borders are soft.
-   Mirror it in `ClutterReplay`, and run ShaderCheck.
-8. **Credit** line from section 2, where the canopy map's is shown.
+**Seen on 16 Dec** (scenario `plants`, test profile). The first two flights showed these faults, all put right:
 
-Then in game, and only after asking: frame times at Merritt Island (the densest near a pad), the step from near model to card at
-about 50 m, brightness next to the photo ground, and Starbase.
+- Leaves came out much darker than the woods in the photos: all leaf colours are 1.4 times brighter (`leaves.py`, `BRIGHTER`).
+- The cards took over at about 50 m and looked like a cloth: the third model (260 triangles) now stays to about 200 m, and the cards
+  have light and shade painted in (`cards.py`).
+- Bushes stood on the beach and the road by LC-39A, because the map calls the verges grass: grass carries none now, and edges stay bare.
+- Bushes stood in shallow water, where the land cover says marsh and the game has sea: nothing but mangroves grows below 0.2 m.
+- Bushes hung in the air in the Sonoran desert: plants are placed once, and the real ground came in under them later. New ground now
+  has the plants in reach placed again (`ClutterRuntime.GroundMoved`), the game's own too.
+
+Seen: Florida, LC-39A, Boca Chica, Piney Woods, Vandenberg, Sonora, Mexican rainforest. Not seen: the other biomes (Finland and the
+Serengeti were flown at night).
+
+Frame time on the run over Merritt Island: 14.2 to 14.3 ms (p99 16), against 14.7 (17.4) with the game's trees. One flight with the game's trees, so read it as
+"no slower".
 
 ## 7. Uncertain
 
-- **Brightness in game.** Leaf colours average (100, 111, 68) against the stock leaves' (109, 124, 62), so it should be close, but the
-  game's lighting decides. One factor per tile in `leaves.py` changes it.
 - **Pines elsewhere.** Only Florida and the American South have them. The pine regions of Cuba, the Bahamas, Mexico and the Himalaya
   still get our spruce, and the Piedmont (Atlanta) and Appalachians, biome 1, get a few spruces where pines belong. Houston's Memorial
   Park has pines in truth but lies in the pine-free grassland region.
 - **Share of open-ground scrub** (20 % in Florida, 22 % at Boca Chica) is my estimate, not a measurement. The photo ground already
   shows scrub, so a low number is the safe side.
-- **Straight borders.** Biomes 5 and 13 meet along 25 degrees north and south, south Texas ends at 28 N, Florida at 30 N, the Miami ridge at 80.35 W. Step 7's jitter softens
+- **Straight borders.** Biomes 5 and 13 meet along 25 degrees north and south, south Texas ends at 28 N, Florida at 30 N, the Miami ridge at 80.35 W. Half a kilometre of jitter softens
   them; they are not real edges.
 - **Rainforest from the ground** would look thin under the crowns: trees stand on a 10 m grid.
 - **Height** comes from a random scale, not from the canopy map, as today.

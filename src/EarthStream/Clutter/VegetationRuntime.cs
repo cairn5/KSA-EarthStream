@@ -34,6 +34,9 @@ internal static class VegetationRuntime
     /// regional Landsat mask (10).</summary>
     public const int Priority = 50;
 
+    /// <summary>With biome plants over the site masks too: no spruces there, and the shader reads the photos for what is still green.</summary>
+    public const int BiomePriority = 1000;
+
     public const int Workers = 2;
     private const int RecentreDistance = 2;
     private static readonly TimeSpan MinInterval = TimeSpan.FromSeconds(2);

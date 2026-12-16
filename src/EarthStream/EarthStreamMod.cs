@@ -265,7 +265,7 @@ public sealed class EarthStreamMod
         }
         try
         {
-            ClutterRuntime.Install(_harmony!, config, File.ReadAllText(library));
+            ClutterRuntime.Install(_harmony!, config, File.ReadAllText(library), modDir);
         }
         catch (Exception ex)
         {

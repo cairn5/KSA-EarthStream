@@ -21,7 +21,9 @@ from plants import PLANTS, build
 MOD = Path(__file__).resolve().parents[3] / "mod"
 MESHES, TEXTURES = "Meshes/Biomes", "Textures/Biomes"
 PREFIX = "EarthStream_"
-SCREEN = {True: (512, 316, 220, 96, 0.001), False: (400, 250, 150, 64, 0.001)}   # pixels, trees and shrubs
+# Pixels, trees and shrubs. The third model is cheap (about 260 triangles) and looks far better than the cards, which are for
+# what is less than 60 px tall: beyond about 200 m for a tree.
+SCREEN = {True: (400, 200, 60, 30, 0.001), False: (300, 150, 40, 20, 0.001)}
 
 
 def glb(path, objects):
@@ -66,7 +68,7 @@ def glb(path, objects):
 
 def xml(path):
     out = ['<?xml version="1.0" encoding="utf-8"?>',
-           "<!-- Written by tools/biomes/plants/build_plants.py. Not loaded yet: see docs/research/12-biome-plants.md. -->", "<Assets>",
+           "<!-- Written by tools/biomes/plants/build_plants.py. See docs/research/12-biome-plants.md. -->", "<Assets>",
            f'  <MeshAtlas Id="{PREFIX}BiomePlants" Path="{MESHES}/BiomePlants.glb" HostOnly="true" />']
     for t in ("Foliage_Diffuse", "Foliage_Opacity", "Cards_Diffuse", "Cards_Opacity", "Flat_Normal", "Flat_Pbr", "Flat_Thickness"):
         out.append(f'  <Texture Id="{PREFIX}{t}" Path="{TEXTURES}/{t}.ktx2" Category="Terrain" />')

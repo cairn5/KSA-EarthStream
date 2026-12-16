@@ -36,7 +36,9 @@ public static class VegetationTests
     }
 
     private static VegetationLayer Layer(JsonElement site, string name, bool mask = true) =>
-        new(CanopyTileIndex.Of([Tile(site)]), (_, _) => (Path.Combine(Dir, $"chm_{name}.gtif"), mask ? Path.Combine(Dir, $"msk_{name}.gtif") : null));
+        new(CanopyTileIndex.Of([Tile(site)]), (_, _) => (Path.Combine(Dir, $"chm_{name}.gtif"), mask ? Path.Combine(Dir, $"msk_{name}.gtif") : null), (_, _) => "no land cover");
+
+    private static byte Cover(byte g) => (byte)(g >> 2);
 
     private static byte[] Bake(VegetationLayer layer, PageKey key, Func<string, IRangeSource>? open = null) =>
         layer.BakeRgbaAsync(key, open ?? Open).GetAwaiter().GetResult() ?? throw new AssertionException($"{key}: no data");
@@ -110,12 +112,12 @@ public static class VegetationTests
                 bool nearLow = row > 300 - Margin && row < 600 + Margin;
                 if (inCloud)
                 {
-                    Assert.Equal((byte)0, g, $"texel ({i},{j}) under cloud has coverage");
+                    Assert.Equal((byte)0, Cover(g), $"texel ({i},{j}) under cloud has coverage");
                     checkedCloud++;
                     continue;
                 }
                 if (nearCloud || nearLow && !low) continue;
-                Assert.Equal((byte)255, g, $"texel ({i},{j}) col {col:F1} row {row:F1}");
+                Assert.Equal((byte)63, Cover(g), $"texel ({i},{j}) col {col:F1} row {row:F1}");
                 if (low) { Assert.Equal((byte)76, r, $"2 m texel ({i},{j})"); checkedLow++; }        // 0.6 x ramp(2, 1, 3) = 0.3 = 76.5/255, to even
                 else if (col < 1280 - Margin) { Assert.Equal((byte)255, r, $"forest texel ({i},{j})"); checkedTree++; }
                 else if (col > 1280 + Margin) { Assert.Equal((byte)0, r, $"bare texel ({i},{j})"); checkedBare++; }
@@ -126,7 +128,7 @@ public static class VegetationTests
         // Without the cloud mask the cloud box is covered.
         var noMask = Bake(Layer(site, "synth", mask: false), key);
         int covered = 0;
-        for (int p = 1; p < noMask.Length; p += 4) if (noMask[p] == 255) covered++;
+        for (int p = 1; p < noMask.Length; p += 4) if (Cover(noMask[p]) == 63) covered++;
         Assert.Equal(256 * 256, covered);
     }
 
@@ -149,7 +151,7 @@ public static class VegetationTests
             int bigR = 0, bigG = 0;
             for (int t = 0; t < 256 * 256; t++)
             {
-                int dr = Math.Abs(rgba[t * 4] - reference[t * 2]), dg = Math.Abs(rgba[t * 4 + 1] - reference[t * 2 + 1]);
+                int dr = Math.Abs(rgba[t * 4] - reference[t * 2]), dg = (int)Math.Abs(Cover(rgba[t * 4 + 1]) * 255 / 63.0 - reference[t * 2 + 1]);
                 sumR += dr; sumG += dg;
                 if (dr > 16) bigR++;
                 if (dg > 16) bigG++;
@@ -164,7 +166,7 @@ public static class VegetationTests
             var uv = site.GetProperty("padUv").EnumerateArray().Select(e => e.GetDouble()).ToArray();
             int pi = (int)Math.Floor((uv[0] * key.PagesPerEdge - key.X) * PageLayout.PayloadSize) + PageLayout.Gutter;
             int pj = (int)Math.Floor((uv[1] * key.PagesPerEdge - key.Y) * PageLayout.PayloadSize) + PageLayout.Gutter;
-            Assert.Equal((byte)255, rgba[(pj * 256 + pi) * 4 + 1], $"{name} pad coverage");
+            Assert.Equal((byte)63, Cover(rgba[(pj * 256 + pi) * 4 + 1]), $"{name} pad coverage");
             Assert.AtMost(10, rgba[(pj * 256 + pi) * 4], $"{name} pad density");
         }
     }
@@ -176,7 +178,7 @@ public static class VegetationTests
         var layer = new VegetationLayer(CanopyTileIndex.Of([]), (_, _) => throw new AssertionException("no file should be asked for"));
         var rgba = Bake(layer, Key(site), _ => throw new AssertionException("nothing should be opened"));
         for (int p = 0; p < rgba.Length; p += 4)
-            if (rgba[p] != 0 || rgba[p + 1] != 255 || rgba[p + 3] != 255) Assert.Fail($"texel {p / 4}: {rgba[p]},{rgba[p + 1]}");
+            if (rgba[p] != 0 || rgba[p + 1] != 252 || rgba[p + 3] != 255) Assert.Fail($"texel {p / 4}: {rgba[p]},{rgba[p + 1]}");
         var page = layer.BakeAsync(Key(site), new LayerTestContext(_ => throw new AssertionException("no open")), CancellationToken.None).GetAwaiter().GetResult();
         Assert.True(page is { IsConstant: true }, "a sea page is one constant blob");
     }
@@ -202,6 +204,39 @@ public static class VegetationTests
         Assert.False(layer.MayCover(key.Parent));
         Assert.False(layer.MayCover(PageKey.FromDirection(new Vec3d(0, 0, 1), VegetationLayer.Level)), "the pole is outside Web Mercator");
         Assert.Equal("vegetation", layer.CacheGroup);
+    }
+
+    /// <summary>Open ground from the real land cover round LC-39A: every texel against the map read directly.</summary>
+    [Test]
+    public static void LandCoverSaysWhereScrubMayGrow()
+    {
+        var site = Meta.GetProperty("sites").GetProperty("lc39a");
+        var key = Key(site);
+        string file = Path.Combine(Dir, "ground_lc39a.gtif");
+        var layer = new VegetationLayer(CanopyTileIndex.Of([Tile(site)]), (_, _) => (Path.Combine(Dir, "chm_lc39a.gtif"), null),
+            (la, lo) => la == 27 && lo == -81 ? file : throw new AssertionException($"asked for the tile at {la}, {lo}"));
+        var rgba = Bake(layer, key);
+        using var src = new LocalFileRangeSource(file);
+        var map = CogFile.OpenAsync(src).GetAwaiter().GetResult();
+        var t = map.FullResolution.Transform!.Value;
+        var all = map.ReadWindowAsync(0, 0, 0, map.FullResolution.Width, map.FullResolution.Height).GetAwaiter().GetResult();
+        var seen = new int[4];
+        int off = 0, edge = 0;
+        for (int j = 0; j < PageLayout.PageSize; j++)
+            for (int i = 0; i < PageLayout.PageSize; i++)
+            {
+                double n = key.PagesPerEdge;
+                var (lat, lon) = CubeMap.DirectionToLatLon(CubeMap.FaceUvToCubePoint(key.Face,
+                    (key.X + (i + 0.5 - PageLayout.Gutter) / PageLayout.PayloadSize) / n, (key.Y + (j + 0.5 - PageLayout.Gutter) / PageLayout.PayloadSize) / n));
+                int col = (int)Math.Floor((lon - t.C) / t.A), row = (int)Math.Floor((lat - t.F) / t.E);
+                int kind = rgba[(j * 256 + i) * 4 + 1] & 3;
+                seen[kind]++;
+                int there = CanopyGround.KindOf((int)all.Data[row * map.FullResolution.Width + col]);
+                if (kind != there) { if (kind == 0) edge++; else off++; }
+            }
+        Console.WriteLine($"  LC-39A: nothing {seen[0]}, scrub {seen[1]}, mangrove {seen[2]}, {edge} texels of scrub left bare beside sand, road or water, {off} wrong");
+        Assert.True(seen[0] > 1000 && seen[1] > 1000 && edge is > 100 and < 4000, "water and concrete, marsh, and margins");
+        Assert.AtMost(100, off, "scrub where the map has none");
     }
 
     [Test]
@@ -240,7 +275,7 @@ public static class VegetationTests
             // Unless it is still on its way: then nothing grows there, and what was baked stays as it is.
             var (waiting, same) = VegetationWindow.Compose(cache, plan, bare: k => k.Y == key.Y);
             Assert.Equal(1, same.Count);
-            Assert.Equal((0f, 1f), waiting.Texel(ex + 10, oy + 10));
+            Assert.Equal((0f, 252 / 255f), waiting.Texel(ex + 10, oy + 10)); // all covered, and no scrub either
             Assert.Equal(mask.Texel(ox + 20, oy + 10), waiting.Texel(ox + 20, oy + 10));
             Assert.Equal(0f, waiting.Texel(ex + 10, oy == 0 ? 240 : 0).G);
 
@@ -253,7 +288,7 @@ public static class VegetationTests
                 for (int i = 20; i < 220; i += 9)
                 {
                     var (r, g) = mask.Texel(ox + i, oy + j);
-                    if (g < 1f) continue;
+                    if (g < 0.98f) continue;
                     double tu = (mask.X0 + ox + i + 0.5) / (240.0 * (1 << mask.Level)), tv = (mask.Y0 + oy + j + 0.5) / (240.0 * (1 << mask.Level));
                     var d = CubeMap.FaceUvToDirection(mask.Face, tu, tv);
                     float kt = ClutterReplay.Keep([region], [mask], (float)d.X, (float)d.Y, (float)d.Z, tree);

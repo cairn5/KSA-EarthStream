@@ -5,11 +5,13 @@ using EarthStream.Bake.Cache;
 using EarthStream.Bake.Heights;
 using EarthStream.Bake.Layers;
 using EarthStream.Bake.Schedule;
+using EarthStream.Clutter;
 using EarthStream.Config;
 using EarthStream.Core;
 using EarthStream.Core.Heights;
 using EarthStream.Core.Packs;
 using EarthStream.Core.Streaming;
+using EarthStream.Gpu;
 using EarthStream.OnDemand;
 using EarthStream.Prediction;
 using HarmonyLib;
@@ -368,6 +370,11 @@ internal static class OnDemandHeights
         _published += added.Count;
         HeightRuntime.MarkLevelsDirty(added.Min(k => k.Level));
         FlushTerrainTiles(others, added);
+        if (VtRuntime.Nadir is { Face: >= 0 } nadir)
+        {
+            Vec3d below = CubeMap.FaceUvToDirection(nadir.Face, nadir.U, nadir.V);
+            ClutterRuntime.GroundMoved(added.Min(k => Footprint(k) is var (centre, extent) ? Math.Max(0, Vec3d.AngleBetween(centre, below) - extent) * radius : 0));
+        }
     }
 
     private static bool Near(PageKey key, List<Vec3d> guards, double guard)

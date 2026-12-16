@@ -140,6 +140,8 @@ internal static class OnDemandWindow
         ImGui.Separator();
         foreach (OnDemandPageSource source in OnDemandRuntime.Sources)
             ImGui.Text(source.Layer.Attribution);
+        if (ForestEcotypes.Attribution is { } plants)
+            ImGui.Text(plants);
         if (VegetationRuntime.Attribution is { } veg)
             ImGui.Text(veg);
         foreach (string line in Night.NightRuntime.Attributions)

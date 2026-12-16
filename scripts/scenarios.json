@@ -497,6 +497,115 @@
       ]
     },
     {
+      "name": "plants",
+      "description": "Plants by biome (docs/research/12-biome-plants.md): pine and oak woods on Merritt Island from near and far, scrub at LC-39A and Boca Chica, a run over the woods (compare with -Set biomePlants=false).",
+      "sun": {
+        "elevationDeg": 35,
+        "phase": "morning",
+        "lat": 28.6083,
+        "lon": -80.6041,
+        "ifUnreachable": "noon",
+        "overshootToleranceDeg": 2
+      },
+      "timing": {
+        "settleFrames": 240
+      },
+      "logOnDemand": true,
+      "poses": [
+        {
+          "name": "merritt-60m",
+          "lat": 28.625,
+          "lon": -80.715,
+          "alt": 60,
+          "heading": 20,
+          "pitch": -15,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "merritt-300m",
+          "lat": 28.62,
+          "lon": -80.717,
+          "alt": 300,
+          "heading": 20,
+          "pitch": -30,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "merritt-1500m",
+          "lat": 28.61,
+          "lon": -80.72,
+          "alt": 1500,
+          "heading": 20,
+          "pitch": -35,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "lc39a-scrub",
+          "lat": 28.615,
+          "lon": -80.6,
+          "alt": 90,
+          "heading": 200,
+          "pitch": -18,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "lc39a-700m",
+          "lat": 28.62,
+          "lon": -80.595,
+          "alt": 700,
+          "heading": 215,
+          "pitch": -30,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "merritt-run",
+          "lat": 28.56,
+          "lon": -80.72,
+          "alt": 250,
+          "heading": 10,
+          "pitch": -20,
+          "waitOnDemandIdleSeconds": 240,
+          "sweep": {
+            "lat": 28.65,
+            "lon": -80.71,
+            "seconds": 25,
+            "budget": {
+              "p50Ms": 2,
+              "p99Ms": 5,
+              "maxMs": 30
+            }
+          }
+        },
+        {
+          "name": "boca-60m",
+          "lat": 25.9905,
+          "lon": -97.175,
+          "alt": 60,
+          "heading": 100,
+          "pitch": -15,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "boca-500m",
+          "lat": 25.99,
+          "lon": -97.18,
+          "alt": 500,
+          "heading": 100,
+          "pitch": -30,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "piney-woods",
+          "lat": 30.6,
+          "lon": -95.1,
+          "alt": 200,
+          "heading": 30,
+          "pitch": -20,
+          "waitOnDemandIdleSeconds": 240
+        }
+      ]
+    },
+    {
       "name": "hitch-sweep",
       "description": "Hitches while the camera moves (handoff step 3, 'First: hitches'): about 45 s of game time. Orbits at 12000, 400 and 50 km, a fast zoom out from 5 km, and a 1 km/s run at 5 km and 1 km (the vegetation window moves there). Every sweep reports whole-frame times and EarthStream's own main-thread milliseconds; over budget fails the run (the maximum leaves room for a GC pause). Needs -Set frameProbe=true. With -SafeMode true it shows the game's own baseline, and always reports the budget as failed because nothing of EarthStream runs.",
       "timing": {"holdFrames": 10, "settleFrames": 60, "warmFrames": 5},

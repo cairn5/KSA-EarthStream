@@ -353,6 +353,11 @@ public sealed record EarthStreamConfig
     /// </summary>
     public bool ForestFill { get; init; } = true;
 
+    /// <summary>
+    /// Our own trees and shrubs by biome (research 12) in place of the game's conifers. Needs <see cref="ForestFill"/>. Read when the game loads.
+    /// </summary>
+    public bool BiomePlants { get; init; } = true;
+
     /// <summary>Grid spacing of the filling trees, m, and how far from the camera they stand, m. Memory grows with (range / spacing) squared.</summary>
     public double ForestSpacingM { get; init; } = 10;
     public double ForestRangeM { get; init; } = 3500;
@@ -656,6 +661,9 @@ public sealed record EarthStreamConfig
                     break;
                 case "forestFill":
                     config = config with { ForestFill = ReadBool(key, value, config.ForestFill, warnings) };
+                    break;
+                case "biomePlants":
+                    config = config with { BiomePlants = ReadBool(key, value, config.BiomePlants, warnings) };
                     break;
                 case "forestSpacingM":
                     config = config with { ForestSpacingM = Math.Clamp(ReadFloat(key, value, (float)config.ForestSpacingM, warnings), 6f, 30f) };

@@ -14,8 +14,9 @@ namespace EarthStream.Bake.Layers;
 /// No AI in the client (design 08 F10): the map is Meta and WRI's, made offline by them (<see cref="CanopyHeight"/>).
 /// <para>
 /// <b>Page format.</b> A normal 256 x 256 RGBA8 page (format.md §2, gutter included) in the page cache, cache group
-/// <c>vegetation</c>, never drawn as imagery: R = vegetation density 0..1, G = coverage 0..1 (the fraction of the texel
-/// the map has data for), B = 0, A = 255. The payload is the clutter mask's RG on the face-uv grid of format.md §3b, so the
+/// <c>vegetation</c>, never drawn as imagery: R = vegetation density 0..1, G = coverage in its upper six bits
+/// (the fraction of the texel the map has data for, 0..63) and the open ground's kind in the lower two
+/// (<see cref="CanopyGround"/>, from ESA WorldCover), B = 0, A = 255. The payload is the clutter mask's RG on the face-uv grid of format.md §3b, so the
 /// mod copies it straight into its vegetation window (<see cref="VegetationWindow"/>).
 /// </para>
 /// <para>
@@ -45,12 +46,15 @@ public sealed class VegetationLayer : IOnDemandLayer
     public const int MaxWindow = 4096;
 
     private readonly Func<int, int, (string Chm, string? Mask)> _urls;
+    private readonly Func<int, int, string> _ground;
     private readonly ConditionalWeakTable<IBakeContext, ConcurrentDictionary<string, Lazy<Task<CogFile?>>>> _files = new();
 
     /// <param name="index">Which tiles exist; null = the compiled-in index.</param>
     /// <param name="urls">Tile (x, y) to the canopy file and its cloud mask (null = no mask); null = the public bucket.</param>
-    public VegetationLayer(CanopyTileIndex? index = null, Func<int, int, (string Chm, string? Mask)>? urls = null)
+    /// <param name="ground">Land-cover tile (south-west corner, degrees) to its file; null = the public bucket.</param>
+    public VegetationLayer(CanopyTileIndex? index = null, Func<int, int, (string Chm, string? Mask)>? urls = null, Func<int, int, string>? ground = null)
     {
+        _ground = ground ?? WaterRule.MapTileUrl;
         Index = index ?? CanopyTileIndex.Default;
         _urls = urls ?? ((x, y) => (CanopyHeight.ChmUrl(x, y), CanopyHeight.MaskUrl(x, y)));
     }
@@ -66,14 +70,15 @@ public sealed class VegetationLayer : IOnDemandLayer
     public int Priority => 50;
 
     public int BakeVersion => Version;
-    public static int Version => Recipe.Version(Recipe.Vegetation, 1);
+    public static int Version => Recipe.Version(Recipe.Vegetation, 2);
     public int CodeVersion => Code;
     public static int Code => Recipe.Vegetation;
 
     public string Attribution =>
         "Tree masks: High Resolution Canopy Height Maps (CHM) by WRI and Meta; Meta and World Resources Institute (WRI) - 2024; "
         + "source imagery for CHM (c) 2016 Maxar. CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/); modified: "
-        + "resampled into tree masks. https://registry.opendata.aws/dataforgood-fb-forests/";
+        + "resampled into tree masks. https://registry.opendata.aws/dataforgood-fb-forests/ Open ground: (c) ESA WorldCover project 2021 / "
+        + "Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium, CC BY 4.0.";
 
     public bool MayCover(PageKey key)
     {
@@ -141,7 +146,11 @@ public sealed class VegetationLayer : IOnDemandLayer
             }
 
         // Pass 2: read each tile's window (canopy and cloud mask), concurrently.
-        await Task.WhenAll(tiles.Values.Select(t => ReadTileAsync(t, open, files, ct)));
+        // No canopy tile at all is open sea: nothing to ask the land cover.
+        var ground = tiles.Count == 0 ? Task.FromResult(new byte[PageLayout.PageSize * PageLayout.PageSize])
+            : CanopyGround.OfPageAsync(page, _ground, u => OpenAsync(u, open, files), ct);
+        await Task.WhenAll(tiles.Values.Select(t => ReadTileAsync(t, open, files, ct)).Append(ground));
+        byte[] kinds = await ground;
 
         // Pass 3: per texel, the samples' green and tall fractions.
         var rgba = new byte[PageLayout.PageBytes];
@@ -179,7 +188,7 @@ public sealed class VegetationLayer : IOnDemandLayer
                 {
                     float r = (GreenWeight * green + TallWeight * tall) / valid;
                     rgba[p] = Quantise(r);
-                    rgba[p + 1] = Quantise(valid * per);
+                    rgba[p + 1] = (byte)((int)MathF.Round(valid * per * 63f) << 2 | kinds[p / 4]);
                     any = true;
                 }
                 rgba[p + 3] = 255;

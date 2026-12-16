@@ -82,7 +82,7 @@ internal static class ClutterRuntime
 
     private static string VariantKey(string id, bool options) => options ? id + "+options" : id;
 
-    public static void Install(Harmony harmony, EarthStreamConfig config, string library)
+    public static void Install(Harmony harmony, EarthStreamConfig config, string library, string modDir)
     {
         _config = config;
         _library = library;
@@ -128,7 +128,7 @@ internal static class ClutterRuntime
         harmony.Patch(buildEcotypeData, postfix: new HarmonyMethod(typeof(ClutterRuntime), nameof(BuildEcotypeDataPostfix)));
         harmony.Patch(dispose, postfix: new HarmonyMethod(typeof(ClutterRuntime), nameof(DisposePostfix)));
         harmony.Patch(buildFrame, postfix: new HarmonyMethod(typeof(ClutterRuntime), nameof(BuildFrameResourcesPostfix)));
-        ForestEcotypes.Install(harmony, config);
+        ForestEcotypes.Install(harmony, config, modDir);
         _installed = true;
         Status = Enabled ? "waiting for the clutter renderer" : "installed, off (clutterMask = false)";
         Log.Info($"Clutter mask hooks installed ({(Enabled ? "on" : "off")}); masks from {pyramid}.");
@@ -356,7 +356,11 @@ internal static class ClutterRuntime
 
     private static int CountApplied() => Applied.Count();
 
+    /// <summary>With biome plants the game's own trees and shrubs (conifers everywhere) go where the canopy map is known.</summary>
     public static ClutterPolicy PolicyFor(string ecotype) =>
+        ForestEcotypes.Biomes != null && ecotype is "Tree" or "SmallTree" or "Shrub" ? OwnPolicy(ecotype) with { VegetationCap = 0 } : OwnPolicy(ecotype);
+
+    private static ClutterPolicy OwnPolicy(string ecotype) =>
         Policies.TryGetValue(ecotype, out ClutterPolicy p) ? p
         : Policies.TryGetValue(EarthStreamConfig.ClutterOtherKey, out ClutterPolicy other) ? other
         : ClutterPolicy.Disabled;
@@ -444,6 +448,22 @@ internal static class ClutterRuntime
         _gpu?.RemoveVegetation();
     }
 
+    private static double _groundMovedM = double.PositiveInfinity;  // nearest ground change not yet planted on
+    private static long _groundFirst, _groundLast;
+
+    /// <summary>
+    /// Real ground came in under the plants, this far from the camera's nadir: they are placed once, on the ground of that moment, so
+    /// those in reach are placed again. Together for changes that come in a row (at most <see cref="GroundWait"/> late).
+    /// </summary>
+    public static void GroundMoved(double distanceM)
+    {
+        _groundLast = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (double.IsPositiveInfinity(_groundMovedM)) _groundFirst = _groundLast;
+        _groundMovedM = Math.Min(_groundMovedM, distanceM);
+    }
+
+    private static readonly TimeSpan GroundQuiet = TimeSpan.FromSeconds(1), GroundWait = TimeSpan.FromSeconds(4);
+
     /// <summary>Frames between two ecotypes' regenerations, so the GPU work of one window change spreads out.</summary>
     private const int RegenerateEveryFrames = 6;
 
@@ -459,7 +479,13 @@ internal static class ClutterRuntime
             gpu.BeginVegetation(mask, VegetationStrength);
         }
         if (gpu.RecordFrame(commandBuffer, frameIndex))
-            QueueRegeneration(_changeDistanceM);
+            QueueRegeneration(_changeDistanceM, "vegetation window updated");
+        if (!double.IsPositiveInfinity(_groundMovedM) && RegenerateNext.Count == 0
+            && (System.Diagnostics.Stopwatch.GetElapsedTime(_groundLast) > GroundQuiet || System.Diagnostics.Stopwatch.GetElapsedTime(_groundFirst) > GroundWait))
+        {
+            QueueRegeneration(_groundMovedM, "new ground");
+            _groundMovedM = double.PositiveInfinity;
+        }
         if (--_regenerateWait <= 0 && RegenerateNext.TryDequeue(out ClutterEcotypeRenderData? next))
         {
             next.RequestRegeneration();
@@ -467,7 +493,7 @@ internal static class ClutterRuntime
         }
     }
 
-    private static void QueueRegeneration(double changeDistanceM)
+    private static void QueueRegeneration(double changeDistanceM, string why)
     {
         (List<ClutterEcotypeRenderData> render, List<ClutterEcotypePhysicalData> physical) = BodyEcotypes();
         foreach (ClutterEcotypeRenderData r in render)
@@ -477,7 +503,7 @@ internal static class ClutterRuntime
         if (Enabled)
             foreach (ClutterEcotypePhysicalData p in physical)
                 if (!InvalidateNext.Contains(p)) InvalidateNext.Enqueue(p);
-        Log.Info($"Clutter mask: vegetation window updated, nearest change {changeDistanceM / 1000.0:F1} km away; {RegenerateNext.Count} of {render.Count} ecotype(s) to regenerate.");
+        Log.Info($"Clutter mask: {why}, nearest change {changeDistanceM / 1000.0:F1} km away; {RegenerateNext.Count} of {render.Count} ecotype(s) to regenerate.");
 
         // Cells stay loaded a little past the generation range.
         static double Reach(ClutterEcotypeRenderData r) => r.RenderDistance * 1.25 + 300.0;

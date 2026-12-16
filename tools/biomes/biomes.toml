@@ -6,7 +6,7 @@
 #   small = trees 3 to 8 m
 #   tall  = trees over 8 m
 # ground = share of the shrub grid (one place every 4 m) that grows on open ground the canopy map sees as bare, and only
-#          where ESA WorldCover calls it shrub, grass, marsh, mangrove or moss. Never on crops, buildings, sand or water.
+#          where ESA WorldCover calls it shrub, marsh, mangrove or moss. Never on grass, crops, buildings, sand or water.
 
 [plants]
 # id = what it stands for
@@ -70,14 +70,14 @@ tall = { evergreen_oak = 1.0 }
 name = "Tropical wet"
 ground = 0.0
 low = { rainforest_shrub = 1.0 }
-small = { rainforest_shrub = 0.3, rainforest_tree = 0.7 }
+small = { rainforest_tree = 1.0 }
 tall = { rainforest_tree = 1.0 }
 
 [biome.6]
 name = "Savanna and tropical dry"
 ground = 0.04
 low = { thornbush = 1.0 }
-small = { acacia = 0.8, thornbush = 0.2 }
+small = { acacia = 1.0 }
 tall = { acacia = 0.6, evergreen_oak = 0.4 }
 
 [biome.7]

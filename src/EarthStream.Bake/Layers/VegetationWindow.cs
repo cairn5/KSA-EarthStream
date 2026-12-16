@@ -69,7 +69,7 @@ public static class VegetationWindow
                 for (int j = 0; j < Payload; j++)
                 {
                     var row = data.AsSpan((int)(((long)(top + j) * w + left) * 2), Payload * 2);
-                    for (int i = 1; i < row.Length; i += 2) row[i] = 255; // known, and empty
+                    for (int i = 1; i < row.Length; i += 2) row[i] = ClutterRegion.PackCoverage(1f, 0); // known, and empty
                 }
                 continue;
             }

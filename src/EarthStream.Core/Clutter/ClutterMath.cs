@@ -78,11 +78,15 @@ public readonly record struct ClutterRegion(int Face, int Level, int X0, int Y0,
     /// </summary>
     public const float VegetationLo = 0.15f, VegetationHi = 0.5f;
 
+    /// <summary>G of a vegetation region's texel: coverage in the upper six bits, the kind of open ground in the lower two.</summary>
+    public static byte PackCoverage(float coverage, int kind) => (byte)((int)MathF.Round(coverage * 63f) << 2 | kind);
+
     public float ClampedStrength => float.IsFinite(Strength) ? Math.Clamp(Strength, 0f, 1f) : 1f;
 }
 
 /// <summary>
-/// The 16x1 RGBA32F directory texture: texel 2r = (face, level, x0, y0), texel 2r+1 = (width, height, mask handle, strength,
+/// The 16x25 RGBA32F directory texture. Rows 1 to 16 hold the biome of each part of the vegetation window and rows 17 to 24 what grows
+/// in each biome (<see cref="PlantBiomes"/>; -1 without biome plants). Row 0 lists the regions: texel 2r = (face, level, x0, y0), texel 2r+1 = (width, height, mask handle, strength,
 /// plus <see cref="ClutterRegion.VegetationFlag"/> for a vegetation region),
 /// regions sorted by layer priority, highest first; face -1 ends the list. Every value is an integer well below
 /// 2^24, so float32 holds it exactly.
@@ -90,6 +94,7 @@ public readonly record struct ClutterRegion(int Face, int Level, int X0, int Y0,
 public static class ClutterDirectory
 {
     public const int Width = 16;
+    public const int Height = 1 + PlantBiomes.Grid + PlantBiomes.MaxBiomes / 4;
     public const int MaxRegions = Width / 2;
 
     /// <summary>
@@ -101,11 +106,18 @@ public static class ClutterDirectory
         regions.OrderByDescending(r => r.Priority).ThenBy(r => r.Name, StringComparer.Ordinal).ThenByDescending(r => r.Level)
             .Take(MaxRegions).ToList();
 
-    public static float[] Build(IReadOnlyList<ClutterRegion> ordered)
+    public static float[] Build(IReadOnlyList<ClutterRegion> ordered, PlantBiomes? plants = null)
     {
         if (ordered.Count > MaxRegions)
             throw new ArgumentException($"at most {MaxRegions} regions");
-        var texels = new float[Width * 4];
+        var texels = new float[Width * Height * 4];
+        Array.Fill(texels, -1f, Width * 4, texels.Length - Width * 4);
+        if (plants != null)
+        {
+            int[]? grid = ordered.FirstOrDefault(g => g.Vegetation) is { Vegetation: true } window ? plants.GridOver(window) : null;
+            for (int i = 0; i < PlantBiomes.Grid * PlantBiomes.Grid; i++) texels[(Width + i) * 4] = grid?[i] ?? 0;
+            plants.Table.CopyTo(texels, (1 + PlantBiomes.Grid) * Width * 4);
+        }
         for (int r = 0; r < MaxRegions; r++)
         {
             int a = 8 * r, b = a + 4;
@@ -170,38 +182,96 @@ public static class ClutterReplay
     /// </summary>
     public static float Keep(IReadOnlyList<ClutterRegion> regions, IReadOnlyList<ClutterMask> masks, float x, float y, float z, ClutterPolicy p)
     {
+        if (p.Fill != ClutterFill.None) return Fill(regions, masks, x, y, z, p.Fill, null, 0, 0, out _);
         int face = DirectionToCubemap(x, y, z, out float u, out float v);
         float keep = 0f, left = 1f;
         float hi = MathF.Max(p.Hi, p.Lo + 1e-3f);
         for (int r = 0; r < regions.Count && r < ClutterDirectory.MaxRegions && left > 1e-3f; r++)
         {
             ClutterRegion g = regions[r];
-            if (g.Face != face)
+            if (g.Face != face || g.Vegetation && p.SkipsVegetation || !Sample(g, masks[r], u, v, out float density, out float cov, out _, out _, out _))
                 continue;
-            if (g.Vegetation && p.SkipsVegetation)
-                continue;
-            float scale = Payload * MathF.Pow(2f, g.Level);
-            float tx = u * scale - g.X0 - 0.5f, ty = v * scale - g.Y0 - 0.5f;
-            if (tx < -0.5f || ty < -0.5f || tx > g.Width - 0.5f || ty > g.Height - 0.5f)
-                continue;
-            tx = Math.Clamp(tx, 0f, g.Width - 1f);
-            ty = Math.Clamp(ty, 0f, g.Height - 1f);
-            int ix = (int)tx, iy = (int)ty;
-            int jx = Math.Min(ix + 1, g.Width - 1), jy = Math.Min(iy + 1, g.Height - 1);
-            float fx = tx - ix, fy = ty - iy;
-            ClutterMask m = masks[r];
-            (float rg, float gg) Premul(int i, int j) { (float rr, float cc) = m.Texel(i, j); return (rr * cc, cc); }
-            (float a0, float b0) = Lerp(Premul(ix, iy), Premul(jx, iy), fx);
-            (float a1, float b1) = Lerp(Premul(ix, jy), Premul(jx, jy), fx);
-            (float rgS, float cov) = Lerp((a0, b0), (a1, b1), fy);
-            float density = rgS / MathF.Max(cov, 1e-4f);
             float st = g.ClampedStrength;
             float cap = g.Vegetation ? Math.Clamp(p.VegetationCap, 0f, 1f) : p.Cap;
             float ramp = g.Vegetation ? Smoothstep(ClutterRegion.VegetationLo, ClutterRegion.VegetationHi, density) : Smoothstep(p.Lo, hi, density);
-            keep += left * cov * (p.Fill != ClutterFill.None ? (g.Vegetation ? st * FillRamp(p.Fill, density) : 0f) : 1f - st * (1f - cap * ramp));
+            keep += left * cov * (1f - st * (1f - cap * ramp));
             left *= 1f - cov;
         }
-        return p.Fill != ClutterFill.None ? keep : keep + left;
+        return keep + left;
+    }
+
+    /// <summary>
+    /// Share of a filling ecotype's grid that grows at a direction, and with biome plants (<paramref name="directory"/>, as built by
+    /// <see cref="ClutterDirectory.Build"/>) the plant's object number, else -1.
+    /// </summary>
+    public static float Fill(IReadOnlyList<ClutterRegion> regions, IReadOnlyList<ClutterMask> masks, float x, float y, float z, ClutterFill fill,
+        float[]? directory, uint hx, uint hy, out int plant)
+    {
+        plant = -1;
+        int face = DirectionToCubemap(x, y, z, out float u, out float v);
+        float grow = 0f, left = 1f, green = 1f;
+        for (int r = 0; r < regions.Count && r < ClutterDirectory.MaxRegions; r++)
+        {
+            ClutterRegion g = regions[r];
+            if (g.Face != face || !Sample(g, masks[r], u, v, out float density, out float cov, out int kind, out float tx, out float ty)) continue;
+            if (g.Vegetation)
+                grow += left * cov * g.ClampedStrength * (directory == null ? FillRamp(fill, density)
+                    : Plant(directory, fill, density, kind, (tx + 0.5f) / g.Width, (ty + 0.5f) / g.Height, hx, hy, ref plant));
+            else if (directory != null)
+            {
+                green *= 1f - g.ClampedStrength * cov * (1f - Smoothstep(0.08f, 0.25f, density));
+                continue;
+            }
+            left *= 1f - cov;
+        }
+        return grow * green;
+    }
+
+    private static float Plant(float[] directory, ClutterFill fill, float density, int kind, float px, float py, uint hx, uint hy, ref int plant)
+    {
+        Span<float> At(int col, int row) => directory.AsSpan((row * ClutterDirectory.Width + col) * 4, 4);
+        Span<float> Biome(int b, int texel) => At(b % 4 * 4 + texel, 1 + PlantBiomes.Grid + b / 4);
+        int cx = (int)Math.Clamp(px * 16f + (Hash01(hx ^ 0x3C6EF372u, hy) - 0.5f), 0f, 15.5f), cy = (int)Math.Clamp(py * 16f + (Hash01(hx ^ 0xA54FF53Au, hy) - 0.5f), 0f, 15.5f);
+        int biome = (int)(At(cx, 1 + cy)[0] + 0.5f);
+        if (kind == 2) biome = (int)(Biome(biome, 3)[1] + 0.5f);
+        Span<float> list = Biome(biome, fill == ClutterFill.Scrub ? 0 : density > 0.886f ? 2 : 1);
+        float h = Hash01(hx ^ 0x510E527Fu, hy);
+        for (int i = 0; i < 4 && list[i] >= 0f; i++)
+        {
+            plant = (int)(list[i] * 0.5f);
+            if (list[i] - 2f * plant > h || list[i] == 2f * plant + 1f) break;
+        }
+        if (list[0] < 0f) return 0f;
+        float grow = FillRamp(fill, density);
+        if (fill != ClutterFill.Scrub || kind == 0) return grow;
+        float open = Biome(biome, 3)[0];
+        return MathF.Max(grow, open);
+    }
+
+    private static bool Sample(ClutterRegion g, ClutterMask m, float u, float v, out float density, out float cover, out int kind, out float tx, out float ty)
+    {
+        density = cover = 0f;
+        kind = 0;
+        float scale = Payload * MathF.Pow(2f, g.Level);
+        tx = u * scale - g.X0 - 0.5f;
+        ty = v * scale - g.Y0 - 0.5f;
+        if (tx < -0.5f || ty < -0.5f || tx > g.Width - 0.5f || ty > g.Height - 0.5f) return false;
+        tx = Math.Clamp(tx, 0f, g.Width - 1f);
+        ty = Math.Clamp(ty, 0f, g.Height - 1f);
+        int ix = (int)tx, iy = (int)ty;
+        int jx = Math.Min(ix + 1, g.Width - 1), jy = Math.Min(iy + 1, g.Height - 1);
+        float fx = tx - ix, fy = ty - iy;
+        (float, float) Premul(int i, int j)
+        {
+            int o = (j * m.Width + i) * 2;
+            float c = g.Vegetation ? (m.Data[o + 1] >> 2) / 63f : m.Data[o + 1] / 255f;
+            return (m.Data[o] / 255f * c, c);
+        }
+        (float, float) top = Lerp(Premul(ix, iy), Premul(jx, iy), fx), bottom = Lerp(Premul(ix, jy), Premul(jx, jy), fx);
+        (float rg, cover) = Lerp(top, bottom, fy);
+        density = rg / MathF.Max(cover, 1e-4f);
+        if (g.Vegetation) kind = m.Data[((int)(ty + 0.5f) * m.Width + (int)(tx + 0.5f)) * 2 + 1] & 3;
+        return true;
     }
 
     /// <summary>

@@ -153,6 +153,9 @@ def solid(rng):
     return np.clip(out, 0, 255)
 
 
+BRIGHTER = 1.4
+
+
 def draw():
     """(1024 x 1024 x 3 colour 0..255, opacity 0..1). Colour runs on under the transparent parts, so mips do not darken."""
     tiles = {}
@@ -205,5 +208,10 @@ def draw():
             near, mean = c[i, j], c[a > 0.5].mean(0)
             far = np.clip(distance_transform_edt(a < 0.5) / 24, 0, 1)[..., None]
             c = near * (1 - far) + mean * far
-        rgb[y:y + TILE, x:x + TILE], alpha[y:y + TILE, x:x + TILE] = c, a
+        # As seen in the game (16 Dec 2026) the painted colours came out much darker than the woods in the photos beside them.
+        if k == SOLID:
+            c[TILE // 2:] *= BRIGHTER                             # the lower half: solid masses of leaves; the upper is bark
+        else:
+            c = c * BRIGHTER
+        rgb[y:y + TILE, x:x + TILE], alpha[y:y + TILE, x:x + TILE] = np.clip(c, 0, 255), a
     return rgb, alpha

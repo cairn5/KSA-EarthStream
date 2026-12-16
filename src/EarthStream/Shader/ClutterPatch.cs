@@ -2,8 +2,8 @@ namespace EarthStream.Shader;
 
 /// <summary>
 /// The text splice for Core's ground-clutter placement shaders (research 05 §3.2): the helper library after the
-/// TextureSet include, and one kill test before the stock biome sampling. Generate.comp and GenerateCollision.comp
-/// carry the same two anchor lines, each exactly once. Pure text, shared with tools/ShaderCheck.
+/// TextureSet include, one kill test before the stock biome sampling, and the plant chosen by biome after the stock choice.
+/// Generate.comp and GenerateCollision.comp carry the same anchors, each exactly once (the choice goes into another variable). Pure text, shared with tools/ShaderCheck.
 /// </summary>
 public static class ClutterPatch
 {
@@ -22,14 +22,18 @@ public static class ClutterPatch
     public const string KillAnchor = "// Biome sampling";
 
     public const string KillLine =
-        "    if (valid && !EsClutterKeep(ecotypeInfo.textureHandles.padding1, ecotypeInfo.textureHandles.padding2, sphereDir, hashCoord)) valid = false; // EarthStream clutter mask";
+        "    if (valid && !EsClutterKeep(ecotypeInfo.textureHandles.padding1, ecotypeInfo.textureHandles.padding2, sphereDir, hashCoord)) valid = false; // EarthStream clutter mask\n"
+        + "    if (valid && EsClutterNeedsLand() && GetHeightGradient(cellInfo, anchoredDir).x < 0.2) valid = false; // height above the sea, m";
 
-    public static IReadOnlyList<SpliceAnchor> Anchors(string library) =>
+    private const string Choice = "objectId = min(uint(randomFloats.z * float(ecotypeInfo.numObjects)), ecotypeInfo.numObjects - 1u);";
+
+    public static IReadOnlyList<SpliceAnchor> Anchors(string library, string into) =>
     [
         new SpliceAnchor("clutter declarations", DeclarationAnchor, SplicePosition.After,
             "// ---- EarthStream clutter mask (begin) ----\n" + library.Replace("\r\n", "\n").TrimEnd('\n') + "\n// ---- EarthStream clutter mask (end) ----"),
         new SpliceAnchor("clutter kill", KillAnchor, SplicePosition.Before, KillLine),
+        new SpliceAnchor("clutter plant", into + Choice, SplicePosition.After, $"            {into}objectId = EsClutterObject({into}objectId); // EarthStream biome plants"),
     ];
 
-    public static SpliceResult Build(string stockText, string library) => ShaderSplicer.Splice(stockText, Anchors(library));
+    public static SpliceResult Build(string stockText, string library) => ShaderSplicer.Splice(stockText, Anchors(library, stockText.Contains("outData." + Choice) ? "outData." : ""));
 }
