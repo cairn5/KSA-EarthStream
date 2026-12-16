@@ -194,6 +194,19 @@ internal static class FrameProbe
         }
     }
 
+    /// <summary>Write down what the collector did in every frame it held up for 8 ms or more (predictTelemetry).</summary>
+    public static bool LogPauses { get; set; }
+
+    private static string PauseText(double ms)
+    {
+        GCMemoryInfo g = GC.GetGCMemoryInfo(GCKind.Any), e = GC.GetGCMemoryInfo(GCKind.Ephemeral);
+        if (e.Index > g.Index) g = e;
+        return $"gc pause {ms:F1} ms: no. {g.Index}, gen{g.Generation}{(g.Concurrent ? " background" : "")}{(g.Compacted ? " compacting" : "")}, pauses "
+            + string.Join("+", g.PauseDurations.ToArray().Select(d => $"{d.TotalMilliseconds:F1}"))
+            + $" ms, promoted {g.PromotedBytes / 1048576.0:F1} MB, pinned {g.PinnedObjectsCount}, heap {g.HeapSizeBytes >> 20} MB, committed {g.TotalCommittedBytes >> 20} MB, generations after "
+            + string.Join("/", g.GenerationInfo.ToArray().Select(i => $"{i.SizeAfterBytes / 1048576.0:F0}")) + " MB";
+    }
+
     private static void CloseFrame(long now, TimeSpan pause, int gen2)
     {
         double frame = (now - _frameStart) * TickMs;
@@ -217,6 +230,7 @@ internal static class FrameProbe
             // vt contains pump, tick and upload, tick its parts, and gui the clutter re-apply: attribute a hitch to the finest section.
             if (i != (int)Section.Vt && i != (int)Section.Tick && i != (int)Section.Gui && ms > topMs) { topMs = ms; top = i; }
         }
+        if (gc >= 8 && LogPauses) Log.Info("FrameProbe: " + PauseText(gc));
         if (frame < HitchMs)
             return;
         _hitches++;
