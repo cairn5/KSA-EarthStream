@@ -132,7 +132,7 @@ def ground_image(mosaics: list[Mosaic], site: TangentFrame, box, mpp: float) -> 
     return out
 
 
-def render(view: View, scene, albedo_lin, orm, ground, ground_box, ground_mpp, size=(1280, 720), ss=2):
+def render(view: View, scene, albedo_lin, orm, ground, ground_box, ground_mpp, size=(1280, 720), ss=2, sun_gain=2.6):
     _, _, P, N, UV, T = scene
     W, H = size[0] * ss, size[1] * ss
     R = look_at(view.eye, view.target)
@@ -220,9 +220,9 @@ def render(view: View, scene, albedo_lin, orm, ground, ground_box, ground_mpp, s
         f0 = 0.04 * (1 - metal)[:, None] + alb * metal[:, None]
         spec = f0 * (dterm * 0.25 * ndl)[:, None]
         sky_amb = 0.35 * (0.6 + 0.4 * n[2])
-        diff = alb * (1 - metal)[:, None] * (ndl * 2.6 + sky_amb)
+        diff = alb * (1 - metal)[:, None] * (ndl * sun_gain + sky_amb)
         env = f0 * 0.35                                    # crude sky reflection so metal is not black
-        col = (diff + spec * 3.0 + env) * ao[:, None]
+        col = (diff + spec * (3.0 * sun_gain / 2.6) + env) * ao[:, None]
         haze = 1 - np.exp(-zz / 12000.0)
         col = col * (1 - haze[:, None]) + srgb_to_linear(np.array([0.75, 0.80, 0.88])) * haze[:, None]
         colour[yy, xx] = col

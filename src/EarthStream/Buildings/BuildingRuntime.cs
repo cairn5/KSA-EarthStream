@@ -46,6 +46,13 @@ internal sealed class BuildingRuntime
     public static string Status { get; private set; } = "not installed";
     private readonly BuildingMaterials _materials = new();
     private readonly string _dir;
+    private readonly bool _prepared;
+    internal void AddPhotoLayer(EarthStream.Core.Packs.SitePhotoSource source)
+    {
+        if (_prepared)
+            source.Add(Path.Combine(_dir, "ground"), () => !_failed);
+    }
+
     public string Name => _set.Set;
     private readonly BuildingSet _set;
     private BuildingLodSettings _lod = new();
@@ -129,23 +136,40 @@ internal sealed class BuildingRuntime
                      .Prepend(config.BuildingsSetPath).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             string manifest = Path.Combine(dir, "manifest.json");
-            if (!File.Exists(manifest))
-                continue;
+            if (!File.Exists(manifest)) continue;
+            if (config.SitePhotoCleanup && config.BuildingsMaterials && Directory.Exists(Path.Combine(dir, "prepared")))
+            {
+                try
+                {
+                    using var stream = File.OpenRead(manifest);
+                    string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
+                    string prepared = Path.Combine(dir, "prepared", "v1", hash);
+                    if (File.Exists(Path.Combine(prepared, "ground", "layer.json")) &&
+                        File.Exists(Path.Combine(prepared, "materials", "materials.json")) && AddSite(prepared, true))
+                        continue;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    Log.Warning($"Buildings: ignoring prepared imagery for {dir}: {ex.Message}");
+                }
+            }
+            AddSite(dir, false);
+        }
+
+        bool AddSite(string directory, bool prepared)
+        {
             var messages = new List<string>();
-            BuildingSet? set = BuildingSet.Load(manifest, messages);
+            BuildingSet? set = BuildingSet.Load(Path.Combine(directory, "manifest.json"), messages);
             foreach (string m in messages.Take(20))
-                Log.Warning($"Buildings {dir}: {m}");
-            if (set == null || set.Buildings.Count == 0 || sites.Any(site => site._set.Material == set.Material))
+                Log.Warning($"Buildings {directory}: {m}");
+            if (set == null || set.Buildings.Count == 0 || sites.Any(site => site._set.Material == set.Material)
+                || set.Tiles.Any(t => !File.Exists(Path.Combine(directory, t.File))))
             {
-                Log.Warning($"Buildings: invalid, empty or duplicate material in {manifest}, skipping.");
-                continue;
+                Log.Warning($"Buildings: incomplete or duplicate site in {directory}, skipping.");
+                return false;
             }
-            if (set.Tiles.Any(t => !File.Exists(Path.Combine(dir, t.File))))
-            {
-                Log.Warning($"Buildings: incomplete set at {dir}, keeping streamed scenery.");
-                continue;
-            }
-            sites.Add(new BuildingRuntime(config, dir, set));
+            sites.Add(new BuildingRuntime(config, directory, set, prepared));
+            return true;
         }
         if (sites.Count == 0)
         {
@@ -159,8 +183,9 @@ internal sealed class BuildingRuntime
         Status = string.Join(", ", sites.Select(s => s.Name));
     }
 
-    private BuildingRuntime(EarthStreamConfig config, string dir, BuildingSet set)
+    private BuildingRuntime(EarthStreamConfig config, string dir, BuildingSet set, bool prepared)
     {
+        _prepared = prepared;
         _dir = dir;
         _set = set;
         const double margin = 0.002; // about 200 m

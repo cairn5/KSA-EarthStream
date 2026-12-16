@@ -117,8 +117,10 @@ public sealed record EarthStreamConfig
     public bool Buildings { get; init; }
 
     /// <summary>Building set folder (manifest.json + tiles\), relative to <see cref="DataRoot"/> unless rooted.</summary>
-    public IReadOnlyList<string> AdditionalBuildingSets { get; init; } = [];
     public string BuildingsSet { get; init; } = @"buildings\starbase_merged2";
+
+    public IReadOnlyList<string> AdditionalBuildingSets { get; init; } = [];
+    public bool SitePhotoCleanup { get; init; } = true;
 
     public string BuildingsSetPath => Path.IsPathRooted(BuildingsSet) ? BuildingsSet : Path.Combine(DataRoot, BuildingsSet);
 
@@ -561,6 +563,9 @@ public sealed record EarthStreamConfig
                 }
                 case "buildings":
                     config = config with { Buildings = ReadBool(key, value, config.Buildings, warnings) };
+                    break;
+                case "sitePhotoCleanup":
+                    config = config with { SitePhotoCleanup = ReadBool(key, value, config.SitePhotoCleanup, warnings) };
                     break;
                 case "additionalBuildingSets":
                     config = config with { AdditionalBuildingSets = ReadIdList(key, value, config.AdditionalBuildingSets, warnings) };

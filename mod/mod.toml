@@ -210,6 +210,8 @@ buildingLights = true
 buildings = true
 # Folder with manifest.json and tiles\, relative to dataRoot unless rooted.
 buildingsSet = 'buildings\starbase_merged2'
+# Use matching prepared ground imagery and roof textures when present. Restart to change.
+sitePhotoCleanup = true
 # Optional v2 packs, each with its own material and placement budget.
 additionalBuildingSets = ['buildings\lc39a']
 # "partmodel" (casts cascaded shadows; default) or "staticobject" (lit like the launch pads, no shadows).

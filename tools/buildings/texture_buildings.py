@@ -132,6 +132,7 @@ def main(argv=None):
     ap.add_argument("--naip", type=Path, default=Path(r"D:\KSAData\raw\imagery\naip_2024"))
     ap.add_argument("--naip-overrides", type=Path,
                     default=HERE.parent / "baker" / "config" / "naip_override_polygons.json")
+    ap.add_argument("--review", type=Path, help="Per-building source decisions from prepare_site.py")
     ap.add_argument("--target-mpp", type=float, default=0.25, help="roof crop metres per texel to aim for")
     ap.add_argument("--max-crop-px", type=int, default=1600, help="longest side of one roof crop, texels")
     ap.add_argument("--no-ktx2", action="store_true", help="write PNG only")
@@ -146,6 +147,7 @@ def run(args) -> int:
     set_dir: Path = args.set
     manifest = json.loads((set_dir / "manifest.json").read_text(encoding="utf-8"))
     material_id = manifest.get("material") or "EarthStream_Buildings_Starbase"
+    review = json.loads(args.review.read_text(encoding="utf-8")) if args.review else {}
     sources = stage_sources(set_dir, manifest)
     tags = load_osm_tags(args.osm) if args.osm.exists() else {}
     overrides = load_override_polygons(args.naip_overrides)
@@ -182,8 +184,9 @@ def run(args) -> int:
             src_wall = "concrete"
         shape = b["kind"].split("/")[1]
         tank_like = shape in ("vtank", "htank", "cylinder", "sphere", "rack") or src_wall == "tank_skin"
+        rule = review.get(key, {})
         roof_pts = np.concatenate([MT.roof_points(*[lods[l][i] for i in (0, 2, 3)]) for l in lods])
-        info[key] = dict(b=b, frame=frame, lods=lods, src_wall=src_wall, tank_like=tank_like, mosaic=None,
+        info[key] = dict(rule=rule, b=b, frame=frame, lods=lods, src_wall=src_wall, tank_like=tank_like, mosaic=None,
                          naip_why=wants_naip(b, overrides), roof_pts=roof_pts, k=(0.0, 0.0), lean={}, probes={})
 
     # ---- relief displacement, per photo ------------------------------------------------------------------------
@@ -194,6 +197,9 @@ def run(args) -> int:
         samples = []
         for key, d in info.items():
             b = d["b"]
+            if (d["rule"].get("skipRoof") or "/tower/" in b["kind"] or len(d["roof_pts"]) < 3
+                    or d["rule"].get("only", mosaic.name) != mosaic.name):
+                continue
             if d["tank_like"] or b["heightM"] < LEAN_MIN_HEIGHT_M or b["areaM2"] < LEAN_MIN_AREA_M2:
                 continue
             if mosaic is noaa and d["naip_why"]:
@@ -227,6 +233,9 @@ def run(args) -> int:
 
     def k_for(d: dict, mosaic: Mosaic) -> tuple[float, float]:
         b = d["b"]
+        shift = d["rule"].get("shift", {}).get(mosaic.name)
+        if shift is not None:
+            return tuple(x / b["heightM"] for x in shift)
         k = fields[mosaic.name].at(*b["siteEN"])
         est = d["lean"].get(mosaic.name)
         if est is not None and est.accepted and est.contrast >= LEAN_MIN_CONTRAST:
@@ -242,13 +251,18 @@ def run(args) -> int:
             d["source_why"] = "tank: trim"
             continue
         b = d["b"]
-        if (late := unphotographed(b)) is not None:
+        if d["rule"].get("skipRoof"):
+            d["source_why"] = d["rule"]["reason"]
+            continue
+        if not d["rule"].get("only") and (late := unphotographed(b)) is not None:
             d["source_why"] = late
             continue
         order = [naip, noaa] if d["naip_why"] else [noaa, naip]
         fp = np.asarray(b["footprint"], float)
         why = []
         for mosaic in order:
+            if d["rule"].get("only", mosaic.name) != mosaic.name:
+                continue
             if not mosaic.rasters or not bool(mosaic.covers(b["anchor"]["lat"], b["anchor"]["lon"])[0]):
                 continue
             k = k_for(d, mosaic)

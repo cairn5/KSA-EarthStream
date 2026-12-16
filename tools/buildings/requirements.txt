@@ -6,3 +6,4 @@ mapbox_earcut
 pygltflib
 matplotlib
 pytest
+scipy
