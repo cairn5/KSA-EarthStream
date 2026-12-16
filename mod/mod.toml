@@ -226,11 +226,11 @@ onDemandBuildings = true
 # true = their roofs show the aerial photo where there is one, from what is already in the cache. Up to about 60 MB of
 # video memory. Elsewhere, and when false, each roof has a plain colour.
 photoRoofs = true
-# Off until Oliver has seen them (tested on the test profile, 16 Dec). Both use the buildings' mesh memory (at most a twelfth of it) and need onDemandBuildings.
+# Both use the buildings' mesh memory (at most a twelfth of it) and need onDemandBuildings.
 # true = cars on mapped car parks within 1.5 km. Where there is an aerial photo, a car stands only where the photo shows one.
-parkedCars = false
+parkedCars = true
 # true = mapped pylons, wind turbines, radio masts, lightning towers and water towers: those from 60 m up out to 10 km, others to 5 km.
-landmarks = false
+landmarks = true
 # MB of the game's mesh memory set aside at load for them (central Paris needs about this much).
 # Towers are drawn 8 to 20 km out, small houses 2 to 3 km: as far as this memory allows where you are. 0 = none, no buildings.
 meshArenaMB = 96
