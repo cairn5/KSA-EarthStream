@@ -29,8 +29,27 @@ public readonly record struct Landmark(LandmarkKind Kind, LatLon At, double Heig
         double east = 111_000 * Math.Cos(At.Lat * Math.PI / 180), dx = (b.Centre.Lon - At.Lon) * east, dy = (b.Centre.Lat - At.Lat) * 111_000;
         if (dx * dx + dy * dy < 36) return true;
         if (dx * dx + dy * dy > 10_000) return false;
-        var at = At;
-        return ParkingLayout.Inside([[.. b.Rings[0].Select(p => ((p.Lon - at.Lon) * east, (p.Lat - at.Lat) * 111_000))]], 0, 0);
+        return Holds(b.Rings[0], At, east);
+    }
+
+    /// <summary>Apart from <see cref="Is"/>: what a lambda captures is made on every call of its method, and that one is asked for each building of a city.</summary>
+    private static bool Holds(IReadOnlyList<LatLon> ring, LatLon at, double east)
+    {
+        (double X, double Y)[] flat = [.. ring.Select(p => ((p.Lon - at.Lon) * east, (p.Lat - at.Lat) * 111_000))];
+        return ParkingLayout.Crossed(flat, 0, 0);
+    }
+
+    /// <summary>The buildings that are none of <paramref name="landmarks"/>.</summary>
+    public static List<CityBuilding> Without(IReadOnlyList<CityBuilding> buildings, IReadOnlyList<Landmark> landmarks)
+    {
+        var left = new List<CityBuilding>(buildings.Count);
+        foreach (CityBuilding b in buildings)
+        {
+            bool drawn = false;
+            for (int i = 0; i < landmarks.Count && !drawn; i++) drawn = landmarks[i].Is(b);
+            if (!drawn) left.Add(b);
+        }
+        return left;
     }
 
     /// <summary>With the height of the building it is, if the map has that: a height the mod made up is never this much.</summary>

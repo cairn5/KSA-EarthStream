@@ -21,7 +21,9 @@ public sealed class CityTiles(string? mapRoot = null, string? folder = null)
     private readonly MapTiles _tiles = new("buildings", "building", Keep, mapRoot, keepTiles: 16);
     /// <summary>Of each tile, the buildings on its edge that are whole there: all its neighbours ask of it.</summary>
     private readonly RecentTiles<HashSet<string>> _edges = new(1024);
-    private readonly RecentTiles<IReadOnlyList<CityBuilding>> _done = new(16);
+    /// <summary>As many as a view has within the reach of the small buildings (about 60 at 30 degrees): with fewer, a camera that
+    /// goes round reads the same ones again and again, and the game stands still while the collector moves them. 1 to 2 MB each in a city.</summary>
+    private readonly RecentTiles<IReadOnlyList<CityBuilding>> _done = new(80);
 
     public Task<IReadOnlyList<CityBuilding>> BuildingsAsync(int x, int y, Func<string, IRangeSource> open, CancellationToken ct) =>
         _done.Get(x, y, () => SavedOrMadeAsync(x, y, open), ct);

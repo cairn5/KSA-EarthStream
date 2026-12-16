@@ -73,6 +73,10 @@ internal static class MeshArena
     public static long UsedBytes => (_vertices?.Used ?? 0) + (_indices?.Used ?? 0);
     public static long CapacityBytes => (_vertices?.Capacity ?? 0) + (_indices?.Capacity ?? 0);
     public static int Pending => Uploads.Count;
+
+    /// <summary>How full the fuller of the two buffers is, 0..1, without <paramref name="leaving"/> bytes that are about to go.</summary>
+    public static double Fill(long leaving) => Ready
+        ? Math.Max(_vertices!.Used / (double)_vertices.Capacity, _indices!.Used / (double)_indices.Capacity) - leaving / (double)CapacityBytes : 0;
     public static int Blocks => _vertices?.Ranges ?? 0;
 
     /// <summary>

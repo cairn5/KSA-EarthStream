@@ -55,7 +55,7 @@ EarthStream is a mod for Kitten Space Agency. It replaces the look and the shape
 | Aerial photos | US (NAIP, NOAA), Mahia (LINZ), France, Spain, Switzerland, Austria, Netherlands | Not London, Kourou or Germany | [step 2 gaps](reviews/step2-gap-aerials.md) |
 | Ground | 30 m worldwide (GEDTM30, GLO-30), 1 m US lidar, hand-made Starbase | All on by default since 16 Dec | [design 09](research/09-heights-water-design.md), [lidar and fades](HANDOFF-lidar-fades.md) |
 | Sea and coasts | WorldCover water, sea-bed depths at Starbase | With real ground on, the game's own sea reaches the real coast | [water gaps](reviews/step2-gap-water.md) |
-| Buildings | Overture map tiles (OpenStreetMap, Microsoft, Google) | Towers to 8-20 km by memory, photo on the roof close up, lit at night | [design 11](research/11-ondemand-buildings-design.md) |
+| Buildings | Overture map tiles (OpenStreetMap, Microsoft, Google) | Towers to 8-20 km and houses to 2.5-8 km by memory, photo on the roof, lit at night | [design 11](research/11-ondemand-buildings-design.md), [research 14](research/14-sources-and-building-range.md) |
 | Roads | The same maps | Not drawn over aerial photos, which already show them | design 11 |
 | Plants | Meta/WRI canopy height, RESOLVE biomes | Florida has palms and pines | [research 12](research/12-biome-plants.md) |
 | Cars and landmarks | Aerial photo, map data | No collision | [research 13](research/13-props.md) |
@@ -67,8 +67,8 @@ EarthStream is a mod for Kitten Space Agency. It replaces the look and the shape
 1. **A longer flight by Oliver on this build.** Not flown yet: a landing on lidar ground, fades at night, old saves where lidar now is.
 2. **KSAStarship's ground branch.** Needs Oliver's notes: spawn height, tower, masts and apron (still at the old slab's corners), catches. Then merge.
 3. **Ground ready before the craft at a launch site.** Lidar has to be loaded before the craft spawns, or the 30 m ground stays until it leaves. Nothing loads it ahead yet.
-4. **Step 5: LC-39A first.** Check the [prepared imagery at both sites](research/site-photo-cleanup.md), placement and timing in flight. The stock pad clears the fixed service structure. Ground is unchanged.
-5. **First visits.** A dense city is slow to come and stutters. Coarse ground in the far north is slow too.
+4. **Step 5, LC-39A first.** Check the [prepared imagery at both sites](research/site-photo-cleanup.md), placement and timing in flight. Verify that the stock pad and collider sit on the [14.1 m mound](research/14-lc39a.md#pad-elevation-before-streaming).
+5. **First visits.** A dense city is slow to come and stutters (less since the swinging-camera work, [step 3 notes](HANDOFF-step3.md)). Coarse ground in the far north is slow too.
 6. **Night lights, 2025 data.** Needs Oliver's NASA Earthdata account, then hosting.
 7. **Hosting on source.coop:** map tiles, night lights, perhaps England's photos. Needs Oliver's account and approval there. Today every player would read straight from the public sources, and some are services with their own terms.
 8. **Before a public release:**
@@ -84,8 +84,8 @@ EarthStream is a mod for Kitten Space Agency. It replaces the look and the shape
 - **Canyon walls** look smeared close up, because photos are taken from above.
 - **Colour steps** at some borders between sources (120 m to 10 m imagery, flat water fill, off Mahia).
 - **Lakes above sea level** have no game water, only colour.
-- **Ground detail** still changes in one step, and buildings and plants vanish at once when they leave range.
-- **About 20 frames over 25 ms** in a test flight that the mod's own timing does not explain.
+- **Ground detail** still changes in one step, and plants vanish at once when they leave range.
+- **A frame of 30 to 50 ms now and then** (about one in three camera sweeps) is the game handing its picture to Windows: it comes as often with the mod off.
 - **Open towers** such as the Eiffel Tower are solid blocks.
 - **Predictor ellipse** was too tight when last measured (79 % containment, 13 Dec).
 - **Splashdown** on the new sea and the **fail-safe drills** (missing layer, corrupt page) have no recorded pass.
@@ -138,6 +138,7 @@ D:\KSAData\venv\Scripts\python.exe -m pytest tools/baker tools/buildings/tests t
 | Lidar, the canyon flicker, fades | [HANDOFF-lidar-fades.md](HANDOFF-lidar-fades.md) |
 | Steps 2 and 3 in detail, Oliver's answers | [HANDOFF-step3.md](HANDOFF-step3.md) |
 | The night of 15-16 Dec, measurements | [report](reports/2026-12-16-overnight.md), [its plan](PLAN-night-20261215.md) |
-| Why things are as they are | `docs/research/01` to `13` |
+| Photo and height sources for the UK, Europe and New Zealand; how far buildings are drawn | [research 14](research/14-sources-and-building-range.md) |
+| Why things are as they are | `docs/research/01` to `14` |
 | Notes for reviewers | `docs/reviews` |
 | Running log up to 15 Dec | [resume-state.md](reports/resume-state.md) |

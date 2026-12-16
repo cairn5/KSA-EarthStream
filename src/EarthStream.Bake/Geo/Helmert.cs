@@ -45,41 +45,31 @@ public sealed class TimeDependentHelmert
     /// <summary>Source geocentric to target geocentric at <paramref name="epoch"/> (decimal year).</summary>
     public (double X, double Y, double Z) Forward(double x, double y, double z, double epoch)
     {
-        var (t, r, scale) = At(epoch);
-        return (t[0] + scale * (r[0, 0] * x + r[0, 1] * y + r[0, 2] * z),
-                t[1] + scale * (r[1, 0] * x + r[1, 1] * y + r[1, 2] * z),
-                t[2] + scale * (r[2, 0] * x + r[2, 1] * y + r[2, 2] * z));
+        Moved m = At(epoch);
+        return (m.Tx + m.Scale * (1.0 * x + m.Xy * y + m.Xz * z),
+                m.Ty + m.Scale * (m.Yx * x + 1.0 * y + m.Yz * z),
+                m.Tz + m.Scale * (m.Zx * x + m.Zy * y + 1.0 * z));
     }
 
     /// <summary>Target geocentric back to source geocentric at <paramref name="epoch"/> (PROJ's reverse: transpose, not the exact inverse of the linearised matrix).</summary>
     public (double X, double Y, double Z) Reverse(double x, double y, double z, double epoch)
     {
-        var (t, r, scale) = At(epoch);
-        double ax = (x - t[0]) / scale, ay = (y - t[1]) / scale, az = (z - t[2]) / scale;
-        return (r[0, 0] * ax + r[1, 0] * ay + r[2, 0] * az,
-                r[0, 1] * ax + r[1, 1] * ay + r[2, 1] * az,
-                r[0, 2] * ax + r[1, 2] * ay + r[2, 2] * az);
+        Moved m = At(epoch);
+        double ax = (x - m.Tx) / m.Scale, ay = (y - m.Ty) / m.Scale, az = (z - m.Tz) / m.Scale;
+        return (1.0 * ax + m.Yx * ay + m.Zx * az,
+                m.Xy * ax + 1.0 * ay + m.Zy * az,
+                m.Xz * ax + m.Yz * ay + 1.0 * az);
     }
 
-    private (double[] T, double[,] R, double Scale) At(double epoch)
+    /// <summary>The parameters at an epoch: shift, scale and the matrix beside its diagonal of ones. Not arrays: every texel of a page asks.</summary>
+    private readonly record struct Moved(double Tx, double Ty, double Tz, double Scale, double Xy, double Xz, double Yx, double Yz, double Zx, double Zy);
+
+    private Moved At(double epoch)
     {
         double dt = epoch - ReferenceEpoch;
-        double[] t = [Tx + Dtx * dt, Ty + Dty * dt, Tz + Dtz * dt];
         double rx = (Rx + Drx * dt) * ArcsecToRad, ry = (Ry + Dry * dt) * ArcsecToRad, rz = (Rz + Drz * dt) * ArcsecToRad;
-        double scale = 1 + (S + Ds * dt) * 1e-6;
-        // Coordinate frame (linearised): [[1, rz, -ry], [-rz, 1, rx], [ry, -rx, 1]]; position vector is its transpose.
-        var r = new double[3, 3]
-        {
-            { 1, rz, -ry },
-            { -rz, 1, rx },
-            { ry, -rx, 1 },
-        };
-        if (!CoordinateFrame)
-        {
-            (r[0, 1], r[1, 0]) = (r[1, 0], r[0, 1]);
-            (r[0, 2], r[2, 0]) = (r[2, 0], r[0, 2]);
-            (r[1, 2], r[2, 1]) = (r[2, 1], r[1, 2]);
-        }
-        return (t, r, scale);
+        // Position vector is the transpose of the coordinate frame's [[1, rz, -ry], [-rz, 1, rx], [ry, -rx, 1]].
+        if (!CoordinateFrame) (rx, ry, rz) = (-rx, -ry, -rz);
+        return new Moved(Tx + Dtx * dt, Ty + Dty * dt, Tz + Dtz * dt, 1 + (S + Ds * dt) * 1e-6, rz, -ry, -rz, rx, ry, -rx);
     }
 }

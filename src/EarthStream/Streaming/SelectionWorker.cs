@@ -41,7 +41,9 @@ public sealed class SelectionWorker : IDisposable
     /// </summary>
     public void Exchange(in CameraView camera, SelectionSettings settings)
     {
-        lock (_gate)
+        // Held for moments only, but the worker may be put aside with it while every core bakes: the set of the last frame, then.
+        if (!Monitor.TryEnter(_gate)) return;
+        try
         {
             if (_error is { } error) throw new InvalidOperationException("page selection failed", error);
             if (_finished)
@@ -55,6 +57,10 @@ public sealed class SelectionWorker : IDisposable
             _settings = settings;
             _busy = true;
             Monitor.Pulse(_gate);
+        }
+        finally
+        {
+            Monitor.Exit(_gate);
         }
     }
 

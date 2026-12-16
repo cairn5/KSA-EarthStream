@@ -295,7 +295,9 @@ public static class ScenarioLoader
         if (waitIdle is < 0 or > 1800)
             throw new ScenarioException($"{path}.waitOnDemandIdleSeconds: {waitIdle} is outside 0..1800");
 
-        var pose = new Pose(name, lat, lon, alt, heading, pitch, reference, command?.Trim(), waitIdle);
+        var pose = new Pose(name, lat, lon, alt, heading, pitch, reference, command?.Trim(), waitIdle, Map: GetBool(e, "map", path) ?? false, OrbitM: GetNumber(e, "orbit", path) ?? 0);
+        if (pose.OrbitM is not (>= 0 and <= 500_000))
+            throw new ScenarioException($"{path}.orbit: {pose.OrbitM} m is outside 0..500000");
         JsonElement sweep = Optional(e, "sweep", path, JsonValueKind.Object);
         return sweep.ValueKind == JsonValueKind.Object ? pose with { Sweep = ReadSweep(sweep, $"{path}.sweep", pose) } : pose;
     }
@@ -310,6 +312,7 @@ public static class ScenarioLoader
             Altitude = GetNumber(e, "alt", path) ?? start.Altitude,
             Heading = GetNumber(e, "heading", path) ?? start.Heading,
             Pitch = GetNumber(e, "pitch", path) ?? start.Pitch,
+            OrbitM = GetNumber(e, "orbit", path) ?? start.OrbitM,
             EarthStreamCommand = null,
         };
         if (to.Latitude is < -90 or > 90 || to.Longitude is < -540 or > 720 || to.Pitch is < -90 or > 90 || !(to.Altitude >= 0.5))

@@ -36,7 +36,12 @@ public static class PropBlocks
                 var (u0, v0, u1, v1) = Box(ring);
                 if (u0 < x1 && u1 > x0 && v0 < y1 && v1 > y0) solid.Add(ring);
             }
-            bool Blocked(double x, double y) => solid.Exists(r => ParkingLayout.Inside([r], x, y));
+            bool Blocked(double x, double y)
+            {
+                foreach (var r in solid)
+                    if (ParkingLayout.Crossed(r, x, y)) return true;
+                return false;
+            }
             (int R, int G, int B)? Seen(double x, double y) => photo?.Invoke(Place(x, y));
             var cars = photo == null ? null : PhotoCars.Find(rings, Seen, solid.Count == 0 ? null : Blocked, park.Seed);
             cars ??= ParkingLayout.Fill(rings, park.Seed, blocked: solid.Count == 0 ? null : Blocked);
@@ -120,7 +125,7 @@ public static class PropBlocks
             reach = Math.Max(reach, (double)v.X * v.X + (double)v.Y * v.Y + (double)v.Z * v.Z);
             (low, high) = (Math.Min(low, v.X), Math.Max(high, v.X));
         }
-        return new CityBlockMesh([.. vertices], [.. indices], frame, Math.Sqrt(reach), built, skipped) { HeightM = high - low, Far = far };
+        return new CityBlockMesh([.. vertices], [.. indices], frame, Math.Sqrt(reach), built, skipped) { HeightM = high - low, Level = far ? CityMesh.Plain : CityMesh.Full };
     }
 
     private static (double, double, double, double) Box((double X, double Y)[] ring) => (ring.Min(p => p.X), ring.Min(p => p.Y), ring.Max(p => p.X), ring.Max(p => p.Y));

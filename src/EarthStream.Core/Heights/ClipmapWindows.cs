@@ -104,7 +104,7 @@ public sealed class ClipmapPlan
     public int WindowFace { get; set; }
     /// <summary>
     /// First frame, window-face change, the camera more than 384 texels from the coarsest camera-centred window, or the
-    /// camera back on the window face: compose L9 (and L5 if not valid) from pinned pages on the main thread now.
+    /// camera back on the window face: compose L9 from pinned pages first, then the rest from the coarsest.
     /// </summary>
     public bool Jump { get; set; }
     /// <summary>False when the camera's ground point is on another face: the camera-centred levels are invalid.</summary>

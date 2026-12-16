@@ -19,8 +19,9 @@ public sealed record CityBlockMesh(MeshVertex[] Vertices, uint[] Indices, Surfac
     /// <summary>From the lowest wall to the highest roof, metres.</summary>
     public double HeightM { get; init; }
 
-    /// <summary>Made plain, to be seen from afar.</summary>
-    public bool Far { get; init; }
+    /// <summary>How much is left out: <see cref="CityMesh.Full"/> to <see cref="CityMesh.FewBoxes"/>.</summary>
+    public int Level { get; init; }
+    public bool Far => Level > CityMesh.Full;
 }
 
 /// <summary>
@@ -32,6 +33,11 @@ public static class CityMesh
     // The city texture: 1024 x 2048, bands of 256 rows. A wall band is 8 storeys; a storey is 32 rows, so 10 px a metre.
     public const int TextureWidth = 1024, TextureHeight = 2048, BandRows = 256, Storeys = 8, RoofBand = 7, RoofColumns = 8, RoofRows = 4;
     public const double StoreyM = 3.2;
+
+    /// <summary>Everything; plainer outlines; a box for each building; boxes without the smaller ones.</summary>
+    public const int Full = 0, Plain = 1, Boxes = 2, FewBoxes = 3;
+    /// <summary>A shed is left out of <see cref="Boxes"/>, a garage and a small cottage of <see cref="FewBoxes"/>: under a pixel or two there.</summary>
+    public const double BoxFromM2 = 25, FewBoxFromM2 = 60;
     private const double PixelsPerM = BandRows / (Storeys * StoreyM);
     private const double PlinthM = 8;
 
@@ -69,13 +75,7 @@ public static class CityMesh
         if (!BasePlacement.LandmarkReadyAnyDatum(middle)) return null;
         var frame = SurfaceFrame.At(centre, meanRadius, middle);
         var mesh = new Builder();
-        if (photoTile is { } tile)
-            mesh.Photo = p =>
-            {
-                // Straight down, not along the block's own up: the two differ by metres at a block's edge.
-                var (lat, lon) = CubeMap.DirectionToLatLon(frame.ToCcf(0, p.X, p.Y).Normalized());
-                return RoofTexture(lat, lon, tile.X, tile.Y);
-            };
+        if (photoTile is { } tile) mesh.Photo = PhotoPlace(frame, tile);
         int built = 0, skipped = 0;
         foreach (var b in buildings)
         {
@@ -88,9 +88,90 @@ public static class CityMesh
         {
             RoofStart = photoTile == null ? -1 : mesh.Indices.Count,
             HeightM = highest - lowest,
-            Far = far,
+            Level = far ? Plain : Full,
         };
     }
+
+    /// <summary>
+    /// One box of <see cref="BoxVertices"/> vertices for each building, as large as its outline and turned as its longest wall: under
+    /// half the memory of a plain house. The rest as <see cref="Build"/>. For small buildings kilometres away.
+    /// </summary>
+    public static CityBlockMesh? BuildBoxes(IReadOnlyList<CityBuilding> buildings, LatLon centre, double meanRadius,
+        Func<Vec3d, double> ground, Func<CityBuilding, int> roof, double minBaseM = BasePlacement.MinBaseM, (int X, int Y)? photoTile = null, bool few = false)
+    {
+        double middle = ground(SurfaceFrame.DirCcf(centre.Lat, centre.Lon));
+        if (!BasePlacement.LandmarkReadyAnyDatum(middle)) return null;
+        var frame = SurfaceFrame.At(centre, meanRadius, middle);
+        var mesh = new Builder();
+        if (photoTile is { } tile) mesh.Photo = PhotoPlace(frame, tile);
+        int built = 0, skipped = 0;
+        float lowest = 0, highest = 0;
+        Span<double> one = stackalloc double[1];
+        foreach (var b in buildings)
+        {
+            if (b.AreaM2 < (few ? FewBoxFromM2 : BoxFromM2)) continue;
+            Vec3d dir = SurfaceFrame.DirCcf(b.Centre.Lat, b.Centre.Lon);
+            one[0] = ground(dir);
+            BaseResult at = BasePlacement.Compute(one, PlinthM, minBaseM);
+            if (at.Status != BaseStatus.Ok || Around(b, frame, meanRadius + middle) is not { } corners)
+            {
+                skipped++;
+                continue;
+            }
+            double floor = Vec3d.Dot(dir * (meanRadius + at.Base) - frame.OriginCcf, frame.Up);
+            // Only its middle was measured: on a slope the downhill wall has to reach further.
+            mesh.Box(corners, floor - BoxFootM, floor + b.HeightM, (int)b.Wall, roof(b));
+            (lowest, highest) = (Math.Min(lowest, (float)(floor - BoxFootM)), Math.Max(highest, (float)(floor + b.HeightM)));
+            built++;
+        }
+        return new CityBlockMesh([.. mesh.Vertices], [.. mesh.Indices, .. mesh.Roofs], frame, Math.Sqrt(mesh.RadiusSquared), built, skipped)
+        {
+            RoofStart = photoTile == null ? -1 : mesh.Indices.Count,
+            HeightM = highest - lowest,
+            Level = few ? FewBoxes : Boxes,
+        };
+    }
+
+    public const int BoxVertices = 12;
+    private const double BoxFootM = 3;
+
+    /// <summary>The box round an outline along its longest wall, shrunk to the building's own area; anticlockwise. Null for no outline.</summary>
+    private static (double X, double Y)[]? Around(CityBuilding b, SurfaceFrame frame, double radius)
+    {
+        if (b.Rings.FirstOrDefault() is not { Count: >= 3 } ring) return null;
+        var p = new (double X, double Y)[ring.Count];
+        for (int i = 0; i < p.Length; i++)
+        {
+            EastNorth en = frame.ProjectEastNorth(SurfaceFrame.DirCcf(ring[i].Lat, ring[i].Lon) * radius);
+            p[i] = (en.East, en.North);
+        }
+        double longest = 0, ux = 1, uy = 0;
+        for (int i = 0; i < p.Length; i++)
+        {
+            var q = p[(i + 1) % p.Length];
+            double l = Length(p[i], q);
+            if (l > longest) (longest, ux, uy) = (l, (q.X - p[i].X) / l, (q.Y - p[i].Y) / l);
+        }
+        double a0 = double.MaxValue, a1 = double.MinValue, b0 = double.MaxValue, b1 = double.MinValue;
+        foreach (var (x, y) in p)
+        {
+            double along = x * ux + y * uy, across = y * ux - x * uy;
+            (a0, a1, b0, b1) = (Math.Min(a0, along), Math.Max(a1, along), Math.Min(b0, across), Math.Max(b1, across));
+        }
+        double area = (a1 - a0) * (b1 - b0);
+        if (!(area > 1)) return null;
+        double half = 0.5 * Math.Clamp(Math.Sqrt(b.AreaM2 / area), 0.5, 1), w = (a1 - a0) * half, d = (b1 - b0) * half, ma = (a0 + a1) / 2, mb = (b0 + b1) / 2;
+        return [At(-w, -d), At(w, -d), At(w, d), At(-w, d)];
+
+        (double, double) At(double da, double db) => ((ma + da) * ux - (mb + db) * uy, (ma + da) * uy + (mb + db) * ux);
+    }
+
+    private static Func<(double X, double Y), (double U, double V)> PhotoPlace(SurfaceFrame frame, (int X, int Y) tile) => p =>
+    {
+        // Straight down, not along the block's own up: the two differ by metres at a block's edge.
+        var (lat, lon) = CubeMap.DirectionToLatLon(frame.ToCcf(0, p.X, p.Y).Normalized());
+        return RoofTexture(lat, lon, tile.X, tile.Y);
+    };
 
     private static bool Add(Builder mesh, CityBuilding b, SurfaceFrame frame, double meanRadius, double middle, Func<Vec3d, double> ground, int roof, double minBaseM, bool far)
     {
@@ -242,6 +323,41 @@ public static class CityMesh
                 Add(x1, p, 0, ny, nz, u0, v1);
                 Indices.AddRange([o, o + 1, o + 2, o, o + 2, o + 3]);
             }
+        }
+
+        /// <summary>
+        /// Four walls that share their corners, so the light goes softly round them, and a flat roof. The walls show storeys above
+        /// those with street light: windows at night, as near by.
+        /// </summary>
+        public void Box((double X, double Y)[] c, double low, double top, int band, int roof)
+        {
+            double row0 = (band + 1) * BandRows - 0.5 - FootRows, row1 = Math.Max(row0 - (top - low) * PixelsPerM, band * BandRows + 0.5);
+            float v0 = (float)(row0 / TextureHeight), v1 = (float)(row1 / TextureHeight);
+            uint o = (uint)Vertices.Count;
+            double w = Length(c[0], c[1]) * PixelsPerM / TextureWidth, d = Length(c[1], c[2]) * PixelsPerM / TextureWidth;
+            // The fourth wall runs back to the first corner's place.
+            Span<float> u = [0, (float)w, (float)(w + d), (float)(2 * w + d)];
+            double ax = (c[1].X - c[0].X) * 0.5, ay = (c[1].Y - c[0].Y) * 0.5, la = Math.Max(1e-6, Math.Sqrt(ax * ax + ay * ay));
+            for (int i = 0; i < 4; i++)
+            {
+                // Half way between the two walls that meet there, whatever the box's shape.
+                double s = i is 1 or 2 ? 1 : -1, t = i >= 2 ? 1 : -1;
+                float ny = (float)((s * ax - t * ay) / la * Math.Sqrt(0.5)), nz = (float)((s * ay + t * ax) / la * Math.Sqrt(0.5));
+                Add(low, c[i], 0, ny, nz, u[i], v0);
+                Add(top, c[i], 0, ny, nz, u[i], v1);
+            }
+            for (uint i = 0; i < 4; i++)
+            {
+                uint p = o + 2 * i, q = o + 2 * ((i + 1) % 4);
+                Indices.AddRange([p, q, q + 1, p, q + 1, p + 1]);
+            }
+            uint r = (uint)Vertices.Count;
+            foreach (var p in c)
+            {
+                var (ru, rv) = RoofUv(p, roof);
+                Add(top, p, 1, 0, 0, ru, rv);
+            }
+            Roofs.AddRange([r, r + 1, r + 2, r, r + 2, r + 3]);
         }
 
         /// <summary>A small red box on the roof: its sides and its top.</summary>

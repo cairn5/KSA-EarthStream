@@ -106,7 +106,8 @@ internal static class RoofTextures
     }
 
     /// <summary>Takes a finished texture and starts the next: nearest first, tiles without one before better ones.</summary>
-    public static void Pump(CityTiles maps)
+    /// <param name="begin">False while the camera races past.</param>
+    public static void Pump(CityTiles maps, bool begin)
     {
         if (!On) return;
         if (_job is { } job)
@@ -127,7 +128,7 @@ internal static class RoofTextures
             (_level, _row, _at) = (0, 0, 0);
             return;
         }
-        if (_copy != null || Tiles.Count == 0) return;
+        if (_copy != null || Tiles.Count == 0 || !begin) return;
         long now = Stopwatch.GetTimestamp();
         var next = Tiles.Where(t => t.Value.NotBefore <= now)
             .OrderBy(t => t.Value.Shown == null ? 0 : t.Value.Near && t.Value.Shown.Size != NearSize ? 1 : 2).ThenBy(t => t.Value.NotBefore / Stopwatch.Frequency)

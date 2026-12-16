@@ -29,6 +29,14 @@ public enum SunPhase
 /// After the settle frames, keep waiting (up to this many seconds) until EarthStream's on-demand baking is idle
 /// (nothing queued or baking, no delete running), so the shot shows the baked pages. 0 = do not wait.
 /// </param>
+/// <param name="Map">
+/// The game's map view instead of the free camera, looking at the body: heading is the angle round it, pitch the angle
+/// above its orbit's plane (-90 looks straight down on it) and altitude the distance to its centre. Latitude and longitude are not used.
+/// </param>
+/// <param name="OrbitM">
+/// Above 0: the camera circles the point given by latitude, longitude and altitude from this many metres away and looks
+/// at it, as the game's orbit camera does: heading and pitch are the way it looks. 0 = the camera is at the point itself.
+/// </param>
 public sealed record Pose(
     string Name,
     double Latitude,
@@ -39,7 +47,9 @@ public sealed record Pose(
     AltitudeReference AltitudeReference,
     string? EarthStreamCommand = null,
     double WaitOnDemandIdleSeconds = 0,
-    Sweep? Sweep = null);
+    Sweep? Sweep = null,
+    bool Map = false,
+    double OrbitM = 0);
 
 /// <summary>
 /// Continuous camera motion from the pose to <see cref="To"/>, timed frame by frame, before the pose's screenshot (which

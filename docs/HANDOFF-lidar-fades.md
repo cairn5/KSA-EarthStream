@@ -54,7 +54,7 @@ The partial redraw was first meant as the flicker fix. It was not the cause; it 
 
 1. **Far-north ground fix: merged on 16 Dec.** Coarse pages north of about 49 N bake now. 164 pages that worked before came out identical, so no cache is thrown away. Flown over Norway and Svalbard (scenario `far-north`): no height page failed. Coarse pages up there are slow to make on a first visit, about 60 in four minutes.
 2. **Ground detail still changes in one step.** A blend in our height shader is possible, but physics reads the finest page at once, so the ground seen and the ground hit would differ while it runs.
-3. **Buildings and plants that leave range still vanish at once.** Only coming in is faded.
+3. **Plants that leave range still vanish at once.** Buildings fade out too, since `docs/research/14-sources-and-building-range.md`.
 4. **Lidar at a spawn.** It has to be there before the craft is. Nothing loads it ahead yet.
 5. **LC-39A's pad** is the game's disc on top of the real mound.
 6. **Canyon walls look smeared close up.** Aerial photos are taken from above; the lidar makes the walls steeper, so it shows more.

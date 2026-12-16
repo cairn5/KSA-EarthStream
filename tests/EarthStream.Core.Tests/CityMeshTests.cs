@@ -179,6 +179,35 @@ public static class CityMeshTests
     }
 
     [Test]
+    public static void FarHousesAreBoxesOfTheirSizeAndTurn()
+    {
+        // An L of 12 x 10 less 6 x 5, turned by 30 degrees.
+        double c = Math.Cos(Math.PI / 6), s = Math.Sin(Math.PI / 6);
+        var house = new CityBuilding("l", [[.. new[] { (0, 0), (12, 0), (12, 5), (6, 5), (6, 10), (0, 10) }.Select(p => At(p.Item1 * c - p.Item2 * s, p.Item1 * s + p.Item2 * c))]], 7, WallStyle.House, true)
+        { AreaM2 = 90, Centre = At(4 * c - 4 * s, 4 * s + 4 * c) };
+        CityBlockMesh Boxes(bool few) => CityMesh.BuildBoxes([house, Box(50, 50, 4, 4, 3), Box(80, 50, 6, 6, 3)], Centre, CubeMap.EarthRadiusMeters, _ => 35, _ => 3, few: few)!;
+        Assert.Equal(1, Boxes(few: true).Buildings, "only the house");
+        Assert.Equal(CityMesh.FewBoxes, Boxes(few: true).Level);
+        Assert.Equal(2, Boxes(few: false).Buildings, "the shed is left out");
+        CityBlockMesh m = Boxes(few: true);
+        Assert.Equal(CityMesh.BoxVertices, m.Vertices.Length);
+        Assert.Equal(30, m.Indices.Length);
+        Assert.Near(7, m.Vertices.Max(v => v.X), 0.05, "as tall");
+        var roof = m.Vertices.Where(v => v.Nx > 0.9f).Select(v => ((double)v.Y, (double)v.Z)).ToArray();
+        Assert.Near(90, Polygons.SignedArea(roof), 1, "its own area, anticlockwise");
+        Assert.Near(c, Math.Abs((roof[1].Item1 - roof[0].Item1) / Math.Sqrt(Math.Pow(roof[1].Item1 - roof[0].Item1, 2) + Math.Pow(roof[1].Item2 - roof[0].Item2, 2))), 0.01, "turned as its longest wall");
+        foreach (var t in m.Indices.Chunk(3))
+        {
+            var (a, b, d) = (m.Vertices[t[0]], m.Vertices[t[1]], m.Vertices[t[2]]);
+            Vec3d face = Vec3d.Cross(new Vec3d(b.X - a.X, b.Y - a.Y, b.Z - a.Z), new Vec3d(d.X - a.X, d.Y - a.Y, d.Z - a.Z));
+            foreach (var v in new[] { a, b, d }) Assert.True(Vec3d.Dot(face, new Vec3d(v.Nx, v.Ny, v.Nz)) > 0, "faces out, as its corners do");
+            Assert.True(Math.Abs((b.U - a.U) * (d.V - a.V) - (d.U - a.U) * (b.V - a.V)) > 1e-12, "no face has a constant texture coordinate");
+        }
+        Assert.True(m.Vertices.Where(v => v.Nx < 0.5f).All(v => v.V < ((int)WallStyle.House + 1) * CityMesh.BandRows / (double)CityMesh.TextureHeight - 60.0 / CityMesh.TextureHeight), "no street light on the walls");
+        Assert.True(CityMesh.BuildBoxes([house], Centre, CubeMap.EarthRadiusMeters, _ => 0.0, _ => 0) == null, "no terrain yet: no block");
+    }
+
+    [Test]
     public static void AGableAddsARidgeAndStaysClosed()
     {
         var m = Build(_ => 35, Box(0, 0, 12, 8, 6, gable: true));
@@ -217,6 +246,8 @@ public static class CityMeshTests
         var shared = Enumerable.Range(-2, 6).SelectMany(q => CityGrid.Select(all, x, y, q, 10, 20)).Select(b => b.Id).ToList();
         Assert.Equal(400, shared.Count);
         Assert.Equal(400, shared.Distinct().Count());
+        Assert.True(CityGrid.Select(all, x, y, CityGrid.SmallTile, 10, 20).Select(b => b.Id).Order().SequenceEqual(
+            Enumerable.Range(0, 4).SelectMany(q => CityGrid.Select(all, x, y, q, 10, 20)).Select(b => b.Id).Order()), "a whole tile is its four quarters");
         Assert.True(CityGrid.Select(all, x, y, CityGrid.Landmarks, 10, 20).Concat(CityGrid.Select(all, x, y, CityGrid.Large, 10, 20)).All(b => b.Large));
     }
 

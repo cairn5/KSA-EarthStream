@@ -229,7 +229,7 @@ buildingsInProbes = false
 buildingsMaterials = true
 # ---- Buildings on demand (design 11). Needs onDemand. Visual only. ----
 # true = buildings anywhere on Earth from OpenStreetMap, Microsoft and Google footprints (through Overture Maps, ODbL):
-# the large ones out to 8 km or more, all of them within 2 km, with mapped heights where there are any and likely ones elsewhere.
+# houses 2.5 to 8 km out, larger ones further, as far as meshArenaMB allows, with mapped heights where there are any and likely ones elsewhere.
 # The Starbase set above wins inside its own area, and launch pads stay clear.
 onDemandBuildings = true
 # true = their roofs show the aerial photo where there is one, from what is already in the cache. Up to about 60 MB of
@@ -241,7 +241,7 @@ parkedCars = true
 # true = mapped pylons, wind turbines, radio masts, lightning towers and water towers: those from 60 m up out to 10 km, others to 5 km.
 landmarks = true
 # MB of the game's mesh memory set aside at load for them (central Paris needs about this much).
-# Towers are drawn 8 to 20 km out, small houses 2 to 3 km: as far as this memory allows where you are. 0 = none, no buildings.
+# Towers are drawn 8 to 20 km out, small houses 2.5 to 8 km: as far as this memory allows where you are. 0 = none, no buildings.
 meshArenaMB = 96
 
 # ---- Ground taken over from other mods. Off in safe mode and whenever the imagery is off. ----

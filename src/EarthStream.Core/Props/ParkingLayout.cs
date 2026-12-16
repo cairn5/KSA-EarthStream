@@ -79,10 +79,18 @@ public static class ParkingLayout
     /// <summary>In the outline and in none of the holes.</summary>
     internal static bool Inside(IReadOnlyList<(double X, double Y)[]> rings, double x, double y)
     {
+        // Asked for every cell of a car park: no enumerator, which would be an object each time.
         bool inside = false;
-        foreach (var r in rings)
-            for (int i = 0, j = r.Length - 1; i < r.Length; j = i++)
-                if ((r[i].Y > y) != (r[j].Y > y) && x < (r[j].X - r[i].X) * (y - r[i].Y) / (r[j].Y - r[i].Y) + r[i].X) inside = !inside;
+        for (int k = 0; k < rings.Count; k++) inside ^= Crossed(rings[k], x, y);
+        return inside;
+    }
+
+    /// <summary>Within one ring.</summary>
+    internal static bool Crossed((double X, double Y)[] r, double x, double y)
+    {
+        bool inside = false;
+        for (int i = 0, j = r.Length - 1; i < r.Length; j = i++)
+            if ((r[i].Y > y) != (r[j].Y > y) && x < (r[j].X - r[i].X) * (y - r[i].Y) / (r[j].Y - r[i].Y) + r[i].X) inside = !inside;
         return inside;
     }
 

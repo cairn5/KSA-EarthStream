@@ -127,6 +127,24 @@ internal sealed class KsaGameHost(string outputDir) : IGameHost
         if (moveVehicle)
             Program.ControlledVehicle?.TeleportToLocation(body, pose.Latitude - VehicleOffsetDeg, pose.Longitude);
 
+        if (pose.Map)
+        {
+            if (first)
+            {
+                Program.SetCameraMode(CameraMode.Map);
+                Program.GetMainCamera().SetFollow(body, tidalLocking: false, changeControl: false, alert: false);
+            }
+            // What dragging with the mouse and the wheel change; the game's controller does the rest.
+            MapController map = Program.MainViewport.MapController;
+            map.OrbitView.Azimuth = pose.Heading * Math.PI / 180.0;
+            map.OrbitView.Elevation = pose.Pitch * Math.PI / 180.0;
+            map.Scope = datumAltitudeM;
+            return;
+        }
+        if (first && Program.GetCameraMode() == CameraMode.Map)
+            Program.SetCameraMode(CameraMode.Free); // CameraPose moves the camera it finds, which must not be the map's
+
+        (pose, datumAltitudeM) = PoseMath.Orbit(pose, datumAltitudeM, body.MeanRadius);
         var cameraPose = new CameraPose(pose.Latitude, pose.Longitude, datumAltitudeM, pose.Heading, PoseMath.SafePitch(pose.Pitch));
         cameraPose.Apply(body, freeCamera: first);
     }
@@ -135,9 +153,10 @@ internal sealed class KsaGameHost(string outputDir) : IGameHost
     {
         Camera? camera = Program.GetHoveredCamera();
         Celestial? body = FindBody(bodyName);
-        if (camera is null || body is null)
+        if (camera is null || body is null || pose.Map)
             return double.NaN;
 
+        (pose, datumAltitudeM) = PoseMath.Orbit(pose, datumAltitudeM, body.MeanRadius);
         // Where CameraPose puts the camera: along the local up, mean radius + ocean level + altitude.
         Vec3 center = ToVec(body.GetPositionEcl());
         Vec3 up = (ToVec(body.GetPositionEclFromLatLon(pose.Latitude, pose.Longitude)) - center).Normalized();
