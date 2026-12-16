@@ -18,6 +18,9 @@ public sealed record CityBlockMesh(MeshVertex[] Vertices, uint[] Indices, Surfac
 
     /// <summary>From the lowest wall to the highest roof, metres.</summary>
     public double HeightM { get; init; }
+
+    /// <summary>Made plain, to be seen from afar.</summary>
+    public bool Far { get; init; }
 }
 
 /// <summary>
@@ -38,6 +41,7 @@ public static class CityMesh
     public const int BeaconX = TextureWidth / RoofColumns, BeaconY = RoofBand * BandRows + BandRows / RoofRows;
     private const double BeaconM = 1.4;
     private const int MostBeacons = 8;
+    private const double FarBeaconM = 3;
     /// <summary>Rows at the foot of each wall band that hold the light of the street: only a wall's foot may use them.</summary>
     private const int FootRows = 2 * BandRows / Storeys;
 
@@ -56,9 +60,10 @@ public static class CityMesh
     /// <param name="roof">Roof colour cell of a building, 0..31.</param>
     /// <param name="minBaseM">Buildings whose ground is lower are under the sea: left out.</param>
     /// <param name="photoTile">Roofs take their colour from this map tile's photo (<see cref="RoofTexture"/>), as a part of their own.</param>
+    /// <param name="far">For blocks seen from kilometres away: plainer outlines and one roof light, a fraction of the memory.</param>
     /// <returns>Null when the terrain is not there yet.</returns>
     public static CityBlockMesh? Build(IReadOnlyList<CityBuilding> buildings, LatLon centre, double meanRadius,
-        Func<Vec3d, double> ground, Func<CityBuilding, int> roof, double minBaseM = BasePlacement.MinBaseM, (int X, int Y)? photoTile = null)
+        Func<Vec3d, double> ground, Func<CityBuilding, int> roof, double minBaseM = BasePlacement.MinBaseM, (int X, int Y)? photoTile = null, bool far = false)
     {
         double middle = ground(SurfaceFrame.DirCcf(centre.Lat, centre.Lon));
         if (!BasePlacement.LandmarkReadyAnyDatum(middle)) return null;
@@ -74,7 +79,7 @@ public static class CityMesh
         int built = 0, skipped = 0;
         foreach (var b in buildings)
         {
-            if (Add(mesh, b, frame, meanRadius, middle, ground, roof(b), minBaseM)) built++;
+            if (Add(mesh, b, frame, meanRadius, middle, ground, roof(b), minBaseM, far)) built++;
             else skipped++;
         }
         float lowest = 0, highest = 0;
@@ -83,13 +88,14 @@ public static class CityMesh
         {
             RoofStart = photoTile == null ? -1 : mesh.Indices.Count,
             HeightM = highest - lowest,
+            Far = far,
         };
     }
 
-    private static bool Add(Builder mesh, CityBuilding b, SurfaceFrame frame, double meanRadius, double middle, Func<Vec3d, double> ground, int roof, double minBaseM)
+    private static bool Add(Builder mesh, CityBuilding b, SurfaceFrame frame, double meanRadius, double middle, Func<Vec3d, double> ground, int roof, double minBaseM, bool far)
     {
         var rings = new List<(double X, double Y)[]>();
-        foreach (var ring in b.Rings)
+        foreach (var ring in far ? b.Rings.Take(1) : b.Rings) // courtyards do not show from afar
         {
             var flat = new (double X, double Y)[ring.Count];
             for (int i = 0; i < flat.Length; i++)
@@ -97,7 +103,7 @@ public static class CityMesh
                 EastNorth en = frame.ProjectEastNorth(SurfaceFrame.DirCcf(ring[i].Lat, ring[i].Lon) * (meanRadius + middle));
                 flat[i] = (en.East, en.North);
             }
-            var simple = Polygons.Simplify(flat, Math.Clamp(Math.Sqrt(b.AreaM2) * 0.03, 0.4, 1.2));
+            var simple = Polygons.Simplify(flat, far ? Math.Clamp(Math.Sqrt(b.AreaM2) * 0.08, 1.5, 6) : Math.Clamp(Math.Sqrt(b.AreaM2) * 0.03, 0.4, 1.2));
             if (simple.Length < 3) { if (rings.Count == 0) return false; continue; }
             // Anticlockwise outline, clockwise holes: then a wall's outside is always on the right.
             if (Polygons.SignedArea(simple) > 0 != (rings.Count == 0)) Array.Reverse(simple);
@@ -145,7 +151,10 @@ public static class CityMesh
         if (gable) mesh.Gable(outline, eaves, ridge, roof, (int)b.Wall);
         else mesh.FlatRoof(rings, eaves, roof);
         if (b.HeightM >= BeaconFromM)
-            foreach (var corner in Corners(outline)) mesh.Beacon(corner, eaves, BeaconM);
+        {
+            if (far) mesh.Beacon((outline.Average(p => p.X), outline.Average(p => p.Y)), eaves, FarBeaconM);
+            else foreach (var corner in Corners(outline)) mesh.Beacon(corner, eaves, BeaconM);
+        }
         return true;
 
         Vec3d Direction((double X, double Y) p) => frame.ToCcf(0, p.X, p.Y).Normalized();

@@ -59,7 +59,6 @@ public static class CityMeshTests
     [Test]
     public static void TallRoofsCarryALightOnEveryCorner()
     {
-        bool Red(MeshVertex v) => Math.Abs(v.U * CityMesh.TextureWidth - CityMesh.BeaconX) < 3 && Math.Abs(v.V * CityMesh.TextureHeight - CityMesh.BeaconY) < 3;
         Assert.False(Build(_ => 35, Box(0, 0, 30, 30, 59)).Vertices.Any(Red), "too low");
         var tower = Build(_ => 35, Box(0, 0, 30, 40, 100));
         MeshVertex[] red = [.. tower.Vertices.Where(Red)];
@@ -130,10 +129,16 @@ public static class CityMeshTests
         Assert.Equal(0, Polygons.Clip([(20, 20), (30, 20), (30, 30)], 0, 10).Length);
     }
 
+    private static bool Red(MeshVertex v) => Math.Abs(v.U * CityMesh.TextureWidth - CityMesh.BeaconX) < 3 && Math.Abs(v.V * CityMesh.TextureHeight - CityMesh.BeaconY) < 3;
+
+    private static LatLon At(double east, double north)
+    {
+        double k = Math.PI / 180 * CubeMap.EarthRadiusMeters;
+        return new LatLon(Centre.Lat + north / k, Centre.Lon + east / k / Math.Cos(Centre.Lat * Math.PI / 180));
+    }
+
     private static CityBuilding Box(double east, double north, double w, double d, double height, bool gable = false)
     {
-        double k = Math.PI / 180 * CubeMap.EarthRadiusMeters, c = Math.Cos(Centre.Lat * Math.PI / 180);
-        LatLon At(double e, double n) => new(Centre.Lat + n / k, Centre.Lon + e / k / c);
         return new CityBuilding($"{east},{north}", [[At(east, north), At(east + w, north), At(east + w, north + d), At(east, north + d)]], height, WallStyle.House, gable)
         { AreaM2 = w * d, Centre = At(east + w / 2, north + d / 2) };
     }
@@ -160,6 +165,17 @@ public static class CityMeshTests
             double uv = (b.U - a.U) * (c.V - a.V) - (c.U - a.U) * (b.V - a.V);
             Assert.True(Math.Abs(uv) > 1e-12, "no face has a constant texture coordinate");
         }
+    }
+
+    [Test]
+    public static void FromAfarATowerIsPlainButAsTallAndStillLit()
+    {
+        CityBuilding round = Box(0, 0, 40, 40, 100);
+        round = round with { Rings = [[.. Enumerable.Range(0, 48).Select(i => At(20 * Math.Cos(i * Math.PI / 24), 20 * Math.Sin(i * Math.PI / 24)))]] };
+        CityBlockMesh near = Build(_ => 35, round), far = CityMesh.Build([round], Centre, CubeMap.EarthRadiusMeters, _ => 35, _ => 3, far: true)!;
+        Assert.True(far.Far && far.Vertices.Length * 2 < near.Vertices.Length, $"{near.Vertices.Length} vertices near, {far.Vertices.Length} far");
+        Assert.True(far.Vertices.Any(Red), "its roof light is still there");
+        Assert.True(Math.Abs(far.HeightM - near.HeightM) < 2, "as tall");
     }
 
     [Test]

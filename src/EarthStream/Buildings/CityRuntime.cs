@@ -22,20 +22,25 @@ namespace EarthStream.Buildings;
 /// in saves.
 /// </summary>
 /// <remarks>
-/// <para>A block is a map tile's landmarks (drawn to <see cref="LandmarkRangeM"/>), its other large buildings
-/// (<see cref="LargeRangeM"/>), or the small ones of a quarter of a tile (<see cref="SmallRangeM"/>). They add up, so
+/// <para>A block is a map tile's landmarks (drawn to <see cref="CityReach.LandmarkM"/>), its other large buildings
+/// (<see cref="CityReach.LargeM"/>), or the small ones of a quarter of a tile (<see cref="CityReach.SmallM"/>). They add up, so
 /// nothing is swapped as the camera comes near.</para>
 /// <para>The main thread only decides which blocks are wanted, a few times a second, and adds one instance per block.
 /// Fetching, terrain heights and meshes are made on the bake threads; <see cref="MeshArena"/> copies them in slices.
-/// When its memory is full, the blocks farthest for their range are left out.</para>
+/// The ranges follow how full its memory is (<see cref="CityReach"/>); when it is full all the same, the blocks farthest for
+/// their range are left out.</para>
 /// <para>Own site sets win: <see cref="BuildingRuntime.Covers"/>. Launch pads stay clear. Any error in a hook switches
 /// this off for the session and leaves the rest of the game alone.</para>
 /// </remarks>
 internal static class CityRuntime
 {
     private const string HarmonyId = "earthstream.city";
-    private const double LandmarkRangeM = 8000, LargeRangeM = 4000, SmallRangeM = 2000, Hysteresis = 1.12;
-    private const int PlanEveryFrames = 12, MaxBuilds = 2, Slots = 256;
+    private const double Hysteresis = 1.12;
+    /// <summary>Roofs show their photo this far out; their memory is their own.</summary>
+    private const double RoofPhotoRangeM = 8000;
+    /// <summary>Blocks farther than the first get plain meshes, nearer than the second the full ones again.</summary>
+    private const double PlainFromM = 5500, FullWithinM = 4500;
+    private const int PlanEveryFrames = 12, MaxBuilds = 2, Slots = 512;
     private const double PadMarginM = 5;
     /// <summary>A new block comes up out of the ground in this time: the part shader has nothing to fade with.</summary>
     private const double RiseSeconds = 1.2;
@@ -55,11 +60,12 @@ internal static class CityRuntime
         public CityBlockMesh? Built;          // made, not yet in the arena
         public Placed? Coming, Shown;         // being copied; drawn. Both during a rebuild, so nothing blinks
         public bool Empty, Stale;
+        public bool Far;                      // the plain version is enough at this distance
         public float? Light;                  // NASA's light here, 0..1
         public long NotBefore;
     }
 
-    private sealed record Placed(MeshArena.Block Mesh, SurfaceFrame Frame, double Radius, double HeightM, bool PaletteRoofs);
+    private sealed record Placed(MeshArena.Block Mesh, SurfaceFrame Frame, double Radius, double HeightM, bool PaletteRoofs, bool Far);
 
     private static Harmony? _harmony;
     private static EarthStreamConfig _config = new();
@@ -67,6 +73,7 @@ internal static class CityRuntime
     private static string _textures = "";
     private static bool _failed;
     private static int _frame, _probe;
+    private static readonly CityReach Reach = new();
     private static double _height;
     private static readonly Dictionary<Key, Block> Blocks = [];
     private static List<Block> _order = [], _turns = []; // by score, for memory; by turn, for building
@@ -239,9 +246,11 @@ internal static class CityRuntime
         Vec3d up = cam.Normalized();
         double height = Math.Max(0, cam.Length - body.MeanRadius - body.GetTerrainHeightFromDirCcf(new double3(up.X, up.Y, up.Z), accurate: false));
         _height = height;
+        bool settled = _order.Count > 0 && _order.All(b => b.Empty || b.Shown != null || b.NotBefore > Stopwatch.GetTimestamp());
+        Reach.Step(Math.Max(MeshArena.UsedBytes / (double)MeshArena.CapacityBytes, _order.Count(b => b.Shown != null || b.Coming != null) / (double)Slots), settled);
         foreach (Block b in Blocks.Values) b.Wanted = false;
         double lat = Math.Asin(Math.Clamp(up.Z, -1, 1)) * 180 / Math.PI, lon = Math.Atan2(up.Y, up.X) * 180 / Math.PI;
-        if (height < LandmarkRangeM && Math.Abs(lat) < 84) Want(body, lat, lon, height);
+        if (height < Reach.LandmarkM && Math.Abs(lat) < 84) Want(body, lat, lon, height);
 
         foreach (Block b in Blocks.Values.Where(b => !b.Wanted).ToList())
         {
@@ -262,7 +271,7 @@ internal static class CityRuntime
         }
         _turns = [.. _order.OrderBy(b => b.Shown != null).ThenBy(b => b.Turn)];
         // Landmark blocks reach farthest, so every tile in use has one; its score is the tile's distance.
-        RoofTextures.Want(_order.Where(b => b.Key.Quarter == CityGrid.Landmarks).Select(b => ((b.Key.X, b.Key.Y), b.Score * LandmarkRangeM)));
+        RoofTextures.Want(_order.Where(b => b.Key.Quarter == CityGrid.Landmarks && b.Score * Reach.LandmarkM < RoofPhotoRangeM).Select(b => ((b.Key.X, b.Key.Y), b.Score * Reach.LandmarkM)));
         foreach (Block b in _order) // a photo has come: the roofs are made again to show it
             if (b.Shown is { } s && b.Coming == null && s.PaletteRoofs && RoofTextures.Handle(b.Key.X, b.Key.Y) >= 0) b.Stale = true;
 
@@ -275,7 +284,7 @@ internal static class CityRuntime
         if (Math.Abs(body.GetTerrainHeightFromDirCcf(new double3(dir.X, dir.Y, dir.Z), accurate: true) - was) >= 0.3) check.Stale = true;
     }
 
-    private static double Range(int quarter) => quarter == CityGrid.Landmarks ? LandmarkRangeM : quarter == CityGrid.Large ? LargeRangeM : SmallRangeM;
+    private static double Range(int quarter) => quarter == CityGrid.Landmarks ? Reach.LandmarkM : quarter == CityGrid.Large ? Reach.LargeM : Reach.SmallM;
 
     private static void Free(Block b)
     {
@@ -289,14 +298,14 @@ internal static class CityRuntime
         const int n = 1 << CityGrid.Zoom;
         double tileM = 2 * Math.PI * body.MeanRadius * Math.Cos(lat * Math.PI / 180) / n;
         var (cx, cy) = CityGrid.Position(lat, lon);
-        int reach = (int)Math.Ceiling(LandmarkRangeM / tileM) + 1;
+        int reach = (int)Math.Ceiling(Reach.LandmarkM / tileM) + 1;
         for (int y = Math.Max(0, (int)cy - reach); y <= Math.Min(n - 1, (int)cy + reach); y++)
             for (int x = (int)cx - reach; x <= (int)cx + reach; x++)
             {
-                Add(x, y, CityGrid.Landmarks, LandmarkRangeM);
-                Add(x, y, CityGrid.Large, LargeRangeM);
-                if (Distance(x, y, 1) < SmallRangeM * Hysteresis)
-                    for (int q = 0; q < 4; q++) Add(x, y, q, SmallRangeM);
+                Add(x, y, CityGrid.Landmarks, Reach.LandmarkM);
+                Add(x, y, CityGrid.Large, Reach.LargeM);
+                if (Distance(x, y, 1) < Reach.SmallM * Hysteresis)
+                    for (int q = 0; q < 4; q++) Add(x, y, q, Reach.SmallM);
             }
 
         double Distance(double left, double top, double size)
@@ -315,6 +324,8 @@ internal static class CityRuntime
             if (!there) Blocks[key] = b = new Block { Key = key, Centre = CityGrid.At(key.X + left + size / 2, y + top + size / 2) };
             b!.Wanted = true;
             b.Score = score;
+            b.Far = score * range > (b.Far ? FullWithinM : PlainFromM);
+            if (b.Shown is { } s && b.Coming == null && b.Task == null && b.Built == null && s.Far != b.Far) b.Stale = true;
         }
     }
 
@@ -370,7 +381,7 @@ internal static class CityRuntime
                 b.NotBefore = Later(FullFor);
                 continue;
             }
-            b.Coming = new Placed(placed, b.Built.Frame, b.Built.Radius, b.Built.HeightM, b.Built.RoofStart < 0);
+            b.Coming = new Placed(placed, b.Built.Frame, b.Built.Radius, b.Built.HeightM, b.Built.RoofStart < 0, b.Built.Far);
             b.Built = null;
         }
 
@@ -381,18 +392,20 @@ internal static class CityRuntime
             if (building >= MaxBuilds) break;
             if (!b.Wanted) continue;
             if ((b.Shown != null && !b.Stale) || b.Coming != null || b.Built != null || b.Task != null || b.Empty || b.NotBefore > now) continue;
-            b.Task = Start(body, b.Key, b.Centre, _pads);
+            b.Task = Start(body, b.Key, b.Centre, _pads, b.Far);
             building++;
         }
         if (_frame % 60 == 0)
             Status = string.Create(CultureInfo.InvariantCulture,
                 $"on: {_order.Count(b => b.Shown != null)} of {_order.Count} blocks, {_order.Count(b => b.Empty)} empty, {building} building, {Drawn} drawn, "
-                + $"{MeshArena.UsedBytes / 1048576.0:F1} of {MeshArena.CapacityBytes / 1048576.0:F0} MB") + (RoofTextures.On ? ", " + RoofTextures.Status : "");
+                + $"{MeshArena.UsedBytes / 1048576.0:F1} of {MeshArena.CapacityBytes / 1048576.0:F0} MB, out to {Reach.LandmarkM / 1000:F0}/{Reach.LargeM / 1000:F1}/{Reach.SmallM / 1000:F1} km") + (RoofTextures.On ? ", " + RoofTextures.Status : "");
+        if (_config.PredictTelemetry && _frame % 600 == 0) Log.Info($"City: {Status}; MB landmarks {Mb(CityGrid.Landmarks):F1}, large {Mb(CityGrid.Large):F1}, small {Mb(0):F1}");
+        double Mb(int kind) => _order.Where(b => b.Shown != null && Math.Min(b.Key.Quarter, 0) == kind).Sum(b => b.Shown!.Mesh.Bytes) / 1048576.0;
     }
 
     // ---- building a block (bake threads) ----
 
-    private static Task<CityBlockMesh?> Start(Celestial body, Key key, LatLon centre, List<(Vec3d Dir, double KeepM)> pads)
+    private static Task<CityBlockMesh?> Start(Celestial body, Key key, LatLon centre, List<(Vec3d Dir, double KeepM)> pads, bool far)
     {
         OnDemandCache cache = OnDemandRuntime.Cache!;
         var photo = new PhotoColours(cache.Pages, [.. OnDemandRuntime.Sources.Select(s => s.Layer)]);
@@ -411,7 +424,7 @@ internal static class CityRuntime
                 // No building gives an empty mesh; null means the terrain is not there yet.
                 done.SetResult(here.Count == 0 ? new CityBlockMesh([], [], default, 0, 0, 0)
                     : CityMesh.Build(here, centre, meanRadius, dir => body.GetTerrainHeightFromDirCcf(new double3(dir.X, dir.Y, dir.Z), accurate: true),
-                        photo.RoofCell, lowest, photoTile));
+                        photo.RoofCell, lowest, photoTile, far));
             }
             catch (Exception ex)
             {
