@@ -48,9 +48,13 @@ public static class MapTests
                 Assert.True(f.Type == MapGeometry.Line, $"{place} {i} is a line");
                 Assert.Equal(want[i][0].GetString(), f.Properties["class"]);
                 Assert.Equal(want[i][1].GetInt32(), f.Parts.Count);
-                Assert.Equal(want[i][2].GetInt32(), f.Parts.Sum(p => p.Length));
-                Assert.Equal(want[i][3].GetInt64(), f.Parts.Sum(p => p.Sum(q => (long)q.X)));
-                Assert.Equal(want[i][4].GetInt64(), f.Parts.Sum(p => p.Sum(q => (long)q.Y)));
+                int points = 0;
+                long sumX = 0, sumY = 0;
+                foreach (var part in f.Parts)
+                    foreach (var (x, y) in part) { points++; sumX += x; sumY += y; }
+                Assert.Equal(want[i][2].GetInt32(), points);
+                Assert.Equal(want[i][3].GetInt64(), sumX);
+                Assert.Equal(want[i][4].GetInt64(), sumY);
             }
             Assert.Equal(0, VectorTile.Decode(tile, "no such layer", Keep).Features.Count);
         }
@@ -103,7 +107,7 @@ public static class MapTests
     {
         // The middle of the tile's longest road, so that every level has something on it.
         var tile = MahiaTile();
-        var road = tile.Features.Where(f => RoadLayer.StyleOf(f.Properties) is { MinLevel: <= 15 }).MaxBy(f => f.Parts[0].Length)!;
+        var road = tile.Features.Where(f => RoadLayer.StyleOf(f.Properties) is { MinLevel: <= 15 }).MaxBy(f => f.Parts[0].Length);
         var p = road.Parts[0][road.Parts[0].Length / 2];
         var (lat, lon) = tile.LatLon(p.X, p.Y);
         int face = CubeMap.DirectionToFaceUv(CubeMap.LatLonToDirection(lat, lon), out double u, out double v);
@@ -184,7 +188,7 @@ public static class MapTests
     [Test]
     public static void TunnelsAndFerriesAreLeftOut()
     {
-        static Dictionary<string, string> P(params (string, string)[] p) => p.ToDictionary(x => x.Item1, x => x.Item2);
+        static MapProperties P(params (string, string)[] p) => MapProperties.Of(p);
         Assert.True(RoadLayer.StyleOf(P(("subtype", "road"), ("class", "primary"), ("road_flags", "[{\"values\":[\"is_tunnel\"]}]"))) == null);
         Assert.True(RoadLayer.StyleOf(P(("subtype", "water"))) == null);
         Assert.True(RoadLayer.StyleOf(P(("subtype", "road"), ("class", "primary"), ("road_surface", "[{\"value\":\"gravel\"}]")))!.Value.Surface == RoadLayer.Surface.Dirt);

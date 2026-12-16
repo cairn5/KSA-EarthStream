@@ -63,6 +63,13 @@ internal static class CacheFile
         return true;
     }
 
+    /// <summary>
+    /// Memory for a block that the memory cache keeps. Thousands of some 20 KB each stay for minutes; as ordinary objects
+    /// the garbage collector copies every one of them twice on its way to the old ones, with the game standing still.
+    /// On the pinned heap they are never moved (from 85 KB up no array is).
+    /// </summary>
+    public static byte[] Block(int size) => size is >= 1024 and < 85_000 ? GC.AllocateUninitializedArray<byte>(size, pinned: true) : new byte[size];
+
     /// <summary>Reads a file allowing concurrent deletion (eviction) by other threads. Null if missing/unreadable.</summary>
     public static byte[]? ReadAll(string path)
     {
@@ -72,7 +79,7 @@ internal static class CacheFile
                 FileShare.ReadWrite | FileShare.Delete, FileOptions.SequentialScan);
             long size = RandomAccess.GetLength(h);
             if (size > int.MaxValue) return null;
-            var buf = new byte[size];
+            var buf = Block((int)size);
             int got = 0;
             while (got < buf.Length)
             {

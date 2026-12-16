@@ -73,7 +73,7 @@ public sealed class ClipmapComposer
         var pageKey = new PageKey(face, level, px, py);
         double cu = (px + 0.5) / (1 << level), cv = (py + 0.5) / (1 << level);
         int layer = -1;
-        foreach (var l in _layers.Layers)
+        foreach (var l in _layers.All)
         {
             if (l.MinLevel > level) return false;
             if (l.Contains(face, cu, cv)) { layer = l.Index; break; }
@@ -81,7 +81,7 @@ public sealed class ClipmapComposer
         if (layer < 0) return true;   // no layer here: the block stays zero (coverage 0)
 
         int finest = Math.Min(_layers.FinestLevel(layer, face, cu, cv), level);
-        for (int a = finest; a >= _layers.Layers[layer].MinLevel; a--)
+        for (int a = finest; a >= _layers.All[layer].MinLevel; a--)
         {
             var key = pageKey.AncestorAt(a);
             var page = get(layer, key);
@@ -129,7 +129,7 @@ public sealed class ClipmapComposer
         Span<(int A, int Index)> found = stackalloc (int, int)[8];
         var pages = new byte[]?[Math.Min(8, _layers.Count)];
         int n = 0;
-        foreach (var l in _layers.Layers)
+        foreach (var l in _layers.All)
         {
             if (l.MinLevel > level) return false;
             if (n == pages.Length) break;

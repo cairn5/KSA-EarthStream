@@ -145,7 +145,7 @@ public static class KeptBakeTests
         Assert.True(high / low < 1.25, $"an even grid has an even mean, also where map tiles meet ({low}..{high})");
         Assert.True(TownLightLayer.Paint(key, []) == null);
 
-        static MapFeature Street(params (int X, int Y)[] line) => new(MapGeometry.Line, [line], new Dictionary<string, string> { ["class"] = "residential" });
+        static MapFeature Street(params (int X, int Y)[] line) => new(MapGeometry.Line, MapParts.Of(line), MapProperties.Of(("class", "residential")));
     }
 
     [Test]

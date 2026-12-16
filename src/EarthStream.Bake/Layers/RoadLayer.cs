@@ -87,7 +87,7 @@ public sealed class RoadLayer(string groundLayer = Sentinel2Layer.LayerName, str
 
     // ---- which roads, and how ----
 
-    internal static Style? StyleOf(IReadOnlyDictionary<string, string> p)
+    internal static Style? StyleOf(MapProperties p)
     {
         string Text(string key) => p.TryGetValue(key, out string? v) ? v : "";
         string kind = Text("class");
@@ -122,6 +122,8 @@ public sealed class RoadLayer(string groundLayer = Sentinel2Layer.LayerName, str
     /// <summary>A road on a page: its points in page image texels (centres at integers).</summary>
     internal sealed record Line(Style Style, (double X, double Y)[] Points);
 
+    [ThreadStatic] private static (double X, double Y)[]? _points;
+
     /// <summary>Every road that comes within a road's width (and <paramref name="reach"/> texels) of the page, gutter included, whatever its class.</summary>
     internal static List<Line> Collect(PageKey key, IReadOnlyList<MapTile> tiles, double reach = 0)
     {
@@ -135,7 +137,9 @@ public sealed class RoadLayer(string groundLayer = Sentinel2Layer.LayerName, str
                 double margin = style.WidthM / texel + 2 + reach;
                 foreach (var part in f.Parts)
                 {
-                    var points = new (double X, double Y)[part.Length];
+                    // Most roads of a tile are not on the page: only those that are get an array of their own.
+                    if (_points == null || _points.Length < part.Length) _points = new (double, double)[Math.Max(1024, part.Length * 2)];
+                    Span<(double X, double Y)> points = _points.AsSpan(0, part.Length);
                     double x0 = double.MaxValue, y0 = double.MaxValue, x1 = double.MinValue, y1 = double.MinValue;
                     bool behind = false;
                     for (int i = 0; i < part.Length; i++)
@@ -152,7 +156,7 @@ public sealed class RoadLayer(string groundLayer = Sentinel2Layer.LayerName, str
                     if (x1 < -margin || y1 < -margin || x0 > PageLayout.PageSize + margin || y0 > PageLayout.PageSize + margin) continue;
                     bool near = false;
                     for (int i = 1; i < points.Length && !near; i++) near = Touches(points[i - 1], points[i], margin);
-                    if (near) lines.Add(new Line(style, points));
+                    if (near) lines.Add(new Line(style, points.ToArray()));
                 }
             }
         return lines;

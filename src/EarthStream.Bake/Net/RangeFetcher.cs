@@ -244,7 +244,7 @@ public sealed class RangeFetcher : IDisposable
             throw new RetryableFetchException($"short Content-Range {from}-{to} of {cr.Length?.ToString() ?? "unknown"} (asked {offset}-{want})", null);
 
         int n = checked((int)(to - from + 1));
-        var buf = new byte[n];
+        var buf = CacheFile.Block(n);
         await using var s = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         int got = 0;
         while (got < n)
@@ -277,7 +277,7 @@ public sealed class RangeFetcher : IDisposable
             if (r == 0) { _lengths[url] = skipped; return []; } // offset past end
             skipped += r;
         }
-        var buf = new byte[length];
+        var buf = CacheFile.Block(length);
         int got = 0;
         while (got < length)
         {

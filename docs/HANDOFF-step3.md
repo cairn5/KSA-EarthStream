@@ -139,6 +139,18 @@ Choosing between these is the first decision of step 3, with evidence from the g
 8. **Window:** "Delete buildings cache" button, counts and levels in the on-demand window; `delete --group buildings` in the prefetch tool.
 9. **Image checks at hand-baked sites (F3):** offline only, in `tools/buildings`; can stay hand-drawn polygons for now.
 
+## Stutter while baking (16 Dec)
+
+Every pause of 8 ms or more was .NET's collector, set off by the bakes: with the mod idle on the same route there were none.
+Measured on tonight-sweep with an empty cache; single flights vary by several ms in p99, so compare the pause counts.
+
+- **Work arrays** are borrowed (`Scratch`), not made new: 1 to 2 GB a second fell to 20 to 430 MB, and the collector no longer spends half its pause handing memory back to Windows.
+- **Short collections** (`GcPacer`, `gcPaceMs = 200`): 31 pauses of 8 ms or more a flight became 3 to 7, the longest 24.7 ms became 13 to 16. They are about 3 ms each, five a second, so the total time goes up (0.7 to 1.1 s in two minutes).
+- **No use:** normal priority for the bake threads, keeping memory committed (`GCRetainVM`), a bigger budget (`GCgen0size`: fewer pauses, of 60 to 80 ms).
+- **Left:** frames over 25 ms that the probe puts down to the game and not to the collector. Not looked into.
+- If it has to be zero: bake in a process of its own.
+- `frameProbe` with `predictTelemetry` logs what is being made, by type and size, and the stages of long pauses.
+
 ## How to work here
 
 - **Gate (offline, no asking needed):** `dotnet build EarthStream.slnx -p:DeployToMods=false` (0 warnings, TreatWarningsAsErrors), Bake, Core, Driver (`src/EarthStream.Driver/Tests`), Predict tests (`dotnet run --project ...`), `dotnet run --project tools/ShaderCheck -- --selftest`, pytest (`D:\KSAData\venv\Scripts\python.exe -m pytest tools/baker tools/buildings/tests tools/roofs/tests`).

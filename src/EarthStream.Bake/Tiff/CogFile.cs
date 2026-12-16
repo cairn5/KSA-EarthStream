@@ -63,7 +63,9 @@ public sealed class CogFile
     /// A sparse tile (offset and byte count 0) comes back filled with NoData (or zeros).
     /// Throws <see cref="NotSupportedException"/> for a compression or predictor the reader does not decode.
     /// </summary>
-    public async Task<RasterBuffer> ReadTileAsync(int level, int tileX, int tileY, CancellationToken ct = default)
+    public Task<RasterBuffer> ReadTileAsync(int level, int tileX, int tileY, CancellationToken ct = default) => ReadTileAsync(level, tileX, tileY, null, ct);
+
+    private async Task<RasterBuffer> ReadTileAsync(int level, int tileX, int tileY, Scratch? scratch, CancellationToken ct)
     {
         var lv = Level(level);
         if ((uint)tileX >= (uint)lv.TilesAcross || (uint)tileY >= (uint)lv.TilesDown)
@@ -73,16 +75,16 @@ public sealed class CogFile
         int tileIndex = tileY * lv.TilesAcross + tileX;
         if (lv.Planar == TiffPlanar.Chunky)
         {
-            var data = await ReadChunkAsync(lv, table, tileIndex, tileY, bands, ct);
+            var data = await ReadChunkAsync(lv, table, tileIndex, tileY, bands, scratch, ct);
             return new RasterBuffer(lv.TileWidth, lv.TileHeight, bands, lv.SampleType, data);
         }
 
         int perPlane = lv.TilesAcross * lv.TilesDown;
         var planes = new Task<byte[]>[bands];
-        for (int b = 0; b < bands; b++) planes[b] = ReadChunkAsync(lv, table, b * perPlane + tileIndex, tileY, 1, ct);
+        for (int b = 0; b < bands; b++) planes[b] = ReadChunkAsync(lv, table, b * perPlane + tileIndex, tileY, 1, scratch, ct);
         await Task.WhenAll(planes);
         int pixels = lv.TileWidth * lv.TileHeight;
-        var outBytes = new byte[pixels * bands * bps];
+        var outBytes = scratch?.Bytes(pixels * bands * bps) ?? new byte[pixels * bands * bps];
         for (int b = 0; b < bands; b++)
         {
             var src = planes[b].Result;
@@ -97,17 +99,19 @@ public sealed class CogFile
     /// The window may extend past the image; pixels outside are NoData when the level has a representable NoData,
     /// else zero.
     /// </summary>
-    public async Task<RasterBuffer> ReadWindowAsync(int level, int x0, int y0, int width, int height, CancellationToken ct = default)
+    public async Task<RasterBuffer> ReadWindowAsync(int level, int x0, int y0, int width, int height, CancellationToken ct = default, Scratch? scratch = null)
     {
         var lv = Level(level);
+        using var tiles = new Scratch();
         if (width <= 0 || height <= 0) throw new ArgumentOutOfRangeException(nameof(width), "window must be non-empty");
         int bands = lv.SamplesPerPixel, bps = lv.BytesPerSample, pixBytes = bands * bps;
-        var result = new byte[(long)width * height * pixBytes];
+        int size = checked(width * height * pixBytes);
+        var result = scratch?.Bytes(size) ?? new byte[size];
 
         int ix0 = Math.Max(x0, 0), iy0 = Math.Max(y0, 0);
         int ix1 = (int)Math.Min((long)x0 + width, lv.Width), iy1 = (int)Math.Min((long)y0 + height, lv.Height);
         bool inside = ix0 == x0 && iy0 == y0 && ix1 == x0 + width && iy1 == y0 + height;
-        if (!inside) RasterBuffer.Fill(result, lv.NoDataSample);
+        if (!inside) RasterBuffer.Fill(result.AsSpan(0, size), lv.NoDataSample);
         if (ix0 >= ix1 || iy0 >= iy1) return new RasterBuffer(width, height, bands, lv.SampleType, result);
 
         int tx0 = ix0 / lv.TileWidth, tx1 = (ix1 - 1) / lv.TileWidth;
@@ -115,7 +119,7 @@ public sealed class CogFile
         var tasks = new List<(int Tx, int Ty, Task<RasterBuffer> Task)>();
         for (int ty = ty0; ty <= ty1; ty++)
             for (int tx = tx0; tx <= tx1; tx++)
-                tasks.Add((tx, ty, ReadTileAsync(level, tx, ty, ct)));
+                tasks.Add((tx, ty, ReadTileAsync(level, tx, ty, tiles, ct)));
         await Task.WhenAll(tasks.Select(t => t.Task));
 
         foreach (var (tx, ty, task) in tasks)
@@ -138,15 +142,16 @@ public sealed class CogFile
         (uint)level < (uint)Levels.Count ? Levels[level] : throw new ArgumentOutOfRangeException(nameof(level), $"level {level} of {Levels.Count}");
 
     /// <summary>Fetches and decodes one compressed chunk into TileWidth x TileHeight x samples samples, little-endian.</summary>
-    private async Task<byte[]> ReadChunkAsync(CogLevel lv, CogLevel.ChunkTable table, int chunk, int tileY, int samples, CancellationToken ct)
+    private async Task<byte[]> ReadChunkAsync(CogLevel lv, CogLevel.ChunkTable table, int chunk, int tileY, int samples, Scratch? scratch, CancellationToken ct)
     {
         int bps = lv.BytesPerSample;
         int rowBytes = lv.TileWidth * samples * bps;
-        var buf = new byte[(long)rowBytes * lv.TileHeight];
+        int size = checked(rowBytes * lv.TileHeight);
+        var buf = scratch?.Bytes(size) ?? new byte[size];
         long offset = table.Offsets[chunk], count = table.ByteCounts[chunk];
         if (count == 0)
         {
-            RasterBuffer.Fill(buf, lv.NoDataSample);
+            RasterBuffer.Fill(buf.AsSpan(0, size), lv.NoDataSample);
             return buf;
         }
         if (lv.Compression is not (TiffCompression.None or TiffCompression.Lzw or TiffCompression.Deflate or TiffCompression.AdobeDeflate or TiffCompression.WebP))
@@ -166,8 +171,8 @@ public sealed class CogFile
         try
         {
             produced = lv.Compression == TiffCompression.WebP
-                ? WebP.Decode(raw.Span, buf, lv.TileWidth, lv.TileHeight, samples)
-                : Codecs.Decompress(lv.Compression, raw, buf);
+                ? WebP.Decode(raw.Span, buf.AsSpan(0, size), lv.TileWidth, lv.TileHeight, samples)
+                : Codecs.Decompress(lv.Compression, raw, buf.AsSpan(0, size));
         }
         catch (InvalidDataException e) { throw new InvalidDataException($"{Source.Id}: L{lv.Index} chunk {chunk}: {e.Message}", e); }
 
@@ -178,14 +183,14 @@ public sealed class CogFile
         switch (lv.Predictor)
         {
             case 3:
-                Predictors.UndoFloatingPoint(buf, lv.TileHeight, lv.TileWidth, samples, bps, new byte[rowBytes]);
+                Predictors.UndoFloatingPoint(buf.AsSpan(0, size), lv.TileHeight, lv.TileWidth, samples, bps, new byte[rowBytes]);
                 break;
             case 2:
-                if (!IsLittleEndian && bps > 1) Predictors.Swap(buf, bps);
-                Predictors.UndoHorizontal(buf, lv.TileHeight, lv.TileWidth, samples, bps);
+                if (!IsLittleEndian && bps > 1) Predictors.Swap(buf.AsSpan(0, size), bps);
+                Predictors.UndoHorizontal(buf.AsSpan(0, size), lv.TileHeight, lv.TileWidth, samples, bps);
                 break;
             default:
-                if (!IsLittleEndian && bps > 1) Predictors.Swap(buf, bps);
+                if (!IsLittleEndian && bps > 1) Predictors.Swap(buf.AsSpan(0, size), bps);
                 break;
         }
         return buf;

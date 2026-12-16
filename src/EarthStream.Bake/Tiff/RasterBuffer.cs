@@ -11,7 +11,7 @@ public sealed class RasterBuffer
 {
     public RasterBuffer(int width, int height, int bands, SampleType type, byte[] data)
     {
-        if (data.Length != (long)width * height * bands * type.Size()) throw new ArgumentException("buffer size does not match its shape");
+        if (data.Length < (long)width * height * bands * type.Size()) throw new ArgumentException("buffer size does not match its shape");
         Width = width;
         Height = height;
         Bands = bands;
@@ -23,7 +23,7 @@ public sealed class RasterBuffer
     public int Height { get; }
     public int Bands { get; }
     public SampleType Type { get; }
-    /// <summary>The raw bytes; length = Width * Height * Bands * Type.Size().</summary>
+    /// <summary>The raw bytes, Width * Height * Bands * Type.Size() of them; the array may be longer when it is borrowed (<see cref="Scratch"/>).</summary>
     public byte[] Data { get; }
 
     public int BytesPerSample => Type.Size();
@@ -33,7 +33,7 @@ public sealed class RasterBuffer
     public Span<T> As<T>() where T : unmanaged
     {
         if (Marshal.SizeOf<T>() != BytesPerSample) throw new InvalidOperationException($"{typeof(T).Name} does not match sample type {Type}");
-        return MemoryMarshal.Cast<byte, T>(Data.AsSpan());
+        return MemoryMarshal.Cast<byte, T>(Data.AsSpan(0, Height * RowBytes));
     }
 
     /// <summary>One sample converted to double (for tests and diagnostics; slow).</summary>

@@ -125,7 +125,7 @@ public sealed class BakeScheduler : IDisposable
             if (ReferenceEquals(a, b)) return 0;
             int c = a!.Rank.CompareTo(b!.Rank);
             if (c != 0) return c;
-            c = a.Lane.CompareTo(b.Lane);
+            c = ((int)a.Lane).CompareTo((int)b.Lane); // an enum's own CompareTo makes an object each time
             if (c != 0) return c;
             if (a.Lane == BakeLane.Camera)
             {
@@ -154,6 +154,7 @@ public sealed class BakeScheduler : IDisposable
     }
 
     private int _coarseFirst = -1, _turn;
+    [ThreadStatic] private static Dictionary<(int, ulong), float>? _wanted; // of SetCameraWants, thousands long
 
     /// <summary>
     /// Pages at this level and coarser go ahead of finer ones in the camera lane, and those of the look-ahead that are due
@@ -304,7 +305,8 @@ public sealed class BakeScheduler : IDisposable
         }
         var order = wants.Where(w => !(w.Priority.DueSeconds > 0)).Select(w => (w.Key, Error: ErrorOf(w.Key, w.Priority)))
             .OrderByDescending(w => w.Error).ThenBy(w => w.Key.Level);
-        var wanted = new Dictionary<(int, ulong), float>();
+        var wanted = _wanted ??= new Dictionary<(int, ulong), float>();
+        wanted.Clear();
         foreach (var (key, error) in order)
         {
             for (int i = 0; i < _layers.Length; i++)

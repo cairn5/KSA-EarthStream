@@ -65,9 +65,10 @@ public sealed class CityTiles(string? mapRoot = null, string? folder = null)
             List<(double X, double Y)[]>? rings = null;
             foreach (var part in f.Parts)
             {
-                var ring = part.Select(p => ((double)p.X, (double)p.Y)).ToArray();
+                var ring = new (double X, double Y)[part.Length];
+                for (int i = 0; i < ring.Length; i++) ring[i] = (part[i].X, part[i].Y);
+                bool outline = ring.Length >= 3 && Polygons.SignedArea(ring) > 0;
                 if (!whole) ring = Polygons.Clip(ring, 0, tile.Extent);
-                bool outline = part.Length >= 3 && Polygons.SignedArea([.. part.Select(p => ((double)p.X, (double)p.Y))]) > 0;
                 if (outline) shapes.Add((f, rings = []));
                 if (ring.Length < 3)
                 {

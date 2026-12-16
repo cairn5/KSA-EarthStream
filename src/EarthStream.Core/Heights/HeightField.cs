@@ -43,7 +43,7 @@ public sealed class HeightField
     public bool FullyCoveredAbove(Vec3d dirCcf, int priority)
     {
         int face = CubeMap.DirectionToFaceUv(dirCcf, out double u, out double v);
-        foreach (var l in _layers.Layers)
+        foreach (var l in _layers.All)
         {
             if (!SampleLayer(_layers, l, face, u, v, int.MaxValue, _getPage, out _, out float c)) continue;
             return l.Info.Priority > priority && c >= 1f;
@@ -58,7 +58,7 @@ public sealed class HeightField
         if (_layers.HasDynamic)
         {
             int best = -1;
-            foreach (var l in _layers.Layers) best = Math.Max(best, _layers.FinestLevel(l.Index, face, u, v));
+            foreach (var l in _layers.All) best = Math.Max(best, _layers.FinestLevel(l.Index, face, u, v));
             return best;
         }
         int layer = _layers.LayerAt(face, u, v);
@@ -78,7 +78,7 @@ public sealed class HeightField
         int layer = layers.LayerAt(face, u, v);
         if (layer < 0) return false;
         int finest = Math.Min(layers.FinestLevel(layer, face, u, v), maxLevel);
-        for (int level = finest; level >= layers.Layers[layer].MinLevel; level--)
+        for (int level = finest; level >= layers.All[layer].MinLevel; level--)
         {
             var key = PageKey.FromFaceUv(face, u, v, level);
             var page = getPage(layer, key);
@@ -104,7 +104,7 @@ public sealed class HeightField
         coverage = 0;
         double accC = 0, accHC = 0;
         bool any = false;
-        foreach (var l in layers.Layers)
+        foreach (var l in layers.All)
         {
             if (!SampleLayer(layers, l, face, u, v, maxLevel, getPage, out float h, out float c)) continue;
             if (!any)

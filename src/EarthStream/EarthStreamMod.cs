@@ -76,6 +76,7 @@ public sealed class EarthStreamMod
         DebugWindow.Configure(config.ShowWindow, config.WindowHotkey);
         FrameProbe.Enabled = config.FrameProbe;
         FrameProbe.LogPauses = config.PredictTelemetry;
+        GcPacer.Start(config.SafeMode ? 0 : config.GcPaceMs);
 
         // Buildings do not depend on the shader swap: they have their own Harmony id and their own fail-soft, and are
         // off in safe mode. Installing must happen now, before the game's ModLibrary.Bind (see BuildingRuntime).
@@ -310,6 +311,7 @@ public sealed class EarthStreamMod
     [StarMapUnload]
     public void OnUnload()
     {
+        GcPacer.Stop();
         CityRuntime.Shutdown();
         BuildingRuntime.Shutdown();
         GroundOverride.Shutdown();

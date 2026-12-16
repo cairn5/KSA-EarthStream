@@ -310,6 +310,9 @@ public sealed record EarthStreamConfig
     /// <summary>Simultaneous HTTP range requests per cache group.</summary>
     public int FetchConcurrency { get; init; } = 24;
 
+    /// <summary>Least time between the short garbage collections made while baking (<see cref="GcPacer"/>), ms; 0 = off.</summary>
+    public int GcPaceMs { get; init; } = 200;
+
     /// <summary>Bake worker threads (below normal priority, separate from the page IO threads).</summary>
     public int BakeThreads { get; init; } = 12;
 
@@ -620,6 +623,9 @@ public sealed record EarthStreamConfig
                     break;
                 case "fetchConcurrency":
                     config = config with { FetchConcurrency = ReadInt(key, value, config.FetchConcurrency, 1, 32, warnings) };
+                    break;
+                case "gcPaceMs":
+                    config = config with { GcPaceMs = ReadInt(key, value, config.GcPaceMs, 0, 10_000, warnings) };
                     break;
                 case "bakeThreads":
                     config = config with { BakeThreads = ReadInt(key, value, config.BakeThreads, 1, 24, warnings) };

@@ -164,15 +164,18 @@ public sealed class WaterRule
         double ppe = key.PagesPerEdge;
         double texel = CubeMap.TexelSize(key.Level, (key.X + 0.5) / ppe, (key.Y + 0.5) / ppe);
         int sub = Math.Clamp((int)Math.Ceiling(texel / (GroundFields.MetresPerDegree / CellsPerDegree)), 1, 4);
-        var (lat, lon) = GroundFields.LatLon(key, sub);
-        var f = new float[lat.Length];
-        for (int i = 0; i < f.Length; i++) f[i] = grid.Sample(lat[i], lon[i]);
+        using var scratch = new Scratch();
+        var (lat, lon) = GroundFields.LatLon(key, sub, scratch);
+        int n = PageLayout.PageSize * sub * PageLayout.PageSize * sub;
+        // BoxDown returns its input when sub is 1, so only finer samples may be borrowed.
+        var f = sub == 1 ? new float[n] : scratch.Floats(n);
+        for (int i = 0; i < n; i++) f[i] = grid.Sample(lat[i], lon[i]);
         var photo = GroundFields.BoxDown(f, sub);
         float[]? fill = null;
         if (grid.Fill.Any(v => v > 0f))
         {
-            var g = new float[lat.Length];   // not f: BoxDown returns its input when sub is 1
-            for (int i = 0; i < g.Length; i++) g[i] = grid.SampleFill(lat[i], lon[i]);
+            var g = sub == 1 ? new float[n] : scratch.Floats(n);   // not f: BoxDown returns its input when sub is 1
+            for (int i = 0; i < n; i++) g[i] = grid.SampleFill(lat[i], lon[i]);
             fill = GroundFields.BoxDown(g, sub);
             if (!fill.Any(v => v > 0f)) fill = null;
         }
@@ -278,12 +281,13 @@ public sealed class WaterRule
         int mc = (int)Math.Ceiling(reach / (cell * cosMin)) + 1;
         int col0 = cc * ChunkCells - mc, col1 = (cc + 1) * ChunkCells + mc;
         // Shared by every page that needs it, so not cancelled by any one of them.
-        var (window, windowFill) = await WindowFactorAsync(row0, row1, col0, col1, open, CancellationToken.None);
+        using var scratch = new Scratch();
+        var (window, windowFill) = await WindowFactorAsync(row0, row1, col0, col1, open, scratch, CancellationToken.None);
         int w = col1 - col0;
         int rOff = cr * ChunkCells - row0, cOff = mc;
         int rows = Math.Min(ChunkCells, row1 - cr * ChunkCells);
-        var f = new float[ChunkCells * ChunkCells];
-        var g = new float[ChunkCells * ChunkCells];
+        var f = scratch.Floats(ChunkCells * ChunkCells);
+        var g = scratch.Floats(ChunkCells * ChunkCells);
         float first = window[rOff * w + cOff], firstFill = windowFill[rOff * w + cOff];
         bool uniform = true, uniformFill = true;
         for (int r = 0; r < ChunkCells; r++)
@@ -300,7 +304,7 @@ public sealed class WaterRule
             }
         }
         if (uniform && uniformFill) return new Chunk(null, first, null, firstFill);
-        var chunk = new Chunk(uniform ? null : f, first, uniformFill ? null : g, firstFill);
+        var chunk = new Chunk(uniform ? null : f.AsSpan(0, ChunkCells * ChunkCells).ToArray(), first, uniformFill ? null : g.AsSpan(0, ChunkCells * ChunkCells).ToArray(), firstFill);
         long bytes = ((uniform ? 0 : 1) + (uniformFill ? 0 : 1)) * (long)ChunkCells * ChunkCells * sizeof(float);
         lock (_chunkOrder)
         {
@@ -318,13 +322,13 @@ public sealed class WaterRule
         return chunk;
     }
 
-    /// <summary>The photo weight and fill on a window of the fixed grid (rows [row0, row1), columns [col0, col1), columns may pass +-180).</summary>
-    private async Task<(float[] Factor, float[] Fill)> WindowFactorAsync(int row0, int row1, int col0, int col1, Func<string, IRangeSource> open, CancellationToken ct)
+    /// <summary>The photo weight and fill on a window of the fixed grid (rows [row0, row1), columns [col0, col1), columns may pass +-180), in arrays of <paramref name="scratch"/>.</summary>
+    private async Task<(float[] Factor, float[] Fill)> WindowFactorAsync(int row0, int row1, int col0, int col1, Func<string, IRangeSource> open, Scratch scratch, CancellationToken ct)
     {
-        int w = col1 - col0, h = row1 - row0;
+        int w = col1 - col0, h = row1 - row0, n = w * h;
         if ((long)w * h > 6000L * 6000L) throw new InvalidOperationException($"water window {w} x {h} at row {row0}, column {col0} is too large");
-        var land = new bool[w * h];
-        var data = new bool[w * h];
+        var land = scratch.Bools(n);
+        var data = scratch.Bools(n);
         // Land: the map tiles under the window, each read once at its 1/750-degree level.
         int tLat0 = FloorTo3(90.0 - (row1 - 0.5) / (double)CellsPerDegree), tLat1 = FloorTo3(90.0 - (row0 + 0.5) / (double)CellsPerDegree);
         int tLon0 = FloorTo3((col0 + 0.5) / (double)CellsPerDegree - 180.0), tLon1 = FloorTo3((col1 - 0.5) / (double)CellsPerDegree - 180.0);
@@ -358,16 +362,16 @@ public sealed class WaterRule
             double lat = 90.0 - (row0 + r + 0.5) / CellsPerDegree;
             dx[r] = dy * Math.Cos(lat * Math.PI / 180.0);
         }
-        var dLand = GroundFields.DistanceTo(land, w, h, dy, dx);
-        var noData = new bool[data.Length];
+        var dLand = GroundFields.DistanceTo(land, w, h, dy, dx, scratch);
+        var noData = scratch.Bools(n);
         bool anyNoData = false;
-        for (int i = 0; i < data.Length; i++) { noData[i] = !data[i]; anyNoData |= noData[i]; }
-        float[]? dNo = anyNoData ? GroundFields.DistanceTo(noData, w, h, dy, dx) : null;
-        var openness = Openness(land, dLand, w, h, col0, row0, dy, dx);
-        var (stockLand, stockDepthKeep) = Stock != null ? StockFields(Stock, land, w, h, col0, row0) : (null, null);
-        var factor = new float[w * h];
-        var fill = new float[w * h];
-        for (int i = 0; i < factor.Length; i++)
+        for (int i = 0; i < n; i++) { noData[i] = !data[i]; anyNoData |= noData[i]; }
+        float[]? dNo = anyNoData ? GroundFields.DistanceTo(noData, w, h, dy, dx, scratch) : null;
+        var openness = Openness(land, dLand, w, h, col0, row0, dy, dx, scratch);
+        var (stockLand, stockDepthKeep) = Stock != null ? StockFields(Stock, land, w, h, col0, row0, scratch) : (null, null);
+        var factor = scratch.Floats(n);
+        var fill = scratch.Floats(n);
+        for (int i = 0; i < n; i++)
         {
             float fade = GroundFields.Smoothstep(ShoreKeepM, FadeEndM, dLand[i]);
             float l = stockLand?[i] ?? 0f;
@@ -384,7 +388,7 @@ public sealed class WaterRule
     /// evaluated on the cells whose global row and column are multiples of <see cref="StockStride"/> and bilinear in
     /// between, so the same for every window. 0 on land cells (not needed there).
     /// </summary>
-    private static (float[] Land, float[] DepthKeep) StockFields(IStockLand stock, bool[] land, int w, int h, int col0, int row0)
+    private static (float[] Land, float[] DepthKeep) StockFields(IStockLand stock, bool[] land, int w, int h, int col0, int row0, Scratch scratch)
     {
         int s = StockStride;
         int ga0 = FloorDiv(col0, s), ga1 = FloorDiv(col0 + w - 1, s) + 1;
@@ -403,8 +407,8 @@ public sealed class WaterRule
                 coarseKeep[b * aw + a] = 1f - GroundFields.Smoothstep(FillDepthLoM, FillDepthHiM, -stock.HeightAt(lat, lon));
             }
         });
-        var outp = new float[w * h];
-        var keep = new float[w * h];
+        var outp = scratch.Floats(w * h);
+        var keep = scratch.Floats(w * h);
         for (int r = 0; r < h; r++)
             for (int c = 0; c < w; c++)
             {
@@ -421,7 +425,7 @@ public sealed class WaterRule
     /// rays that run <see cref="OpenReachM"/> without meeting land (1 when the cell is that far from all land, 0 on land);
     /// bilinear in between. Only cells where the fade can matter (water beyond <see cref="ShoreKeepM"/>) are cast.
     /// </summary>
-    private static float[] Openness(bool[] land, float[] dLand, int w, int h, int col0, int row0, double dy, double[] dx)
+    private static float[] Openness(bool[] land, float[] dLand, int w, int h, int col0, int row0, double dy, double[] dx, Scratch scratch)
     {
         int s = OpenStride;
         int ga0 = FloorDiv(col0, s), ga1 = FloorDiv(col0 + w - 1, s) + 1;
@@ -454,7 +458,7 @@ public sealed class WaterRule
                 }
                 coarse[b * aw + a] = (float)free / Rays;
             }
-        var outp = new float[w * h];
+        var outp = scratch.Floats(w * h);
         for (int r = 0; r < h; r++)
             for (int c = 0; c < w; c++)
             {
@@ -484,7 +488,8 @@ public sealed class WaterRule
         int x0 = Math.Max(col0 - tileCol0, 0), x1 = Math.Min(col0 + w - tileCol0, lv.Width);
         int y0 = Math.Max(row0 - tileRow0, 0), y1 = Math.Min(row0 + h - tileRow0, lv.Height);
         if (x0 >= x1 || y0 >= y1) return;
-        var buf = await map.ReadWindowAsync(level, x0, y0, x1 - x0, y1 - y0, ct);
+        using var scratch = new Scratch();
+        var buf = await map.ReadWindowAsync(level, x0, y0, x1 - x0, y1 - y0, ct, scratch);
         for (int y = y0; y < y1; y++)
             for (int x = x0; x < x1; x++)
             {
@@ -542,7 +547,8 @@ public sealed class WaterRule
                 X: Math.Clamp((int)((lon[i] - tile.Key.Lo) * perDegree), 0, lv.Width - 1),
                 Y: Math.Clamp((int)((tile.Key.La + 3 - lat[i]) * perDegree), 0, lv.Height - 1))).ToList();
             int x0 = cells.Min(c => c.X), y0 = cells.Min(c => c.Y), w = cells.Max(c => c.X) - x0 + 1, h = cells.Max(c => c.Y) - y0 + 1;
-            var buf = await map.ReadWindowAsync(level, x0, y0, w, h, ct);
+            using var scratch = new Scratch();
+            var buf = await map.ReadWindowAsync(level, x0, y0, w, h, ct, scratch);
             foreach (var c in cells)
                 if (buf.Data[(c.Y - y0) * w + (c.X - x0)] == 80) { water[c.Texel] = true; any = true; }
         }

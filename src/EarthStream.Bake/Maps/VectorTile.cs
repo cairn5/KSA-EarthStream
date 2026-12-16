@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Text;
 
@@ -9,7 +10,76 @@ public enum MapGeometry { Unknown = 0, Point = 1, Line = 2, Polygon = 3 }
 /// One feature of a vector tile: its parts (lines, or polygon rings) in tile units, y down, and the wanted properties
 /// as text. A ring does not repeat its first point.
 /// </summary>
-public sealed record MapFeature(MapGeometry Type, IReadOnlyList<(int X, int Y)[]> Parts, IReadOnlyDictionary<string, string> Properties);
+/// <remarks>
+/// A view into arrays the whole tile shares. A city's tile has tens of thousands of features and they are in use while
+/// other threads make garbage: as objects of their own, the collector had to move them all, and the game stood still
+/// for 10 to 25 ms each time (16 Dec).
+/// </remarks>
+public readonly record struct MapFeature(MapGeometry Type, MapParts Parts, MapProperties Properties);
+
+/// <summary>The lines or rings of a feature.</summary>
+public readonly struct MapParts
+{
+    private readonly (int X, int Y)[] _points;
+    private readonly int[] _ends; // of each part, in the points
+    private readonly int _first;
+
+    internal MapParts((int X, int Y)[] points, int[] ends, int first, int count) => (_points, _ends, _first, Count) = (points, ends, first, count);
+
+    /// <summary>A feature of its own, with one part (tests).</summary>
+    public static MapParts Of(params (int X, int Y)[] line) => new(line, [line.Length], 0, 1);
+
+    public int Count { get; }
+
+    public ReadOnlySpan<(int X, int Y)> this[int part]
+    {
+        get
+        {
+            ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)part, (uint)Count);
+            int at = _first + part, start = at == 0 ? 0 : _ends[at - 1];
+            return _points.AsSpan(start, _ends[at] - start);
+        }
+    }
+
+    public Enumerator GetEnumerator() => new(this);
+
+    public struct Enumerator(MapParts parts)
+    {
+        private int _at = -1;
+        public bool MoveNext() => ++_at < parts.Count;
+        public readonly ReadOnlySpan<(int X, int Y)> Current => parts[_at];
+    }
+}
+
+/// <summary>The properties kept of a feature.</summary>
+public readonly struct MapProperties
+{
+    private readonly string[] _keys, _values;
+    private readonly (int Key, int Value)[] _pairs;
+    private readonly int _first;
+
+    internal MapProperties(string[] keys, string[] values, (int, int)[] pairs, int first, int count) => (_keys, _values, _pairs, _first, Count) = (keys, values, pairs, first, count);
+
+    /// <summary>Properties of their own (tests).</summary>
+    public static MapProperties Of(params (string Key, string Value)[] all) =>
+        new([.. all.Select(p => p.Key)], [.. all.Select(p => p.Value)], [.. all.Select((_, i) => (i, i))], 0, all.Length);
+
+    public int Count { get; }
+
+    public bool TryGetValue(string key, [System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out string value)
+    {
+        for (int i = _first + Count - 1; i >= _first; i--) // the last one named counts
+            if (_keys[_pairs[i].Key] == key)
+            {
+                value = _values[_pairs[i].Value];
+                return true;
+            }
+        value = null;
+        return false;
+    }
+
+    public string this[string key] => TryGetValue(key, out string? v) ? v : throw new KeyNotFoundException(key);
+}
 
 /// <summary>Decodes one layer of a Mapbox Vector Tile (github.com/mapbox/vector-tile-spec 2.1; protobuf by hand).</summary>
 public static class VectorTile
@@ -29,7 +99,7 @@ public static class VectorTile
     private static (int, List<MapFeature>)? DecodeLayer(ReadOnlySpan<byte> b, string wanted, IReadOnlySet<string> keep)
     {
         var keys = new List<string>();
-        var values = new List<(int At, int Length, string? Text)>(); // read when a kept property first names them
+        var values = new List<(int At, int Length)>(); // read when a kept property first names them
         int extent = 4096, p = 0;
         bool right = false;
         while (Next(b, ref p, out int field, out ulong number, out var body))
@@ -38,24 +108,41 @@ public static class VectorTile
             {
                 case 1: right = Encoding.UTF8.GetString(body) == wanted; break;
                 case 3: keys.Add(Encoding.UTF8.GetString(body)); break;
-                case 4: values.Add((p - body.Length, body.Length, null)); break;
+                case 4: values.Add((p - body.Length, body.Length)); break;
                 case 5: extent = checked((int)number); break;
             }
         }
         if (!right) return null;
         if (extent <= 0) throw new InvalidDataException("vector tile: extent 0");
         var wantedKeys = keys.Select(keep.Contains).ToArray();
-        var features = new List<MapFeature>();
+        // What goes in the features' shared arrays is only known at the end: until then numbers, in rented memory.
+        var texts = new string[values.Count];
+        var found = new List<(MapGeometry Type, int FirstPart, int Parts, int FirstPair, int Pairs)>();
+        using var points = new Growing<(int X, int Y)>(4096);
+        using var ends = new Growing<int>(1024);
+        using var pairs = new Growing<(int, int)>(1024);
         p = 0;
         while (Next(b, ref p, out int field, out _, out var body))
-            if (field == 2) features.Add(Feature(body, b, keys, values, wantedKeys));
+        {
+            if (field != 2) continue;
+            int firstPart = ends.Count, firstPair = pairs.Count;
+            var type = Feature(body, b, values, texts, wantedKeys, points, ends, pairs);
+            found.Add((type, firstPart, ends.Count - firstPart, firstPair, pairs.Count - firstPair));
+        }
+        string[] names = [.. keys];
+        var allPoints = points.ToArray();
+        int[] allEnds = ends.ToArray();
+        var allPairs = pairs.ToArray();
+        var features = new List<MapFeature>(found.Count);
+        foreach (var f in found)
+            features.Add(new MapFeature(f.Type, new MapParts(allPoints, allEnds, f.FirstPart, f.Parts), new MapProperties(names, texts, allPairs, f.FirstPair, f.Pairs)));
         return (extent, features);
     }
 
-    private static MapFeature Feature(ReadOnlySpan<byte> b, ReadOnlySpan<byte> layer, List<string> keys, List<(int At, int Length, string? Text)> values, bool[] wanted)
+    private static MapGeometry Feature(ReadOnlySpan<byte> b, ReadOnlySpan<byte> layer, List<(int At, int Length)> values, string[] texts, bool[] wanted,
+        Growing<(int X, int Y)> points, Growing<int> ends, Growing<(int, int)> pairs)
     {
         var type = MapGeometry.Unknown;
-        var properties = new FewProperties();
         scoped ReadOnlySpan<byte> geometry = default;
         int p = 0;
         while (Next(b, ref p, out int field, out ulong number, out var body))
@@ -66,25 +153,23 @@ public static class VectorTile
                     for (int q = 0; q < body.Length;)
                     {
                         int k = checked((int)Varint.Read(body, ref q)), v = checked((int)Varint.Read(body, ref q));
-                        if (k >= keys.Count || v >= values.Count) throw new InvalidDataException("vector tile: property outside its table");
+                        if (k >= wanted.Length || v >= texts.Length) throw new InvalidDataException("vector tile: property outside its table");
                         if (!wanted[k]) continue;
-                        var value = values[v];
-                        if (value.Text == null) values[v] = value = value with { Text = Value(layer.Slice(value.At, value.Length)) };
-                        properties.Set(keys[k], value.Text!);
+                        texts[v] ??= Value(layer.Slice(values[v].At, values[v].Length));
+                        pairs.Add((k, v));
                     }
                     break;
                 case 3: type = (MapGeometry)number; break;
                 case 4: geometry = body; break;
             }
         }
-        return new MapFeature(type, Parts(geometry, type), properties);
+        Parts(geometry, type, points, ends);
+        return type;
     }
 
-    private static List<(int, int)[]> Parts(ReadOnlySpan<byte> b, MapGeometry type)
+    private static void Parts(ReadOnlySpan<byte> b, MapGeometry type, Growing<(int X, int Y)> points, Growing<int> ends)
     {
-        var parts = new List<(int, int)[]>();
-        var line = new List<(int, int)>();
-        int x = 0, y = 0, p = 0;
+        int x = 0, y = 0, p = 0, start = points.Count;
         while (p < b.Length)
         {
             ulong command = Varint.Read(b, ref p);
@@ -96,16 +181,42 @@ public static class VectorTile
                 x += ZigZag(Varint.Read(b, ref p));
                 y += ZigZag(Varint.Read(b, ref p));
                 if (id == 1 && type != MapGeometry.Point) Flush();
-                line.Add((x, y));
+                points.Add((x, y));
             }
         }
         Flush();
-        return parts;
 
         void Flush()
         {
-            if (line.Count > 0) parts.Add([.. line]);
-            line.Clear();
+            if (points.Count > start) ends.Add(start = points.Count);
+        }
+    }
+
+    /// <summary>A list in rented memory, given back at the end.</summary>
+    private sealed class Growing<T>(int capacity) : IDisposable
+    {
+        private T[] _items = ArrayPool<T>.Shared.Rent(capacity);
+        public int Count { get; private set; }
+
+        public void Add(T item)
+        {
+            if (Count == _items.Length)
+            {
+                T[] bigger = ArrayPool<T>.Shared.Rent(Count * 2);
+                _items.AsSpan(0, Count).CopyTo(bigger);
+                ArrayPool<T>.Shared.Return(_items);
+                _items = bigger;
+            }
+            _items[Count++] = item;
+        }
+
+        public T[] ToArray() => _items.AsSpan(0, Count).ToArray();
+
+        public void Dispose()
+        {
+            ArrayPool<T>.Shared.Return(_items);
+            _items = [];
+            Count = 0;
         }
     }
 
@@ -156,42 +267,4 @@ public static class VectorTile
         else if ((tag & 7) == 5) number = BinaryPrimitives.ReadUInt32LittleEndian(body);
         return true;
     }
-}
-
-/// <summary>The handful of properties kept of a feature: a dictionary for each of a city's ten thousand buildings is heavy.</summary>
-internal sealed class FewProperties : IReadOnlyDictionary<string, string>
-{
-    private KeyValuePair<string, string>[] _all = [];
-
-    public void Set(string key, string value)
-    {
-        for (int i = 0; i < _all.Length; i++)
-            if (_all[i].Key == key)
-            {
-                _all[i] = new(key, value);
-                return;
-            }
-        Array.Resize(ref _all, _all.Length + 1);
-        _all[^1] = new(key, value);
-    }
-
-    public bool TryGetValue(string key, [System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out string value)
-    {
-        foreach (var p in _all)
-            if (p.Key == key)
-            {
-                value = p.Value;
-                return true;
-            }
-        value = null;
-        return false;
-    }
-
-    public string this[string key] => TryGetValue(key, out string? v) ? v : throw new KeyNotFoundException(key);
-    public bool ContainsKey(string key) => TryGetValue(key, out _);
-    public int Count => _all.Length;
-    public IEnumerable<string> Keys => _all.Select(p => p.Key);
-    public IEnumerable<string> Values => _all.Select(p => p.Value);
-    public IEnumerator<KeyValuePair<string, string>> GetEnumerator() => _all.AsEnumerable().GetEnumerator();
-    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
 }

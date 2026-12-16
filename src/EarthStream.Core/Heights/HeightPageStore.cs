@@ -70,7 +70,7 @@ public sealed class HeightPageStore : IDisposable
     public void LoadPinned()
     {
         var pinned = new Dictionary<StoreKey, byte[]>();
-        foreach (var layer in _layers.Layers)
+        foreach (var layer in _layers.All)
         {
             if (layer.Pack == null) continue;   // an on-demand layer (10.8): nothing to pin, its pages come and go
             int lo = Math.Max(PinnedMinLevel, layer.MinLevel), hi = Math.Min(PinnedMaxLevel, layer.MaxLevel);
@@ -184,7 +184,7 @@ public sealed class HeightPageStore : IDisposable
     /// <summary>Reads and decodes one page; null when it is missing or fails (counted as a failure).</summary>
     private byte[]? Read(int layer, PageKey key)
     {
-        if (_layers.Layers[layer].Dynamic is { } dyn)
+        if (_layers.All[layer].Dynamic is { } dyn)
         {
             // 10.8: callers ask only for published pages; the loader reads the page cache on disk, never the network. Not
             // checked again here: a page a loaded save takes back in between would be remembered as failed for the session.
@@ -195,7 +195,7 @@ public sealed class HeightPageStore : IDisposable
         var buf = new byte[PageLayout.PageBytes];
         try
         {
-            if (_layers.Layers[layer].Pack!.Load(key, buf) == PageLoadStatus.Loaded) return buf;
+            if (_layers.All[layer].Pack!.Load(key, buf) == PageLoadStatus.Loaded) return buf;
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException)
         {
@@ -259,7 +259,7 @@ public sealed class HeightPageStore : IDisposable
             if (_layers.HasDynamic)
             {
                 // 10.8: the point is a blend of every layer that holds it, so warm each one's finest page.
-                foreach (var l in _layers.Layers)
+                foreach (var l in _layers.All)
                 {
                     int lv = _layers.FinestLevel(l.Index, face, u, v);
                     if (lv < 0) continue;

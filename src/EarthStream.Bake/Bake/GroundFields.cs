@@ -29,22 +29,24 @@ public static class GroundFields
     /// <param name="target">Row-major, <paramref name="width"/> x <paramref name="height"/>.</param>
     /// <param name="dyMetres">North-south cell spacing.</param>
     /// <param name="dxMetresPerRow">East-west cell spacing per row (a lat/lon grid narrows towards the poles).</param>
-    public static float[] DistanceTo(bool[] target, int width, int height, double dyMetres, double[] dxMetresPerRow)
+    /// <param name="scratch">Where the result comes from when given; else it is a new array.</param>
+    public static float[] DistanceTo(bool[] target, int width, int height, double dyMetres, double[] dxMetresPerRow, Scratch? scratch = null)
     {
-        if (target.Length != width * height || dxMetresPerRow.Length != height) throw new ArgumentException("grid sizes disagree");
+        if (target.Length < width * height || dxMetresPerRow.Length != height) throw new ArgumentException("grid sizes disagree");
         int n = Math.Max(width, height);
         var f = new double[n];
         var d = new double[n];
         var v = new int[n];
         var z = new double[n + 1];
-        var rows = new double[width * height];
+        using var own = new Scratch();
+        var rows = own.Doubles(width * height);
         for (int r = 0; r < height; r++)
         {
             for (int c = 0; c < width; c++) f[c] = target[r * width + c] ? 0.0 : double.PositiveInfinity;
             Transform1D(f, width, dxMetresPerRow[r], d, v, z);
             Array.Copy(d, 0, rows, r * width, width);
         }
-        var outp = new float[width * height];
+        var outp = scratch?.Floats(width * height) ?? new float[width * height];
         for (int c = 0; c < width; c++)
         {
             for (int r = 0; r < height; r++) f[r] = rows[r * width + c];
@@ -100,7 +102,8 @@ public static class GroundFields
         double sum = 0;
         for (int i = -radius; i <= radius; i++) { k[i + radius] = (float)Math.Exp(-0.5 * i * i / (sigmaCells * sigmaCells)); sum += k[i + radius]; }
         for (int i = 0; i < k.Length; i++) k[i] = (float)(k[i] / sum);
-        var tmp = new float[a.Length];
+        using var own = new Scratch();
+        var tmp = own.Floats(a.Length);
         for (int y = 0; y < height; y++)
             for (int x = 0; x < width; x++)
             {
@@ -158,13 +161,13 @@ public static class GroundFields
     }
 
     /// <summary>Lat/lon of each sub-sample of a page (row-major, (256 sub)^2), longitude unwrapped round the page centre.</summary>
-    public static (double[] Lat, double[] Lon) LatLon(PageKey key, int sub)
+    public static (double[] Lat, double[] Lon) LatLon(PageKey key, int sub, Scratch? scratch = null)
     {
         var us = AxisPositions(key.Level, key.X, sub);
         var vs = AxisPositions(key.Level, key.Y, sub);
         int n = us.Length;
-        var lat = new double[n * n];
-        var lon = new double[n * n];
+        var lat = scratch?.Doubles(n * n) ?? new double[n * n];
+        var lon = scratch?.Doubles(n * n) ?? new double[n * n];
         double ppe = key.PagesPerEdge;
         var (_, clon) = CubeMap.DirectionToLatLon(CubeMap.FaceUvToCubePoint(key.Face, (key.X + 0.5) / ppe, (key.Y + 0.5) / ppe));
         for (int j = 0; j < n; j++)
