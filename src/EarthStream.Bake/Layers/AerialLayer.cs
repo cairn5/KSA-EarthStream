@@ -256,6 +256,7 @@ public sealed class AerialLayer : IOnDemandLayer
 
     private async Task<RawPage?> RawCoreAsync(IAerialSource src, PageKey key, IBakeContext context, CancellationToken ct)
     {
+        if (src is AerialTiles tiles) return await tiles.RawAsync(key, context.Open, ct);
         var files = await src.FilesAsync(PageFootprint.LatLonBounds(key), ct);
         if (files.Count == 0) return null;
         var baker = Baker(context);

@@ -180,7 +180,7 @@ public sealed class RangeFetcher : IDisposable
         }
     }
 
-    private async Task<byte[]> AttemptAsync(string url, long offset, int length, CancellationToken shutdown)
+    private async Task<byte[]> AttemptAsync(string url, long offset, int length, CancellationToken shutdown, bool whole = false)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(shutdown);
         cts.CancelAfter(_o.RequestTimeout);
@@ -188,7 +188,7 @@ public sealed class RangeFetcher : IDisposable
 
         using var req = new HttpRequestMessage(HttpMethod.Get, url) { Version = HttpVersion.Version11, VersionPolicy = HttpVersionPolicy.RequestVersionOrLower };
         long last = offset + length - 1;
-        req.Headers.Range = new RangeHeaderValue(offset, last);
+        if (!whole) req.Headers.Range = new RangeHeaderValue(offset, last);
         using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
         int status = (int)resp.StatusCode;
 
@@ -196,6 +196,8 @@ public sealed class RangeFetcher : IDisposable
         if (status == 200) return await ReadFromFullBodyAsync(resp, url, offset, length, token).ConfigureAwait(false);
         if (status == 416)
         {
+            // Some servers refuse a range that ends past a small file, even from its first byte: ask for all of it.
+            if (offset == 0 && !whole && resp.Content.Headers.ContentRange?.Length is null or > 0) return await AttemptAsync(url, offset, length, shutdown, whole: true).ConfigureAwait(false);
             // Range starts at/after the end: learn the size from "bytes */total" and return nothing.
             if (resp.Content.Headers.ContentRange?.Length is long t) _lengths[url] = t;
             return [];

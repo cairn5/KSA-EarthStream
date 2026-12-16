@@ -166,7 +166,7 @@ public static class GapAerialTests
             Assert.True(files.All(f => f.Box.LatMin <= lat + 0.01 && f.Box.LatMax >= lat - 0.01), $"{site}: file boxes near the site");
         }
         // Finest first, newer first between equals; NAIP last.
-        var names = cat.Sources.Select(s => s.Name).ToList();
+        var names = cat.Sources.Where(s => s.Kind != "tiles").Select(s => s.Name).ToList();
         Assert.Equal("LinzHawkesBay2025", names[0]);
         Assert.True(names.IndexOf("EriMilton20241013d") < names.IndexOf("EriIan20221001c"), "Milton (2024) above Ian (2022)");
         Assert.Equal("naip", names[^1]);

@@ -12,15 +12,16 @@ public static partial class Recipe
     /// emptied for nothing. Only after comparing pages of both builds; any further change of the files gives a new number.
     /// <para>16 Dec: the stock height map read by pointer, no work beyond the photos' latitudes (30 pages of the three layers,
     /// 5 to 70 degrees north and south, identical).</para>
+    /// <para>16 Dec: photos of five European countries, where there were none (24 pages of six places in the US and New Zealand identical).</para>
     /// </summary>
-    private static readonly Dictionary<int, int> SameAs = new() { [1819016859] = 1005369299, [323175961] = 248882271, [2088263705] = 1576895132 };
+    private static readonly Dictionary<int, int> SameAs = new() { [1819016859] = 1005369299, [323175961] = 248882271, [2088263705] = 1576895132, [255161814] = 248882271 };
 
     private static readonly string[] Page = ["Bake/Bake/", "Bake/Geo/", "Bake/Tiff/", "Core/CubeMap", "Core/PageGeometry", "Core/PageKey", "Core/PageLayout", "Core/Packs/PackFormat"];
     private static readonly string[] Map = ["Bake/Maps/MapTiles", "Bake/Maps/PmTiles", "Bake/Maps/VectorTile"];
     private static readonly string[] Ground = ["Bake/Layers/Ladder", "Bake/Layers/StockSea", "Bake/Layers/WaterRule"];
 
     internal static readonly int Sentinel2 = Of([.. Page, .. Ground, "Bake/Layers/Sentinel2Layer", "Bake/Layers/EarthIndex"]);
-    internal static readonly int Aerial = Of([.. Page, .. Ground, "Bake/Layers/Sentinel2Layer", "Bake/Layers/EarthIndex", "Bake/Layers/Aerial"]);
+    internal static readonly int Aerial = Of([.. Page, .. Ground, "Bake/Layers/Sentinel2Layer", "Bake/Layers/EarthIndex", "Bake/Layers/Aerial", "Bake/Jpeg/"]);
     internal static readonly int Roads = Of([.. Page, .. Map, "Bake/Layers/RoadLayer"]);
     internal static readonly int StreetLights = Of([.. Page, .. Map, "Bake/Layers/RoadLayer", "Bake/Layers/StreetLightLayer"]);
     internal static readonly int TownLights = Of([.. Page, .. Map, "Bake/Layers/StreetLightLayer", "Bake/Layers/TownLightLayer"]);

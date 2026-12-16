@@ -102,6 +102,19 @@ public static class NetTests
         Assert.Equal(0, Wait(f2.Open(Url).ReadAsync(5000, 10)).Length);
     }
 
+    /// <summary>Austria's map service, 16 Dec: 416 for a range that ends past the file, even from byte 0.</summary>
+    [Test]
+    public static void NetAsksForTheWholeFileWhenARangeFromItsStartIsRefused()
+    {
+        var file = MakeFile(700);
+        var origin = new FakeOrigin(file, (_, request, _) => Task.FromResult<HttpResponseMessage?>(request.Headers.Range != null
+            ? new HttpResponseMessage(HttpStatusCode.RequestedRangeNotSatisfiable)
+            : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(file) }));
+        using var f = new RangeFetcher(Fast(), origin);
+        Assert.True(Wait(f.Open(Url).ReadAsync(0, 5000)).Span.SequenceEqual(file));
+        Assert.Equal(2, origin.Requests);
+    }
+
     [Test]
     public static void NetRejectsMismatchedContentRange()
     {

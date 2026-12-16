@@ -99,7 +99,8 @@ frameProbe = false
 # on-demand aerial layer, when it exists). gulf_landsat202507 always stays, under Sentinel-2, for its sea-bed fill.
 # Height layers always stay local.
 onDemandReplacesLocal = true
-# Fetch and bake aerial photos where published (NOAA, NAIP). Skipped with a log line if this build has no aerial layer.
+# Fetch and bake aerial photos where published: the US (NOAA, NAIP), and France, Spain, Switzerland, Austria and the
+# Netherlands from their own map services. Skipped with a log line if this build has no aerial layer.
 onDemandAerials = true
 # Roads and railways from OpenStreetMap (through Overture Maps, ODbL) painted into the ground (L13..L17, cache group
 # "maps") where no aerial photo shows them. Main roads from far off, then streets, then tracks and paths close up.
@@ -219,7 +220,7 @@ buildingsMaterials = true
 # the large ones out to 8 km or more, all of them within 2 km, with mapped heights where there are any and likely ones elsewhere.
 # The Starbase set above wins inside its own area, and launch pads stay clear.
 onDemandBuildings = true
-# true = their roofs show the aerial photo where there is one (US), from what is already in the cache. Up to about 60 MB of
+# true = their roofs show the aerial photo where there is one, from what is already in the cache. Up to about 60 MB of
 # video memory. Elsewhere, and when false, each roof has a plain colour.
 photoRoofs = true
 # MB of the game's mesh memory set aside at load for them (central Paris needs about this much).

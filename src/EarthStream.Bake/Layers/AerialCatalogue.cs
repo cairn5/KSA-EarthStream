@@ -331,6 +331,6 @@ public sealed class AerialCatalogue(IReadOnlyList<IAerialSource> sources, IReadO
 
     public IReadOnlyList<OverridePolygon> Overrides { get; } = overrides;
 
-    /// <summary>The generated projects (<see cref="AerialCatalogueData.Projects"/>), NAIP everywhere in the contiguous US, and the Starbase overrides.</summary>
-    public static AerialCatalogue CreateDefault() => new([.. AerialCatalogueData.Projects, new NaipStac()], AerialCatalogueData.Overrides);
+    /// <summary>The generated projects (<see cref="AerialCatalogueData.Projects"/>), NAIP everywhere in the contiguous US, the European map services, and the Starbase overrides.</summary>
+    public static AerialCatalogue CreateDefault() => new([.. AerialCatalogueData.Projects, new NaipStac(), .. AerialTiles.Services], AerialCatalogueData.Overrides);
 }
