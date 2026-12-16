@@ -78,7 +78,8 @@ public sealed class BareGround
             if (await BuiltUpAsync(north - y0 * step, west + x0 * step, step, w, h, open, ct) is { } built) Flatten(ground, built, w, h, reach);
         }
 
-        var window = new float[plan.WindowWidth * plan.WindowHeight * 3];
+        using var scratch = new Scratch();
+        var window = scratch.Floats(plan.WindowWidth * plan.WindowHeight * 3);
         for (int y = 0; y < plan.WindowHeight; y++)
             for (int x = 0; x < plan.WindowWidth; x++)
             {
@@ -176,7 +177,8 @@ public sealed class BareGround
                 int Y(double lat) => (int)Math.Floor((la + 3 - lat) * per);
                 int mx0 = Math.Clamp(X(west), 0, lv.Width - 1), mx1 = Math.Clamp(X(west + w * step), 0, lv.Width - 1);
                 int my0 = Math.Clamp(Y(north), 0, lv.Height - 1), my1 = Math.Clamp(Y(north - h * step), 0, lv.Height - 1);
-                var buf = await map.ReadWindowAsync(level, mx0, my0, mx1 - mx0 + 1, my1 - my0 + 1, ct);
+                using var scratch = new Scratch();
+                var buf = await map.ReadWindowAsync(level, mx0, my0, mx1 - mx0 + 1, my1 - my0 + 1, ct, scratch);
                 for (int y = 0; y < h; y++)
                 {
                     int my = Y(north - (y + 0.5) * step);

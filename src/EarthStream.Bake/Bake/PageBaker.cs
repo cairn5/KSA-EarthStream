@@ -320,7 +320,8 @@ public sealed class PageBaker : IDisposable
         if ((long)p.WindowWidth * p.WindowHeight > MaxWindowPixels)
             throw new InvalidOperationException($"{req.Name}: window {p.WindowWidth} x {p.WindowHeight} at level {p.Level} for {page.Key} is larger than {MaxWindowPixels} pixels");
 
-        var (window, any) = await ReadWindowAsync(raster, p, ct);
+        using var scratch = new Scratch();
+        var (window, any) = await ReadWindowAsync(raster, p, scratch, ct);
         if (!any) return new RasterResample(req, null, new RasterBakeInfo(req.Name, false, p, false), mapping, full.Width, full.Height);
         var lv = raster.Files[0].Levels[p.Level];
         var img = Resampler.Reproject(mapping, p, window, (double)lv.Width / full.Width, (double)lv.Height / full.Height);
@@ -407,10 +408,10 @@ public sealed class PageBaker : IDisposable
     /// The plan's window as premultiplied linear RGBA floats (zero outside the image): only the part inside the level is
     /// read, from each band file. A pixel is data when no channel equals nodata.
     /// </summary>
-    private static async Task<(float[] Window, bool Any)> ReadWindowAsync(OpenRaster r, BakePlan p, CancellationToken ct)
+    private static async Task<(float[] Window, bool Any)> ReadWindowAsync(OpenRaster r, BakePlan p, Scratch scratch, CancellationToken ct)
     {
         int ww = p.WindowWidth, wh = p.WindowHeight;
-        var outp = new float[ww * wh * 4];
+        var outp = scratch.Floats(ww * wh * 4);
         var lv0 = r.Files[0].Levels[p.Level];
         int x0 = Math.Max(p.ColLo, 0), y0 = Math.Max(p.RowLo, 0);
         int x1 = Math.Min(p.ColHi, lv0.Width), y1 = Math.Min(p.RowHi, lv0.Height);
@@ -418,7 +419,7 @@ public sealed class PageBaker : IDisposable
 
         var req = r.Request;
         var bufTasks = new Task<RasterBuffer>[r.Files.Length];
-        for (int i = 0; i < r.Files.Length; i++) bufTasks[i] = r.Files[i].ReadWindowAsync(p.Level, x0, y0, x1 - x0, y1 - y0, ct);
+        for (int i = 0; i < r.Files.Length; i++) bufTasks[i] = r.Files[i].ReadWindowAsync(p.Level, x0, y0, x1 - x0, y1 - y0, ct, scratch);
         var bufs = await Task.WhenAll(bufTasks);
 
         var src = new (RasterBuffer Buf, int Band, double? NoData)[3];

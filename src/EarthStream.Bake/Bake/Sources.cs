@@ -211,6 +211,12 @@ public sealed class SourceCatalogue(IReadOnlyList<IImagerySource> sources)
     public static SourceCatalogue Default { get; } = new([new Sentinel2MosaicSource(), new WorldCoverSource()]);
 
     /// <summary>The highest-priority source whose level range holds <paramref name="level"/>, or null.</summary>
-    public IImagerySource? ForLevel(int level) =>
-        Sources.Where(s => s.Info.CoversLevel(level)).OrderByDescending(s => s.Info.Priority).FirstOrDefault();
+    public IImagerySource? ForLevel(int level)
+    {
+        // Asked for every page the camera wants, many times a second: no query objects.
+        IImagerySource? best = null;
+        for (int i = 0; i < Sources.Count; i++)
+            if (Sources[i].Info.CoversLevel(level) && (best == null || Sources[i].Info.Priority > best.Info.Priority)) best = Sources[i];
+        return best;
+    }
 }

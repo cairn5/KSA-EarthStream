@@ -316,7 +316,8 @@ public sealed class DemDataFeather(TnmCatalogue catalogue, Func<string, IRangeSo
         for (int l = 1; l < cog.Levels.Count; l++)
             if (px * full.Width / cog.Levels[l].Width <= 32.0 + 1e-6) level = l;
         var lv = cog.Levels[level];
-        var raw = await cog.ReadWindowAsync(level, 0, 0, lv.Width, lv.Height);
+        using var scratch = new Scratch();
+        var raw = await cog.ReadWindowAsync(level, 0, 0, lv.Width, lv.Height, default, scratch);
         var v = raw.As<float>();
         var valid = new bool[lv.Width * lv.Height];
         for (int i = 0; i < valid.Length; i++) valid[i] = Usgs3depPageBaker.IsHeight(v[i]);
@@ -422,17 +423,18 @@ public sealed class Usgs3depPageBaker(TnmCatalogue catalogue, Func<string, IRang
         int x0 = Math.Max(plan.ColLo, 0), y0 = Math.Max(plan.RowLo, 0);
         int x1 = Math.Min(plan.ColLo + plan.WindowWidth, lv.Width), y1 = Math.Min(plan.RowLo + plan.WindowHeight, lv.Height);
         if (x0 >= x1 || y0 >= y1) return null;
-        var raw = await cog.ReadWindowAsync(plan.Level, x0, y0, x1 - x0, y1 - y0, ct);
-        var window = Channels(raw.As<float>(), x1 - x0, y1 - y0, x0 - plan.ColLo, y0 - plan.RowLo, plan, (float)centreOffset);
+        using var scratch = new Scratch();
+        var raw = await cog.ReadWindowAsync(plan.Level, x0, y0, x1 - x0, y1 - y0, ct, scratch);
+        var window = Channels(raw.As<float>(), x1 - x0, y1 - y0, x0 - plan.ColLo, y0 - plan.RowLo, plan, (float)centreOffset, scratch);
         if (window == null) return null;
         return Glo30PageBaker.Reproject(mapping, plan, window, (double)lv.Width / full.Width, (double)lv.Height / full.Height);
     }
 
     /// <summary>(height x land, land, data) per plan-window pixel from the part read (w x h at offset ox, oy in the window).</summary>
-    internal static float[]? Channels(ReadOnlySpan<float> v, int w, int h, int ox, int oy, BakePlan plan, float offset)
+    internal static float[]? Channels(ReadOnlySpan<float> v, int w, int h, int ox, int oy, BakePlan plan, float offset, Scratch? scratch = null)
     {
         int ww = plan.WindowWidth;
-        var outp = new float[ww * plan.WindowHeight * 3];
+        var outp = scratch?.Floats(ww * plan.WindowHeight * 3) ?? new float[ww * plan.WindowHeight * 3];
         bool any = false;
         for (int y = 0; y < h; y++)
         {

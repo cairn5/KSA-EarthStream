@@ -127,6 +127,9 @@ cacheMaxGB = 20.0
 blockCacheMaxGB = 2.0
 # Simultaneous HTTP range requests per cache group, 1..32. 24 fills a 40 Mbit/s line; 6 reached half of that.
 fetchConcurrency = 24
+# While baking, collect garbage at least this many milliseconds apart: many pauses of about 3 ms that fit inside a frame,
+# where .NET by itself makes one of 10 to 25 ms every second. 0 = leave it to .NET.
+gcPaceMs = 200
 # Pages in progress at once, 1..24. Most of that time is waiting for the network; the computing is shared by at most four
 # lowest-priority threads, whatever this says.
 bakeThreads = 12

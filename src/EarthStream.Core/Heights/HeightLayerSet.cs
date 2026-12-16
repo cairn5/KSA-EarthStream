@@ -127,13 +127,15 @@ public sealed class HeightLayerSet
 
     private HeightLayerSet(IReadOnlyList<HeightLayer> layers)
     {
-        Layers = layers;
+        Layers = All = [.. layers];
         HasDynamic = layers.Any(l => l.Dynamic != null);
         MinLevel = layers.Count == 0 ? ClipmapLayout.MinLevel : layers.Min(l => l.MinLevel);
         MaxLevel = layers.Count == 0 ? ClipmapLayout.MaxLevel : layers.Max(l => l.MaxLevel);
     }
 
     public IReadOnlyList<HeightLayer> Layers { get; }
+    /// <summary>The same as an array: going through it makes no object, and this is done for every height asked for.</summary>
+    internal HeightLayer[] All { get; }
     public int Count => Layers.Count;
 
     /// <summary>
@@ -220,7 +222,7 @@ public sealed class HeightLayerSet
     /// <summary>The winning layer at a face point, or -1. This is the quick reject: a few compares away from the layers.</summary>
     public int LayerAt(int face, double u, double v)
     {
-        foreach (var l in Layers)
+        foreach (var l in All)
             if (l.Contains(face, u, v)) return l.Index;
         return -1;
     }
@@ -231,7 +233,7 @@ public sealed class HeightLayerSet
     /// </summary>
     public int FinestLevel(int layer, int face, double u, double v)
     {
-        var l = Layers[layer];
+        var l = All[layer];
         if (l.Dynamic is { } dyn) return dyn.FinestPublished(face, u, v);   // changes as pages are published: no memo
         if (!l.Contains(face, u, v)) return -1;
         var deepest = PageKey.FromFaceUv(face, u, v, l.MaxLevel);
@@ -252,7 +254,7 @@ public sealed class HeightLayerSet
     {
         double u0 = double.MaxValue, v0 = double.MaxValue, u1 = double.MinValue, v1 = double.MinValue;
         bool any = false;
-        foreach (var l in Layers)
+        foreach (var l in All)
         {
             if (l.BoxUv(face) is not { } b) continue;
             any = true;

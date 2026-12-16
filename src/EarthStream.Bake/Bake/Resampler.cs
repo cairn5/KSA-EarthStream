@@ -124,7 +124,7 @@ public static class Resampler
     {
         const int size = PageLayout.PageSize;
         int sub = plan.Sub, ww = plan.WindowWidth, wh = plan.WindowHeight;
-        if (window.Length != ww * wh * 4) throw new ArgumentException("window does not match the plan", nameof(window));
+        if (window.Length < ww * wh * 4) throw new ArgumentException("window does not match the plan", nameof(window));
         var (i0, f) = PageMapping.SampleIndex(sub);
         var outp = new float[size * size * 4];
         var acc = new float[4];

@@ -140,8 +140,9 @@ public sealed class Glo30PageBaker
         if ((long)plan.WindowWidth * plan.WindowHeight > PageBaker.MaxWindowPixels)
             throw new InvalidOperationException($"{url}: window {plan.WindowWidth} x {plan.WindowHeight} at level {plan.Level} for {page.Key}");
         var lv = cog.Levels[plan.Level];
-        var raw = await cog.ReadWindowAsync(plan.Level, plan.ColLo, plan.RowLo, plan.WindowWidth, plan.WindowHeight, ct);
-        var window = Channels(raw, plan, lv);
+        using var scratch = new Scratch();
+        var raw = await cog.ReadWindowAsync(plan.Level, plan.ColLo, plan.RowLo, plan.WindowWidth, plan.WindowHeight, ct, scratch);
+        var window = Channels(raw, plan, lv, scratch);
         if (window == null) return null;
         return Reproject(mapping, plan, window, (double)lv.Width / full.Width, (double)lv.Height / full.Height);
     }
@@ -164,10 +165,10 @@ public sealed class Glo30PageBaker
     }
 
     /// <summary>(height x land, land, data) per window pixel; null when the window has no data pixel (outside the tile).</summary>
-    private static float[]? Channels(RasterBuffer raw, BakePlan plan, CogLevel lv)
+    private static float[]? Channels(RasterBuffer raw, BakePlan plan, CogLevel lv, Scratch scratch)
     {
         var v = raw.As<float>();
-        var outp = new float[v.Length * 3];
+        var outp = scratch.Floats(v.Length * 3);
         bool any = false;
         for (int y = 0; y < plan.WindowHeight; y++)
         {

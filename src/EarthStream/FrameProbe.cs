@@ -196,6 +196,7 @@ internal static class FrameProbe
 
     /// <summary>Write down what the collector did in every frame it held up for 8 ms or more (predictTelemetry).</summary>
     public static bool LogPauses { get; set; }
+    private static AllocationProbe? _allocations;
 
     private static string PauseText(double ms)
     {
@@ -265,6 +266,11 @@ internal static class FrameProbe
     {
         if (_frames == 0)
             return;
+        if (LogPauses)
+        {
+            if (_allocations == null) _allocations = new AllocationProbe();
+            else Log.Info("FrameProbe: objects made in 5 s: " + _allocations.Take());
+        }
         double seconds = (now - _windowStart) * TickMs / 1000.0;
         int n = Math.Min(_frames, MaxFrames);
         float[] sorted = FrameMs.AsSpan(0, n).ToArray();

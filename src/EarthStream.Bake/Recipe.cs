@@ -13,8 +13,15 @@ public static partial class Recipe
     /// <para>16 Dec: the stock height map read by pointer, no work beyond the photos' latitudes (30 pages of the three layers,
     /// 5 to 70 degrees north and south, identical).</para>
     /// <para>16 Dec: photos of five European countries, where there were none (24 pages of six places in the US and New Zealand identical).</para>
+    /// <para>16 Dec: borrowed work arrays (<see cref="Scratch"/>) and map tiles in flat arrays (66 pages of eight layers, 5 of them without data, and
+    /// 20 city tiles of five cities identical; the US lidar heights, off by default, could not be fetched that day).</para>
     /// </summary>
-    private static readonly Dictionary<int, int> SameAs = new() { [1819016859] = 1005369299, [323175961] = 248882271, [2088263705] = 1576895132, [255161814] = 248882271 };
+    private static readonly Dictionary<int, int> SameAs = new()
+    {
+        [1819016859] = 1005369299, [323175961] = 248882271, [2088263705] = 1576895132, [255161814] = 248882271,
+        [2029899093] = 1005369299, [1901472980] = 248882271, [511361323] = 505411730, [1431767771] = 1586751499,
+        [1976114700] = 145632535, [1193487731] = 1576895132, [1861680787] = 1214208608, [1534892293] = 1479347873,
+    };
 
     private static readonly string[] Page = ["Bake/Bake/", "Bake/Geo/", "Bake/Tiff/", "Core/CubeMap", "Core/PageGeometry", "Core/PageKey", "Core/PageLayout", "Core/Packs/PackFormat"];
     private static readonly string[] Map = ["Bake/Maps/MapTiles", "Bake/Maps/PmTiles", "Bake/Maps/VectorTile"];
