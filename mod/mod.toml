@@ -301,7 +301,7 @@ heightsDebugMarkers = false
 # onDemand = true. Close up (L9 and finer) it is the bare earth (GEDTM30), city centres cut down to their ground by one
 # general rule; the far view, the sea and the poles come from Copernicus GLO-30. The hand-baked Starbase heights still win
 # inside their coverage. A save loads onto the ground it was made on (earthstream-ground.txt beside it; none = no real ground).
-onDemandHeights = false
+onDemandHeights = true
 # A baked page does not replace stock ground within this many metres of a landed, splashed or low craft (below the
 # altitude that follows), so the ground never moves under a craft at rest; it switches once the craft has left.
 onDemandHeightsGuardM = 2000
