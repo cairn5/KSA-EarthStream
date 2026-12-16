@@ -96,6 +96,10 @@ internal static class HeightRuntime
     private static int _publishEpoch;
     private static readonly int[] StaleEpoch = new int[LevelCount];
     private static (int Level, int X, int Y) _composing = (-1, 0, 0);
+    /// <summary>The pages behind the last epochs, and the last epoch that is no longer complete in it.</summary>
+    private static readonly Queue<(int Epoch, PageKey Key)> Changed = new();
+    private const int ChangesKept = 4096;
+    private static int _forgotten = -1;
     private static bool _headerDirty;
     private static Thread? _composerThread;
     private static readonly AutoResetEvent Wake = new(false);
@@ -216,6 +220,7 @@ internal static class HeightRuntime
         HeightPipelines.Install(_harmony, build, File.ReadAllText(libraryPath));
         _harmony.Patch(preRender, prefix: new HarmonyMethod(typeof(HeightRuntime), nameof(OnPreRenderPrefix)));
         _harmony.Patch(solvers, prefix: new HarmonyMethod(typeof(HeightRuntime), nameof(ApplyVehicleSolversPrefix)));
+        MeshHoldPatch.Install(_harmony);
         if (OnDemandHeights.Layer != null)
             SavedGroundPatches.Install(_harmony);
         Installed = true;
@@ -834,22 +839,32 @@ internal static class HeightRuntime
     private static void ComposerLoop()
     {
         ClipmapComposer composer = _loaded!.Composer;
+        // What each level was last composed to (4 MB each), this thread's own: the next tile takes over all that has not changed.
+        var last = new (int Face, int Epoch, ComposedTile Tile)?[LevelCount];
         while (!_stopping && !_uploadsStopped)
         {
             Tile? job = null;
+            HashSet<PageKey>? changed = null;
             lock (WindowGate)
             {
                 if (_plan != null && FreeBuffers.Count > 0)
                 {
-                    for (int n = 0; n < LevelCount && job == null; n++)
+                    // First the windows the camera has moved on from, then those with new pages in them.
+                    for (int i = 0; i < 2 * LevelCount && job == null; i++)
                     {
+                        // New pages go into the finest windows first: ground that sharpened in a coarse one must not fall back as the camera comes near.
+                        int n = i < LevelCount ? i % LevelCount : 2 * LevelCount - 1 - i;
                         var want = Desired[n];
+                        if (i < LevelCount && GpuLevels[n].Valid && GpuLevels[n].X == want.X && GpuLevels[n].Y == want.Y)
+                            continue;
                         int level = ClipmapLayout.MinLevel + n;
                         if (!want.Wanted || (Applied[n].Done && Applied[n].X == want.X && Applied[n].Y == want.Y)
                             || Ready.Any(t => t.Level == level && t.OriginX == want.X && t.OriginY == want.Y && t.Face == _plan.WindowFace && t.Epoch >= StaleEpoch[n]))
                             continue;
                         job = new Tile { Level = level, Face = _plan.WindowFace, OriginX = want.X, OriginY = want.Y, Rgba = FreeBuffers.Pop(), Epoch = _publishEpoch };
                         _composing = (level, want.X, want.Y);
+                        if (last[n] is { } l && l.Face == job.Face && l.Epoch > _forgotten)
+                            changed = [.. Changed.Where(c => c.Epoch > l.Epoch && c.Key.Level <= level).Select(c => c.Key)];
                     }
                 }
             }
@@ -860,7 +875,12 @@ internal static class HeightRuntime
             }
             try
             {
-                job.Covered = composer.ComposeTile(job.Level, job.Face, job.OriginX, job.OriginY, job.Rgba, pinnedOnly: false);
+                int n = job.Level - ClipmapLayout.MinLevel;
+                ComposedTile? old = changed == null ? null : last[n]!.Value.Tile;
+                job.Covered = composer.ComposeTile(job.Level, job.Face, job.OriginX, job.OriginY, job.Rgba, pinnedOnly: false, old, changed);
+                byte[] keep = last[n]?.Tile.Rgba ?? new byte[ClipmapLayout.TileBytes];
+                job.Rgba.AsSpan(0, ClipmapLayout.TileBytes).CopyTo(keep);
+                last[n] = (job.Face, job.Epoch, new ComposedTile(job.OriginX, job.OriginY, job.Covered, keep));
             }
             catch (Exception ex)
             {
@@ -913,17 +933,22 @@ internal static class HeightRuntime
         }
     }
 
-    /// <summary>
-    /// 10.8, main thread: on-demand pages of <paramref name="fromLevel"/> and finer were published, so every window at
-    /// that level or finer is composed again (the old tile stays on the GPU until the new one arrives).
-    /// </summary>
-    internal static void MarkLevelsDirty(int fromLevel)
+    /// <summary>On-demand pages were published or taken back: the windows they lie in are composed again, where they lie.</summary>
+    internal static void PagesChanged(IReadOnlyList<PageKey> pages)
     {
         lock (WindowGate)
         {
             _publishEpoch++;
-            for (int n = Math.Max(0, fromLevel - ClipmapLayout.MinLevel); n < LevelCount; n++)
+            foreach (PageKey key in pages)
+                Changed.Enqueue((_publishEpoch, key));
+            while (Changed.Count > ChangesKept)
+                _forgotten = Changed.Dequeue().Epoch;
+            int face = _plan?.WindowFace ?? 0;
+            for (int n = 0; n < LevelCount; n++)
             {
+                var (x, y, _) = Desired[n];
+                if (!pages.Any(k => ClipmapWindows.Touches(k, face, ClipmapLayout.MinLevel + n, x, y, x + ClipmapLayout.TileSize, y + ClipmapLayout.TileSize)))
+                    continue;
                 StaleEpoch[n] = _publishEpoch;
                 Applied[n].Done = false;
             }

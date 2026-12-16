@@ -173,26 +173,6 @@ public static class SourcesTests
         Assert.Near(0.02 - (-0.030 - NavdEgmData.StarbaseM), NavdToKsa.OffsetM(25.76, -80.19), 0.05, "Miami");
     }
 
-    private const string TnmSample = """
-        {"total":3,"items":[
-        {"title":"USGS one meter x68y288 TX South B8 2018","publicationDate":"2020-03-30","downloadURL":"https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/TX_South_B8_2018/TIFF/USGS_one_meter_x68y288_TX_South_B8_2018.tif","boundingBox":{"minX":-97.2012157898,"maxX":-97.1026541425,"minY":25.936193408,"maxY":26.0278306251},"format":"GeoTIFF"},
-        {"title":"USGS 1 Meter 14 x68y288 TX_LowerRioGrande_D22","publicationDate":"2024-09-24","downloadURL":"https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/TX_LowerRioGrande_D22/TIFF/USGS_1M_14_x68y288_TX_LowerRioGrande_D22.tif","boundingBox":{"minX":-97.20253010599998,"maxX":-97.10126357499996,"minY":25.936248342000056,"maxY":26.027775727000062},"format":"GeoTIFF"},
-        {"title":"USGS 1 Meter 14 x68y289 TX_LowerRioGrande_D22","publicationDate":"2024-09-24","downloadURL":"https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/TX_LowerRioGrande_D22/TIFF/USGS_1M_14_x68y289_TX_LowerRioGrande_D22.tif","boundingBox":{"minX":-97.20115667799996,"maxX":-97.09980707599999,"minY":26.02649742500006,"maxY":26.118028695000078},"format":"GeoTIFF"},
-        {"title":"metadata","publicationDate":"2024-09-24","downloadURL":"https://prd-tnm.s3.amazonaws.com/x.xml","boundingBox":{"minX":0,"maxX":1,"minY":0,"maxY":1}}
-        ]}
-        """;
-
-    [Test]
-    public static void Usgs3depCatalogueParseAndSupersede()
-    {
-        var files = TnmCatalogue.Parse(TnmSample);
-        Assert.Equal(3, files.Count, "GeoTIFF items only");
-        var kept = TnmCatalogue.Supersede(files);
-        Assert.Equal(2, kept.Count, "the 2018 x68y288 tile lies inside the 2024 one");
-        Assert.True(kept.All(f => f.Date.Year == 2024));
-        Assert.True(TnmCatalogue.SearchUrl(259, -972).Contains("bbox=-97.2,25.9,-97.1,26", StringComparison.Ordinal), TnmCatalogue.SearchUrl(259, -972));
-    }
-
     [Test]
     public static void Usgs3depFlatSeaWaterRule()
     {
@@ -279,7 +259,7 @@ public static class SourcesTests
     {
         var replay = new RangeReplay(Path.Combine(Dir, "usgs3dep.esrec"));
         var ctx = new LayerTestContext(replay.Open);
-        var layer = new Usgs3depLayer(new TnmCatalogue(replay.GetAsync));
+        var layer = new Usgs3depLayer();
         foreach (var key in new[] { Scenario.Dep13, Scenario.Dep14 })
         {
             var p = layer.BakeAsync(key, ctx, default).GetAwaiter().GetResult();
@@ -291,6 +271,74 @@ public static class SourcesTests
             Assert.True(land is > 0.15 and < 20, "Starbase land heights are a few metres");
         }
         Assert.Equal(0, replay.Misses.Count, string.Join("; ", replay.Misses.Take(3)));
+    }
+
+    [Test]
+    public static void TheLidarListFindsTilesByTheirSquares()
+    {
+        var tiles = new LidarTiles(new StringReader("CA_New_D23\tM\t10\t2023\t71,384 72,384\nCA_Old_2013\to\t10\t2013\t71,384\nNV_West\tm\t11\t0\t5,384"));
+        Assert.Equal(4, tiles.Count);
+        var here = tiles.Files(new LatLonBox(34.62, 34.63, -120.62, -120.61));
+        Assert.Equal(2, here.Count);
+        Assert.Equal(LidarTiles.Root + "CA_New_D23/TIFF/USGS_1M_10_x71y384_CA_New_D23.tif", here[0].Url, "the newest first");
+        Assert.Equal(LidarTiles.Root + "CA_Old_2013/TIFF/USGS_one_meter_x71y384_CA_Old_2013.tif", here[1].Url);
+        Assert.True(here[0].Box.LatMin < 34.62 && here[0].Box.LatMax > 34.63, "its box holds the place");
+        Assert.False(tiles.Any(new LatLonBox(35.5, 35.6, -120.62, -120.61)), "nothing a degree north");
+        Assert.False(tiles.Any(new LatLonBox(-34.63, -34.62, -120.62, -120.61)), "nothing in the south");
+        Assert.False(tiles.Any(new LatLonBox(-60, 60, 100, 120)), "nothing in Asia");
+        // Every place in the mod's own list is found from its own middle.
+        Assert.True(LidarTiles.Shipped.Count > 100_000, "the list is in the build");
+        foreach (var (lat, lon) in new[] { (28.6083, -80.6041), (25.9967, -97.1573), (34.63, -120.61), (39.99, -105.30), (44.5, -70.0), (47.6, -122.3) })
+            Assert.True(LidarTiles.Shipped.Any(new LatLonBox(lat, lat + 1e-4, lon, lon + 1e-4)), $"{lat},{lon}");
+        Assert.False(LidarTiles.Shipped.Any(new LatLonBox(51.4, 51.5, -0.2, -0.1)), "not London");
+    }
+
+    /// <summary>Two faults of the real tiles (Vandenberg and Boulder came out empty): see make_lidar_fixtures.py.</summary>
+    [Test]
+    public static void AnOlderSurveyFillsWhatTheNewestLeavesOpen()
+    {
+        var files = new Dictionary<string, byte[]>();
+        foreach (string name in new[] { "new", "old" })
+        {
+            using var gz = new System.IO.Compression.GZipStream(File.OpenRead(Path.Combine(AppContext.BaseDirectory, "Fixtures", "lidar", name + ".gtif.gz")), System.IO.Compression.CompressionMode.Decompress);
+            using var all = new MemoryStream();
+            gz.CopyTo(all);
+            files[name] = all.ToArray();
+        }
+        var ctx = new LayerTestContext(url => new Bytes(url, files[url.Contains("CA_New", StringComparison.Ordinal) ? "new" : "old"]));
+        Usgs3depLayer Layer(string list) => new(new LidarTiles(new StringReader(list)), new FullCoverageRule());
+        const string New = "CA_New_D23\tM\t10\t2023\t71,384", Old = "CA_Old_2013\to\t10\t2013\t71,384";
+        var utm = Crs.FromEpsg(26910);
+        byte[] Page(Usgs3depLayer layer, double x, double y)
+        {
+            var (lat, lon) = utm.Inverse(x, y);
+            var page = layer.BakeAsync(LayerLiveTests.PageAt(15, lat, lon), ctx, default).GetAwaiter().GetResult();
+            Assert.True(page != null, $"a page at {x:F0}, {y:F0}");
+            return page!.Rgba;
+        }
+        void Is(byte[] rgba, float height, string what)
+        {
+            var (land, _, _) = HeightStats(rgba);
+            Assert.Near(height, land, 0.8, what); // the datum moves it by some decimetres
+            for (int t = 0; t < 256 * 256; t++)
+                if (HeightCodec.DecodeCoverage(HeightCodec.Read(rgba.AsSpan(t * 4, 4))) < 0.999) throw new InvalidOperationException($"{what}: not covered at {t}");
+        }
+        var both = Layer(New + "\n" + Old);
+        Is(Page(both, 712_000, 3_835_000), 50, "the newest where it has data");
+        Is(Page(both, 718_000, 3_835_000), 100, "the older one elsewhere");
+        Is(Page(Layer(Old), 712_000, 3_835_000), 100, "a tile whose smallest overview is empty");
+        // Across the newest survey's edge there is no hole.
+        var edge = Page(both, 715_000, 3_835_000);
+        for (int t = 0; t < 256 * 256; t++)
+            Assert.True(HeightCodec.DecodeCoverage(HeightCodec.Read(edge.AsSpan(t * 4, 4))) > 0.999);
+    }
+
+    private sealed class Bytes(string id, byte[] data) : IRangeSource
+    {
+        public string Id => id;
+        public long? Length => data.Length;
+        public ValueTask<ReadOnlyMemory<byte>> ReadAsync(long offset, int length, CancellationToken ct = default) =>
+            ValueTask.FromResult<ReadOnlyMemory<byte>>(data.AsMemory((int)offset, (int)Math.Min(length, data.Length - offset)));
     }
 
     private static (double LandMedian, int Water, int Covered) HeightStats(byte[] rgba)
@@ -314,9 +362,11 @@ public static class SourcesTests
     [Test]
     public static void SourcesRecordFixtures()
     {
-        if (Environment.GetEnvironmentVariable("ES_RECORD") != "sources") { Console.WriteLine("      ES_RECORD is not sources: skipped"); return; }
+        string? what = Environment.GetEnvironmentVariable("ES_RECORD"); // lidar: only those
+        if (what is not ("sources" or "lidar")) { Console.WriteLine("      ES_RECORD is not sources: skipped"); return; }
         Directory.CreateDirectory(SourceDir);
         using var fetcher = LayerLive.Fetcher();
+        if (what == "sources")
         {
             var rec = new RangeRecorder();
             var ctx = new LayerTestContext(u => rec.Wrap(u, fetcher.Open));
@@ -332,7 +382,7 @@ public static class SourcesTests
         {
             var rec = new RangeRecorder();
             var ctx = new LayerTestContext(u => rec.Wrap(u, fetcher.Open));
-            var layer = new Usgs3depLayer(new TnmCatalogue(rec.WrapGet(HttpGet.GetStringAsync)));
+            var layer = new Usgs3depLayer();
             foreach (var key in new[] { Scenario.Dep13, Scenario.Dep14 })
             {
                 var p = layer.BakeAsync(key, ctx, default).GetAwaiter().GetResult() ?? throw new InvalidOperationException($"{key}: no page");

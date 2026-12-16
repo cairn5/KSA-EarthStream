@@ -1,0 +1,234 @@
+{
+  "version": 1,
+  "scenarios": [
+    {
+      "name": "lidar",
+      "description": "US lidar ground: pads, cliffs, hills; a drop from high to low; a run.",
+      "sun": {
+        "elevationDeg": 25,
+        "phase": "morning",
+        "lat": 28.6083,
+        "lon": -80.6041,
+        "ifUnreachable": "noon",
+        "overshootToleranceDeg": 2
+      },
+      "timing": {
+        "settleFrames": 240
+      },
+      "logOnDemand": true,
+      "poses": [
+        {
+          "name": "lc39a-300m",
+          "lat": 28.6135,
+          "lon": -80.5995,
+          "alt": 300,
+          "heading": 218,
+          "pitch": -25,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "lc39a-60m",
+          "lat": 28.605,
+          "lon": -80.6045,
+          "alt": 60,
+          "heading": 0,
+          "pitch": -12,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "merritt-run",
+          "lat": 28.56,
+          "lon": -80.72,
+          "alt": 250,
+          "heading": 10,
+          "pitch": -20,
+          "waitOnDemandIdleSeconds": 240,
+          "sweep": {
+            "lat": 28.65,
+            "lon": -80.71,
+            "seconds": 25,
+            "budget": {
+              "p50Ms": 2,
+              "p99Ms": 5,
+              "maxMs": 30
+            }
+          }
+        },
+        {
+          "name": "boca-300m",
+          "lat": 25.99,
+          "lon": -97.18,
+          "alt": 300,
+          "heading": 100,
+          "pitch": -25,
+          "waitOnDemandIdleSeconds": 240
+        }
+      ]
+    },
+    {
+      "name": "lidar-canyon",
+      "description": "Grand Canyon in daylight, sun set there",
+      "sun": {
+        "elevationDeg": 26,
+        "phase": "morning",
+        "lat": 36.06,
+        "lon": -112.11,
+        "ifUnreachable": "noon",
+        "overshootToleranceDeg": 2
+      },
+      "timing": {
+        "settleFrames": 240
+      },
+      "logOnDemand": true,
+      "poses": [
+        {
+          "name": "canyon-rim",
+          "lat": 36.055,
+          "lon": -112.11,
+          "alt": 150,
+          "heading": 10,
+          "pitch": -15,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "canyon-mather",
+          "lat": 36.0615,
+          "lon": -112.107,
+          "alt": 120,
+          "heading": 50,
+          "pitch": -12,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "canyon-trail",
+          "lat": 36.072,
+          "lon": -112.125,
+          "alt": 150,
+          "heading": 30,
+          "pitch": -12,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "canyon-river",
+          "lat": 36.098,
+          "lon": -112.095,
+          "alt": 150,
+          "heading": 300,
+          "pitch": -5,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "canyon-3km",
+          "lat": 36.02,
+          "lon": -112.11,
+          "alt": 3000,
+          "heading": 0,
+          "pitch": -25,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "canyon-desertview",
+          "lat": 36.045,
+          "lon": -111.826,
+          "alt": 200,
+          "heading": 340,
+          "pitch": -12,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "canyon-run",
+          "lat": 36.07,
+          "lon": -112.16,
+          "alt": 400,
+          "heading": 70,
+          "pitch": -20,
+          "waitOnDemandIdleSeconds": 240,
+          "sweep": {
+            "lat": 36.1,
+            "lon": -112.04,
+            "seconds": 25,
+            "budget": {
+              "p50Ms": 2,
+              "p99Ms": 5,
+              "maxMs": 30
+            }
+          }
+        },
+        {
+          "name": "boulder-flatirons",
+          "lat": 39.988,
+          "lon": -105.275,
+          "alt": 300,
+          "heading": 255,
+          "pitch": -8,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "vandenberg-hills",
+          "lat": 34.6,
+          "lon": -120.62,
+          "alt": 300,
+          "heading": 20,
+          "pitch": -12,
+          "waitOnDemandIdleSeconds": 240
+        }
+      ]
+    },
+    {
+      "name": "lidar-canyon-run",
+      "description": "Grand Canyon in daylight, sun set there",
+      "sun": {
+        "elevationDeg": 26,
+        "phase": "morning",
+        "lat": 36.06,
+        "lon": -112.11,
+        "ifUnreachable": "noon",
+        "overshootToleranceDeg": 2
+      },
+      "timing": {
+        "settleFrames": 240
+      },
+      "logOnDemand": true,
+      "poses": [
+        {
+          "name": "canyon-run",
+          "lat": 36.07,
+          "lon": -112.16,
+          "alt": 400,
+          "heading": 70,
+          "pitch": -20,
+          "waitOnDemandIdleSeconds": 1,
+          "sweep": {
+            "lat": 36.1,
+            "lon": -112.04,
+            "seconds": 25,
+            "budget": {
+              "p50Ms": 2,
+              "p99Ms": 5,
+              "maxMs": 30
+            }
+          }
+        },
+        {
+          "name": "canyon-run-new",
+          "lat": 36.1,
+          "lon": -112.3,
+          "alt": 400,
+          "heading": 70,
+          "pitch": -20,
+          "waitOnDemandIdleSeconds": 1,
+          "sweep": {
+            "lat": 36.14,
+            "lon": -112.18,
+            "seconds": 25,
+            "budget": {
+              "p50Ms": 2,
+              "p99Ms": 5,
+              "maxMs": 30
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

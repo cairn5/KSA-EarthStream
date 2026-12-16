@@ -238,7 +238,7 @@ public sealed record EarthStreamConfig
 
     /// <summary>
     /// Section 10.9: USGS 3DEP 1 m lidar DEMs (bare earth) as a finer height layer over GLO-30 in the contiguous US,
-    /// L10..L15, found through the TNM Access API. Needs <see cref="OnDemandHeights"/>. Off by default.
+    /// L10..L15, found through the list of tiles that ships with the mod. Needs <see cref="OnDemandHeights"/>.
     /// </summary>
     public bool OnDemandHeights3dep { get; init; }
 

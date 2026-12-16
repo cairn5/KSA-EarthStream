@@ -198,7 +198,7 @@ internal sealed class RangeReplay
 /// <summary>Live setup for the opt-in tests: one shared fetcher with a persistent cache (so reruns cost no network).</summary>
 internal static class LayerLive
 {
-    public static string CacheRoot => Environment.GetEnvironmentVariable("ES_CACHE") ?? @"D:\KSAData\cache\bake10_7b";
+    public static string CacheRoot => Environment.GetEnvironmentVariable("ES_CACHE") ?? @"D:\KSAData\cache_test\bake10_7b";
 
     public static RangeFetcher Fetcher() => new(new RangeFetcherOptions { CacheRoot = CacheRoot, DiskCacheBytes = 8L << 30 });
 }

@@ -30,6 +30,8 @@ internal static class ClutterSelfTest
         string library = File.ReadAllText(libraryPath);
         string core = Path.Combine(options.KsaDir, "Content", "Core");
         Splices(core, library, check);
+        Fade(core, check);
+        Shadows(core, check);
         HookTargets(options, check);
         MaskAddressing(options, check);
         LayerStrength(options, check);
@@ -165,7 +167,37 @@ internal static class ClutterSelfTest
         }
     }
 
-    /// <summary>Both part shaders with the buildings' lights, in the variants the game builds.</summary>
+    /// <summary>The culling shader with the plants' fade, in the four variants BuildFrameResources compiles.</summary>
+    private static void Fade(string core, Action<bool, string> check)
+    {
+        string path = Path.GetFullPath(Path.Combine(core, ClutterFadePatch.CorePath)), stock = File.ReadAllText(path);
+        SpliceResult splice = ClutterFadePatch.Build(stock);
+        check(splice.Ok, "CullInstances.comp: the plants' fade anchors are each found exactly once" + (splice.Ok ? "" : ": " + string.Join("; ", splice.Errors)));
+        if (!splice.Ok) return;
+        foreach (string[] macros in new[] { Array.Empty<string>(), ["SHADOW_VIEW"], ["DISPLACED_INSTANCES"], ["SHADOW_VIEW", "DISPLACED_INSTANCES"] })
+        {
+            ShaderCompileResult was = GameShaderCompiler.CompileCompute(stock, path, false, macros), ours = GameShaderCompiler.CompileCompute(splice.Source!, path, false, macros);
+            check(was.Ok && ours.Ok, $"CullInstances.comp +{string.Join("+", macros)} compiles ({ours.SpirvBytes} bytes SPIR-V vs {was.SpirvBytes} stock)" + (ours.Ok ? "" : "\n" + ours.Messages));
+        }
+    }
+
+    /// <summary>The two shaders that draw a building's shadow while it comes in.</summary>
+    private static void Shadows(string core, Action<bool, string> check)
+    {
+        string path = Path.GetFullPath(Path.Combine(core, BuildingShadowPatch.VertexCorePath));
+        SpliceResult splice = BuildingShadowPatch.BuildVertex(File.ReadAllText(path));
+        check(splice.Ok, "ShadowPassNoPushCSM.vert: the shadow anchors are each found exactly once" + (splice.Ok ? "" : ": " + string.Join("; ", splice.Errors)));
+        if (!splice.Ok) return;
+        foreach (string[] macros in new[] { Array.Empty<string>(), ["ENABLE_DEFORMATION"] })
+        {
+            ShaderCompileResult vertex = GameShaderCompiler.CompileVertex(splice.Source!, path, false, macros);
+            check(vertex.Ok, $"spliced ShadowPassNoPushCSM.vert +{string.Join("+", macros)} compiles" + (vertex.Ok ? "" : "\n" + vertex.Messages));
+        }
+        ShaderCompileResult fragment = GameShaderCompiler.CompileFragment(BuildingShadowPatch.Fragment, path, false, []);
+        check(fragment.Ok, "the buildings' shadow fragment shader compiles" + (fragment.Ok ? "" : "\n" + fragment.Messages));
+    }
+
+    /// <summary>Both part shaders with the buildings' lights and fade, in the variants the game builds.</summary>
     public static void PartGlow(Options options, Action<bool, string> check)
     {
         foreach (PartGlowPatch.Target target in PartGlowPatch.Targets)

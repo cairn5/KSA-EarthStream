@@ -50,6 +50,12 @@ internal static class OnDemandHeights
     private const int Workers = 4;
     /// <summary>The camera wants levels whose texels are at least altitude / this.</summary>
     private const double AltitudePerTexel = 2000;
+    /// <summary>Buildings and plants wait for the ground down to this level (6.5 m); what finer ones change is a few decimetres.</summary>
+    private const int SettledLevel = 13;
+    /// <summary>Nothing waits longer than this for a page (a slow line, or none).</summary>
+    private static readonly TimeSpan SettleWait = TimeSpan.FromSeconds(15);
+    /// <summary>A camera that has moved this far since the last look wants its pages at once.</summary>
+    private const double JumpM = 3000;
     /// <summary>Offsets (m) round a guarded craft checked for full hand-baked coverage.</summary>
     private const double ShieldProbeM = 100;
 
@@ -59,6 +65,7 @@ internal static class OnDemandHeights
     /// <summary>Section 10.9: USGS 3DEP 1 m over GLO-30 in the US (onDemandHeights3dep); null when off.</summary>
     private static DynamicHeightLayer? _depLayer;
     private static Usgs3depLayer? _dep;
+    private static Task<LidarTiles>? _tiles;
     private static BakeScheduler? _scheduler;
     private static OnDemandCache? _cache;
     private static volatile bool _failed;
@@ -67,6 +74,12 @@ internal static class OnDemandHeights
     private static readonly HashSet<(string Layer, PageKey Key)> Pending = new();
     private static readonly List<PageReady> Ready = new();
     private static long _published, _held, _readyEvents;
+    /// <summary>What the camera last wanted down to <see cref="SettledLevel"/> (null = not known), and which of it is still on its way, since when.</summary>
+    private static HashSet<ulong>? _wanted;
+    private static Dictionary<ulong, long> _coming = new(), _late = new();
+    private static readonly HashSet<(string, PageKey)> HeldBack = new();
+    private static Vec3d _wantedFrom;
+    private static long _unknownSince;
     private static FieldInfo? _updateState;
 
     public static string Status { get; private set; } = "off";
@@ -98,6 +111,7 @@ internal static class OnDemandHeights
         if (config.OnDemandHeights3dep)
         {
             _depLayer = new DynamicHeightLayer(Usgs3depLayer.LayerName, Usgs3depLayer.DefaultMinLevel, Usgs3depLayer.DefaultMaxLevel, Usgs3depLayer.DefaultPriority, _ => null);
+            _tiles = Task.Run(() => LidarTiles.Shipped);
             Log.Info($"Heights: USGS 3DEP 1 m on demand (contiguous US) L{_depLayer.MinLevel}..L{_depLayer.MaxLevel} priority {_depLayer.Priority}, over GLO-30, under the hand-baked layers.");
         }
         Status = "waiting for the on-demand cache";
@@ -113,7 +127,7 @@ internal static class OnDemandHeights
         try
         {
             _frame++;
-            if (_scheduler == null && !TryAttach())
+            if (_scheduler == null && !TryAttach(body))
                 return;
             if (!OnDemandRuntime.Active)
             {
@@ -128,7 +142,9 @@ internal static class OnDemandHeights
                 if (r.HasData && Dynamics.Any(d => d.Name == r.Layer))
                     Pending.Add((r.Layer, r.Key));
             }
-            if (_frame % WantsEveryFrames == 0)
+            if (_wanted != null && (new Vec3d(cameraCcf.X, cameraCcf.Y, cameraCcf.Z) - _wantedFrom).Length > Math.Max(JumpM, 0.3 * (cameraCcf.Length() - body.MeanRadius)))
+                _wanted = null;
+            if (_wanted == null || _frame % WantsEveryFrames == 0)
                 UpdateWants(body, cameraCcf);
             if (_frame % PublishEveryFrames == 0 && Pending.Count > 0)
                 PublishBatch(field, body);
@@ -139,6 +155,35 @@ internal static class OnDemandHeights
         {
             Fail(ex);
         }
+    }
+
+    /// <summary>Nothing is being baked, and what has come is in use (or held back). For the scenario driver.</summary>
+    public static bool Idle => _layer == null || _failed || (_scheduler is { IsIdle: true } && _wanted != null && Pending.Count <= HeldBack.Count);
+
+    /// <summary>
+    /// False while real ground is on its way to a place near the camera: what is put there now would stand wrong in a moment. True
+    /// once it has come, and where none is to come, it is held back for a craft at rest, or it keeps everyone waiting. Main thread.
+    /// </summary>
+    public static bool Settled(Vec3d dir) => Settled(PageKey.FromDirection(dir, SettledLevel));
+
+    /// <inheritdoc cref="Settled(Vec3d)"/>
+    public static bool Settled(PageKey key)
+    {
+        if (_layer == null || _failed)
+            return true;
+        if (_wanted is not { } wanted)
+        {
+            if (_unknownSince == 0) _unknownSince = System.Diagnostics.Stopwatch.GetTimestamp();
+            return System.Diagnostics.Stopwatch.GetElapsedTime(_unknownSince) > SettleWait;
+        }
+        for (int level = key.Level; level >= _layer.MinLevel; level--)
+        {
+            ulong k = key.AncestorAt(level).Value;
+            if (!wanted.Contains(k)) continue;
+            if (_coming.ContainsKey(k)) return false;
+            if (level <= _layer.MaxLevel) return true; // coarser ground does not show through
+        }
+        return true;
     }
 
     public static string StatusLine()
@@ -173,11 +218,18 @@ internal static class OnDemandHeights
 
     // ---- attach ----
 
-    private static bool TryAttach()
+    private static bool TryAttach(Celestial body)
     {
         OnDemandCache? cache = OnDemandRuntime.Cache;
         if (cache == null || !OnDemandRuntime.Active)
             return false;
+        if (_depLayer != null && !_tiles!.IsCompletedSuccessfully)
+        {
+            if (!_tiles.IsFaulted)
+                return false; // the list is being read
+            Log.Warning($"Heights: the list of lidar tiles cannot be read, so there is no 3DEP this session: {_tiles.Exception?.InnerException?.Message}");
+            (_depLayer, _tiles) = (null, null);
+        }
         var glo = new Glo30Layer();
         var dep = _depLayer != null ? new Usgs3depLayer() : null;
         IOnDemandLayer[] bakeLayers = dep != null ? [glo, dep] : [glo];
@@ -199,12 +251,15 @@ internal static class OnDemandHeights
         if (dep != null && _depLayer != null)
         {
             int depVersion = dep.BakeVersion;
+            PadGround[] pads = [.. body.BodyTemplate.Locations.Where(l => l.ShowGroundMarker && l.GetStaticObject() != null)
+                .Select(l => PadGround.At(new Vec3d(l.ForwardCcf.X, l.ForwardCcf.Y, l.ForwardCcf.Z).Normalized(), l.GetStaticObject()!.FootprintRadius))];
             _depLayer.Loader = key =>
             {
                 if (pages.TryGet(Usgs3depLayer.LayerName, key, depVersion, out CachedPage page) != PageCacheStatus.Hit)
                     return null;
                 var rgba = new byte[PageLayout.PageBytes];
                 PackFormat.DecodeBlob(page.Blob, page.IsConstant, rgba);
+                PadGround.Apply(pads, key, rgba);
                 return rgba;
             };
             Log.Info($"Heights: 3DEP on demand attached. {dep.Attribution}.");
@@ -280,16 +335,22 @@ internal static class OnDemandHeights
         var list = new List<(PageKey, PagePriority)>(wants.Count);
         PageCache pages = _cache!.Pages;
         var baked = new List<(string, PageKey)>();
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        var wanted = new HashSet<ulong>();
+        var coming = new Dictionary<ulong, long>();
+        var late = new Dictionary<ulong, long>();
         foreach (var (k, error) in wants)
         {
             var key = PageKey.FromValue(k);
-            bool bake = false;
+            bool bake = false, waits = false;
             foreach (DynamicHeightLayer d in Dynamics)
             {
                 if (key.Level < d.MinLevel || key.Level > d.MaxLevel || d.IsPublished(key))
                     continue;
-                if (!pages.TryContains(d.Name, key, out bool cached))
+                IOnDemandLayer source = d == _layer ? _glo! : _dep!;
+                if (!pages.TryKnown(d.Name, key, source.BakeVersion, d.MinLevel, out bool cached, out bool noData))
                     return; // a bake thread holds the index: the next round asks again
+                waits |= key.Level <= SettledLevel && !noData && !HeldBack.Contains((d.Name, key)) && (cached || source.MayCover(key));
                 if (cached)
                     baked.Add((d.Name, key));   // baked earlier (this session or before): publish, no bake
                 else
@@ -297,7 +358,20 @@ internal static class OnDemandHeights
             }
             if (bake)
                 list.Add((key, PagePriority.Now(key.Level, error)));
+            if (key.Level > SettledLevel)
+                continue;
+            wanted.Add(k);
+            if (!waits)
+                continue;
+            long since = _coming.TryGetValue(k, out long first) || _late.TryGetValue(k, out first) ? first : now;
+            if (System.Diagnostics.Stopwatch.GetElapsedTime(since, now) < SettleWait)
+                coming[k] = since;
+            else
+                late[k] = since;
         }
+        (_wanted, _coming, _late) = (wanted, coming, late);
+        _wantedFrom = new Vec3d(cameraCcf.X, cameraCcf.Y, cameraCcf.Z);
+        _unknownSince = 0;
         Pending.UnionWith(baked);
         int face = CubeMap.DirectionToFaceUv(cameraDir, out double u, out double v);
         _scheduler!.PostCameraWants(list, (face, u, v));
@@ -348,12 +422,16 @@ internal static class OnDemandHeights
 
         var publish = new List<(string Layer, PageKey Key)>();
         int held = 0;
+        HeldBack.Clear();
         foreach (var (layerName, key) in Pending.OrderBy(k => k.Key.Level))
         {
             if (publish.Count >= MaxPublishPerBatch)
                 break;
             if (Near(key, guards, guard))
+            {
                 held++;
+                HeldBack.Add((layerName, key));
+            }
             else
                 publish.Add((layerName, key));
         }
@@ -368,7 +446,7 @@ internal static class OnDemandHeights
         if (added.Count == 0)
             return;
         _published += added.Count;
-        HeightRuntime.MarkLevelsDirty(added.Min(k => k.Level));
+        HeightRuntime.PagesChanged(added);
         FlushTerrainTiles(others, added);
         if (VtRuntime.Nadir is { Face: >= 0 } nadir)
         {
@@ -423,7 +501,11 @@ internal static class OnDemandHeights
     public static string RestoreGround(HeightField field, Celestial body, IReadOnlyList<(string Layer, PageKey Key)> saved)
     {
         if (_scheduler == null && !_failed)
-            TryAttach();
+        {
+            if (_tiles != null)
+                ((IAsyncResult)_tiles).AsyncWaitHandle.WaitOne(5000); // under the loading screen, and done long before
+            TryAttach(body);
+        }
         List<Vec3d> guards = Guards(field, body);
         double guard = _config.OnDemandHeightsGuardM / body.MeanRadius;
         var changed = new List<PageKey>();
@@ -446,7 +528,7 @@ internal static class OnDemandHeights
         }
         if (changed.Count > 0)
         {
-            HeightRuntime.MarkLevelsDirty(changed.Min(k => k.Level));
+            HeightRuntime.PagesChanged(changed);
             _updateState ??= AccessTools.DeclaredField(typeof(Vehicle), "_threadWorkerUpdateState");
             foreach (Vehicle vehicle in Universe.CurrentSystem!.All.OfType<Vehicle>())
                 ((_updateState?.GetValue(vehicle) as VehicleUpdateState)?.Bubble)?.TerrainGrid.Invalidate();

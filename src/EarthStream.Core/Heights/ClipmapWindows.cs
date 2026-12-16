@@ -81,6 +81,19 @@ public static class ClipmapWindows
         return plan;
     }
 
+    /// <summary>
+    /// True when a page decides texels [x0, x1) x [y0, y1) of a level's grid: itself, or stretched over finer levels (its edge reaches a texel
+    /// into its neighbours). A window over the face's edge also shows other faces: those pages count as touching it.
+    /// </summary>
+    public static bool Touches(PageKey page, int face, int level, int x0, int y0, int x1, int y1)
+    {
+        if (page.Level > level) return false;
+        long edge = HeightLevelMath.FaceTexels(level);
+        if (page.Face != face) return x0 < 0 || y0 < 0 || x1 > edge || y1 > edge;
+        long width = (long)PageLayout.PayloadSize << (level - page.Level), reach = 1L << (level - page.Level);
+        return x1 > page.X * width - reach && x0 < (page.X + 1) * width + reach && y1 > page.Y * width - reach && y0 < (page.Y + 1) * width + reach;
+    }
+
     /// <summary>Origin whose window centre is the nearest multiple-of-128 position to <paramref name="centre"/>.</summary>
     public static int SnapOrigin(double centre) => checked((int)(Math.Round((centre - HalfTile) / Snap, MidpointRounding.AwayFromZero) * Snap));
 }

@@ -507,7 +507,7 @@ internal static class OnDemandRuntime
             string c = command.Trim();
             if (c.Equals("status", StringComparison.OrdinalIgnoreCase)) return StatusLine();
             if (c.Equals("idle", StringComparison.OrdinalIgnoreCase))
-                return (_scheduler == null || !_active || (_scheduler.IsIdle && (Clutter.VegetationRuntime.Scheduler?.IsIdle ?? true) && Buildings.CityRuntime.Idle && Night.NightRuntime.Idle && _deleting == null && !_flushRequested)) ? "true" : "false";
+                return (_scheduler == null || !_active || (_scheduler.IsIdle && (Clutter.VegetationRuntime.Scheduler?.IsIdle ?? true) && Buildings.CityRuntime.Idle && Night.NightRuntime.Idle && Heights.OnDemandHeights.Idle && _deleting == null && !_flushRequested)) ? "true" : "false";
             if (c.StartsWith("delete:", StringComparison.OrdinalIgnoreCase))
             {
                 string g = c["delete:".Length..].Trim();

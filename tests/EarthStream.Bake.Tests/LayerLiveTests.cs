@@ -14,7 +14,7 @@ namespace EarthStream.Bake.Tests;
 /// <item>ES_PREVIEW=1: <see cref="LayerPreviews"/> bakes the preview areas and writes raw pages under
 /// D:\KSAData\previews\bake10_7b\raw for tools/baker/layer_previews.py to stitch.</item>
 /// </list>
-/// Both use one persistent fetcher cache (ES_CACHE, default D:\KSAData\cache\bake10_7b), so a rerun costs no network.
+/// Both use one persistent fetcher cache (ES_CACHE, default D:\KSAData\cache_test\bake10_7b), so a rerun costs no network.
 /// </summary>
 public static class LayerLiveTests
 {

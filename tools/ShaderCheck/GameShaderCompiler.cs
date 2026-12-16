@@ -26,6 +26,9 @@ internal static class GameShaderCompiler
     public static ShaderCompileResult CompileFragment(string source, string debugName, bool rayQueries, params string[] macros) =>
         Compile(source, debugName, rayQueries, ShaderKind.FragmentShader, [.. macros.Select(m => (m, ""))]);
 
+    public static ShaderCompileResult CompileVertex(string source, string debugName, bool rayQueries, params string[] macros) =>
+        Compile(source, debugName, rayQueries, ShaderKind.VertexShader, [.. macros.Select(m => (m, ""))]);
+
     /// <summary>A compute shader with extra macros (e.g. SNAP_TO_MESH), as ComputePipelineWrapper.BuildPipeline compiles it.</summary>
     public static ShaderCompileResult CompileCompute(string source, string debugName, bool rayQueries, params string[] macros) =>
         Compile(source, debugName, rayQueries, ShaderKind.ComputeShader, [.. macros.Select(m => (m, ""))]);

@@ -422,6 +422,23 @@ public sealed partial class PageCache
         }
     }
 
+    /// <summary>As <see cref="TryContains"/>, and whether <see cref="IsNoDataAtOrAbove"/> holds.</summary>
+    public bool TryKnown(string layer, PageKey key, int bakeVersion, int minLevel, out bool cached, out bool noData)
+    {
+        cached = noData = false;
+        if (!Monitor.TryEnter(_gate)) return false;
+        try
+        {
+            cached = _layers.TryGetValue(layer, out var l) && l.Pages.ContainsKey(key.Value);
+            noData = !cached && IsNoDataAtOrAbove(layer, key, bakeVersion, minLevel);
+            return true;
+        }
+        finally
+        {
+            Monitor.Exit(_gate);
+        }
+    }
+
     public PageCacheLayerStats Stats(string layer)
     {
         lock (_gate)

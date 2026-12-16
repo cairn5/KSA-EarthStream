@@ -44,8 +44,8 @@ internal static class CityRuntime
     private const double PlainFromM = 5500, FullWithinM = 4500;
     private const int PlanEveryFrames = 12, MaxBuilds = 2, Slots = 512;
     private const double PadMarginM = 5;
-    /// <summary>A new block comes up out of the ground in this time: the part shader has nothing to fade with.</summary>
-    private const double RiseSeconds = 1.2;
+    /// <summary>A new block dissolves in over this time, or rises out of the ground when the part shader is not ours.</summary>
+    private const double FadeSeconds = 0.8, RiseSeconds = 1.2;
     private static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(20), TerrainAfter = TimeSpan.FromSeconds(2), FullFor = TimeSpan.FromSeconds(5);
 
     private readonly record struct Key(int X, int Y, int Quarter); // as CityGrid.Select, or PropKinds
@@ -82,6 +82,8 @@ internal static class CityRuntime
         public bool Far;                      // the plain version is enough at this distance
         public float? Light;                  // NASA's light here, 0..1
         public long NotBefore;
+        public bool Grounded;                 // the ground under it has come (once true, it stays)
+        public Task? Fetch;                   // its map tile, fetched while the ground is on its way
         public int Waited;                    // cars: turns without the ground photo
     }
 
@@ -139,7 +141,8 @@ internal static class CityRuntime
         _harmony = new Harmony(HarmonyId);
         _harmony.Patch(bind, prefix: new HarmonyMethod(typeof(CityRuntime), nameof(BindPrefix)));
         _harmony.Patch(update, postfix: new HarmonyMethod(typeof(CityRuntime), nameof(UpdateRenderDataPostfix)));
-        if (config.BuildingLights && Night.NightRuntime.Wanted(config)) Shader.PartGlowHook.Install(_harmony);
+        Shader.PartGlowHook.Install(_harmony);
+        Shader.BuildingShadowHook.Install(_harmony);
         Installed = true;
         Status = "waiting for the game's mesh bind";
     }
@@ -230,20 +233,22 @@ internal static class CityRuntime
                 if (camera.IsSphereOutsideFov(ego, shown.Radius)) continue;
             }
             SurfaceFrame frame = shown.Frame;
-            double risen = Stopwatch.GetElapsedTime(b.Since, now).TotalSeconds / RiseSeconds;
-            if (risen < 1) frame = frame with { OriginCcf = frame.OriginCcf - frame.Up * (shown.HeightM * Math.Pow(1 - Math.Max(0, risen), 3)) };
+            double shownS = Stopwatch.GetElapsedTime(b.Since, now).TotalSeconds, risen = shownS / RiseSeconds;
+            bool fades = Shader.PartGlowHook.On;
+            int fade = fades ? Shader.PartGlowPatch.Faded(shownS / FadeSeconds) : 0;
+            if (!fades && risen < 1) frame = frame with { OriginCcf = frame.OriginCcf - frame.Up * (shown.HeightM * Math.Pow(1 - Math.Max(0, risen), 3)) };
             float4x4 model = BuildingRuntime.ModelMatrix(body, camera, ccf2Cce, frame);
             bool lit = Lit(b.Key, shown.Frame.Up);
             if (lit) b.Light ??= Night.NightRuntime.LightAt(b.Centre);
             uint street = (uint)(255 * Math.Clamp((b.Light ?? 0) * Night.NightRuntime.Gain, 0, 1));
             shown.Mesh.Model.AddInstance(new PartModel.PerInstanceData
             {
-                ModelMatrix = model, StateBitFlag = lit ? Shader.PartGlowPatch.StateBit : NoGlow, EmissiveColor = street * 0x01010101u,
+                ModelMatrix = model, StateBitFlag = (lit ? Shader.PartGlowPatch.StateBit : NoGlow) | fade, EmissiveColor = street * 0x01010101u,
             }, viewport, frameIndex);
             if (shown.Mesh.Roofs is { } roofs && RoofTextures.Handle(b.Key.X, b.Key.Y) is >= 0 and var photo)
             {
                 shown.Mesh.RoofTexture = photo;
-                roofs.AddInstance(new PartModel.PerInstanceData { ModelMatrix = model, StateBitFlag = NoGlow }, viewport, frameIndex);
+                roofs.AddInstance(new PartModel.PerInstanceData { ModelMatrix = model, StateBitFlag = NoGlow | fade }, viewport, frameIndex);
             }
             drawn++;
         }
@@ -361,6 +366,19 @@ internal static class CityRuntime
         }
     }
 
+    /// <summary>Buildings stand on the ground of the moment they are made: no new ones while it is still on its way under them.</summary>
+    private static bool GroundHasCome(Block b)
+    {
+        double size = b.Key.Quarter < 0 ? 0.45 : 0.22; // from the middle nearly to the corners, in tiles
+        var (x, y) = CityGrid.Position(b.Centre.Lat, b.Centre.Lon);
+        for (int i = 0; i < 5; i++)
+        {
+            LatLon at = i == 4 ? b.Centre : CityGrid.At(x + ((i & 1) == 0 ? -size : size), y + (i < 2 ? -size : size));
+            if (!Heights.OnDemandHeights.Settled(SurfaceFrame.DirCcf(at.Lat, at.Lon))) return false;
+        }
+        return true;
+    }
+
     private static long Later(TimeSpan t) => Stopwatch.GetTimestamp() + (long)(t.TotalSeconds * Stopwatch.Frequency);
 
     /// <summary>Takes finished meshes and starts new builds, nearest for their range first.</summary>
@@ -441,6 +459,26 @@ internal static class CityRuntime
             if (building >= MaxBuilds) break;
             if (!b.Wanted) continue;
             if ((b.Shown != null && !b.Stale) || b.Coming != null || b.Built != null || b.Task != null || b.Empty || b.NotBefore > now) continue;
+            if (!b.Grounded && !(b.Grounded = GroundHasCome(b)))
+            {
+                if (b.Fetch == null && _order.Count(o => o.Fetch is { IsCompleted: false }) < MaxBuilds)
+                {
+                    OnDemandCache cache = OnDemandRuntime.Cache!;
+                    Key key = b.Key;
+                    b.Fetch = BakeThreads.Shared.Front.Run(async () =>
+                    {
+                        try
+                        {
+                            await _tiles!.BuildingsAsync(key.X, key.Y, url => cache.OpenSource(MapTiles.CacheGroup, url), CancellationToken.None);
+                        }
+                        catch (Exception)
+                        {
+                            // The build that follows asks again, and says what is wrong.
+                        }
+                    });
+                }
+                continue;
+            }
             b.Task = PropKinds.Is(b.Key.Quarter) ? StartProps(body, b.Key, b.Centre, _pads, b.Far) : Start(body, b.Key, b.Centre, _pads, b.Far);
             building++;
         }

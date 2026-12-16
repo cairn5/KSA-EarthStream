@@ -80,6 +80,10 @@ try {
         $enabled += $id
         Write-Host "Deployed $dir -> $full\mods\$id"
     }
+    # Test flights keep their own page cache: a differing build drops pages from the one the game plays with.
+    if ($enabled -contains 'EarthStream' -and -not $pairs.Contains('cacheRoot') -and (Test-Path 'D:\KSAData')) {
+        $pairs['cacheRoot'] = ConvertTo-EsTomlValue 'D:\KSAData\cache_test'
+    }
     if ($pairs.Count -gt 0) {
         if ($enabled -notcontains 'EarthStream') { throw "-SafeMode / -Set need the EarthStream mod (.\mod) among -ModDir." }
         $toml = Join-Path $full 'mods\EarthStream\mod.toml'

@@ -20,7 +20,8 @@ namespace EarthStream.Clutter;
 /// </summary>
 /// <remarks>
 /// Where a page is still on its way nothing grows, so plants come up once and in their places: the game's own used to stand
-/// there first and then jump. Pages that turn out to have no data get the game's plants.
+/// there first and then jump. Pages that turn out to have no data get the game's plants. The same goes for a page whose ground is
+/// still on its way (<see cref="Heights.OnDemandHeights.Settled(PageKey)"/>), unless its plants are up already.
 /// Bakes run on this class's own <see cref="BakeScheduler"/> (two workers) over the on-demand cache, as the elevation
 /// tier does, so the imagery scheduler's camera and lookahead wants never drop them. A window change that reaches into an
 /// ecotype's range regenerates that ecotype, so updates are rationed: the window recentres only when the nadir has moved
@@ -53,6 +54,7 @@ internal static class VegetationRuntime
     private static HashSet<PageKey> _shownPages = [];      // the pages with data in _shown
     private static HashSet<PageKey> _shownBare = [];       // the pages in _shown that are kept empty, on their way
     private static readonly HashSet<PageKey> NoData = [];
+    private static PageKey[] _held = [];                   // pages of the last compose that wait for their ground
     private static bool _first;                           // a window far from the one shown: say at once where nothing is known
     private static byte[]? _pixels;                       // the window's texels, reused (23 MB); owned by the compose, then by the upload
     private static bool _dirty;                           // pages of _plan arrived since the last compose
@@ -176,6 +178,12 @@ internal static class VegetationRuntime
             _dirtySince = Stopwatch.GetTimestamp();
         }
 
+        if (!_dirty && _compose == null && _held.Length > 0 && _statusFrame % 15 == 0 && _held.Any(Heights.OnDemandHeights.Settled))
+        {
+            _dirty = true;
+            _dirtySince = Stopwatch.GetTimestamp();
+        }
+
         // Compose when the window's bakes have settled, or it has waited long enough, rationed.
         if (_dirty && _compose == null && _plan is { } plan2)
         {
@@ -185,6 +193,8 @@ internal static class VegetationRuntime
             bool rested = _lastApply == 0 || Stopwatch.GetElapsedTime(_lastApply, now) >= MinInterval;
             if ((_first || (settled || waited) && rested) && ClutterRuntime.Enabled && ClutterRuntime.HasGpu && !ClutterRuntime.VegetationBusy)
             {
+                HashSet<PageKey> held = [.. plan2.Keys().Where(k => !_shownPages.Contains(k) && !Heights.OnDemandHeights.Settled(k))];
+                _held = [.. held];
                 _dirty = _first; // once more when there is something to show
                 _dirtySince = now;
                 _first = false;
@@ -195,7 +205,8 @@ internal static class VegetationRuntime
                 {
                     var bare = new HashSet<PageKey>();
                     var (mask, present) = VegetationWindow.Compose(pages, plan2, pixels,
-                        bare: key => !settled && !none.Contains(key) && bare.Add(key));
+                        bare: key => !settled && !none.Contains(key) && bare.Add(key),
+                        hold: key => held.Contains(key) && bare.Add(key));
                     return (mask, present, bare, plan2);
                 });
             }
