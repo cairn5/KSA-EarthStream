@@ -258,8 +258,8 @@ def mesh_name(key: str, lod: int, prefix: str = "EarthStream_SB_") -> str:
     return name
 
 
-def template_key(key: str, lod: int) -> str:
-    return "EarthStream.SB." + key.replace("/", "_") + f".L{lod}"
+def template_key(key: str, lod: int, namespace: str = "SB") -> str:
+    return f"EarthStream.{namespace}." + key.replace("/", "_") + f".L{lod}"
 
 
 def bounding_radius(positions: np.ndarray) -> float:

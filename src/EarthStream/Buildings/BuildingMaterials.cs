@@ -6,7 +6,7 @@ using KSA;
 namespace EarthStream.Buildings;
 
 /// <summary>
-/// M7b: the Starbase site atlas (research 06 §5.3) as the buildings' material, registered from code before
+/// M7b: each site atlas (research 06 §5.3) as the buildings' material, registered from code before
 /// <c>ModLibrary.Bind</c>, with the plain M7a material as the fall-back.
 /// </summary>
 /// <remarks>
@@ -22,13 +22,13 @@ namespace EarthStream.Buildings;
 /// bad file never reaches <c>Bind</c>. If a texture is still not bound when the first building is drawn, the
 /// material's three references are switched back to the default textures.</para>
 /// </remarks>
-internal static class BuildingMaterials
+internal sealed class BuildingMaterials
 {
-    public static string Status { get; private set; } = "default (M7a)";
+    public string Status { get; private set; } = "default (M7a)";
 
-    private static PbrMaterialReference? _material;
-    private static TextureReference? _fallbackDiffuse, _fallbackNormal, _fallbackPbr;
-    private static bool _verified;
+    private PbrMaterialReference? _material;
+    private TextureReference? _fallbackDiffuse, _fallbackNormal, _fallbackPbr;
+    private bool _verified;
 
     private static readonly string[] Planes = ["diffuse", "normal", "aoRoughMetal"];
 
@@ -36,7 +36,7 @@ internal static class BuildingMaterials
     /// The site-atlas material for the set in <paramref name="setDir"/>, or null (the caller keeps
     /// <paramref name="fallback"/>). Called from the <c>ModLibrary.Bind</c> prefix.
     /// </summary>
-    public static PbrMaterialReference? TryMake(string setDir, string materialId, PbrMaterialReference fallback)
+    public PbrMaterialReference? TryMake(string setDir, string materialId, PbrMaterialReference fallback)
     {
         _material = null;
         _verified = false;
@@ -138,7 +138,7 @@ internal static class BuildingMaterials
     /// Once, before the first building is drawn: every atlas texture must have been bound by <c>ModLibrary.Bind</c>;
     /// if one is not, the material goes back to the default textures for the session.
     /// </summary>
-    public static void VerifyBound()
+    public void VerifyBound()
     {
         if (_verified)
             return;

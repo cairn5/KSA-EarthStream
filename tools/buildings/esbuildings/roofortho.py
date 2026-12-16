@@ -61,7 +61,7 @@ class Mosaic:
         for p in paths:
             with rasterio.open(p) as d:
                 self.rasters.append(Raster(Path(p), name, d.crs.to_wkt(), d.transform, d.width, d.height,
-                                           float(abs(d.res[0])), tuple(d.bounds)))
+                                           float(abs(d.res[0])) * (111320 if d.crs.is_geographic else 1), tuple(d.bounds)))
         self._open = {}
 
     @property

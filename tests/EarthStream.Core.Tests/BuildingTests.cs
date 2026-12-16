@@ -116,6 +116,41 @@ public static class BuildingTests
         Assert.Equal(set.MeshNames.Count(), set.MeshNames.Distinct().Count());
     }
 
+    [Test]
+    public static void SiteLandmarkPolicyDefaultsToExclusive()
+    {
+        var messages = new List<string>();
+        Assert.True(!BuildingSet.Parse(Minimal, messages)!.KeepLandmarks);
+        string shared = Minimal.Replace("\"version\": 2", "\"version\": 2, \"keepLandmarks\": true");
+        Assert.True(BuildingSet.Parse(shared, messages)!.KeepLandmarks);
+    }
+
+    [Test]
+    public static void CapePackCoexistsWithStarbase()
+    {
+        const string root = @"D:\KSAData\buildings";
+        string path = Path.Combine(root, "lc39a", "manifest.json");
+        if (!File.Exists(path))
+            return;
+        var messages = new List<string>();
+        var cape = BuildingSet.Load(path, messages) ?? throw new AssertionException(string.Join("; ", messages));
+        Assert.Equal(0, messages.Count, string.Join("; ", messages.Take(3)));
+        Assert.True(cape.KeepLandmarks);
+        Assert.True(cape.Buildings.Any(b => b.Supplement));
+        Assert.True(cape.Buildings.Any(b => !b.Supplement));
+        Assert.True(cape.Buildings.Any(b => b.Osm == "way/1445875980" && b.HeightM > 130));
+        Assert.True(cape.Buildings.All(b => b.MeshFor(0) != null && b.TerrainSamples.Count > 0));
+        Assert.True(cape.Tiles.All(t => File.Exists(Path.Combine(root, "lc39a", t.File))));
+        string texas = Path.Combine(root, "starbase_merged2", "manifest.json");
+        if (!File.Exists(texas))
+            return;
+        var starbase = BuildingSet.Load(texas, messages)!;
+        Assert.True(cape.Material != starbase.Material);
+        Assert.True(!cape.MeshNames.Intersect(starbase.MeshNames).Any());
+        var keys = cape.Buildings.Concat(starbase.Buildings).SelectMany(b => b.Meshes).Select(m => m.Key).ToList();
+        Assert.Equal(keys.Count, keys.Distinct().Count());
+    }
+
     // ---- base rule ---------------------------------------------------------------------------------------------
 
     [Test]

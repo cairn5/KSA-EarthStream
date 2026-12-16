@@ -25,6 +25,8 @@ public sealed record BuildingInfo(
     IReadOnlyList<LatLon> TerrainSamples,
     IReadOnlyList<BuildingMesh> Meshes)
 {
+    // Pipe runs can leave a site without replacing any streamed buildings along their route.
+    public bool Supplement { get; init; }
     public BuildingMesh? MeshFor(int lod) => Meshes.FirstOrDefault(m => m.Lod == lod);
 }
 
@@ -45,6 +47,7 @@ public sealed class BuildingSet
     public const string Format = "earthstream-buildings";
     public const int Version = 2;
 
+    public bool KeepLandmarks { get; init; }
     public required string Set { get; init; }
     public required LatLon Origin { get; init; }
     public required double PlinthM { get; init; }
@@ -189,6 +192,7 @@ public sealed class BuildingSet
 
             return new BuildingSet
             {
+                KeepLandmarks = root.TryGetProperty("keepLandmarks", out var keep) && keep.ValueKind == JsonValueKind.True,
                 Set = Str(root, "set") ?? "unnamed",
                 Origin = origin,
                 PlinthM = plinth,
@@ -257,7 +261,10 @@ public sealed class BuildingSet
             return null;
         }
         return new BuildingInfo(osm, Str(b, "name") ?? "", tile, Str(b, "source") ?? "", anchor.Value, Num(b, "heightM") ?? 0, radius,
-            footprint, samples, meshes);
+            footprint, samples, meshes)
+        {
+            Supplement = b.TryGetProperty("supplement", out var supplement) && supplement.ValueKind == JsonValueKind.True,
+        };
     }
 
     /// <summary>A manifest-relative path that stays inside the set's folder.</summary>

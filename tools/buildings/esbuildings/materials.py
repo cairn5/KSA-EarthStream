@@ -110,6 +110,10 @@ def choose(key: str, name: str, tags: dict, kind: str, height_m: float, area_m2:
         reasons.append("horizontal tank: white paint")
     else:
         tank = "tank_steel"
+    if shape == "sphere":
+        return Choice("tank_white", "tank_white", "metal", "tank", ["painted spherical vessel"])
+    if shape == "tower":
+        return Choice("corr_dark", "tank_steel", "metal", "industrial", ["open steel frame"])
     if is_tank:
         return Choice(tank, tank, "metal", "tank", reasons + [f"tank ({shape or man_made})"])
 

@@ -149,7 +149,8 @@ def run(args) -> int:
     sources = stage_sources(set_dir, manifest)
     tags = load_osm_tags(args.osm) if args.osm.exists() else {}
     overrides = load_override_polygons(args.naip_overrides)
-    noaa = Mosaic("noaa2022", sorted(p for p in args.noaa.glob("*.tif")))
+    cape = manifest.get("set") == "lc39a"
+    noaa = Mosaic("milton2024" if cape else "noaa2022", sorted(p for p in args.noaa.glob("*.tif")))
     naip = Mosaic("naip2024", sorted(p for p in args.naip.glob("*.tif")))
     log.info("imagery: NOAA %d file(s), NAIP %d file(s); %d NAIP override polygons", len(noaa.rasters),
              len(naip.rasters), len(overrides))
@@ -180,7 +181,7 @@ def run(args) -> int:
         if src_wall is None and (cls == MT.CLS_CONCRETE).sum() > 0.5 * len(cls):
             src_wall = "concrete"
         shape = b["kind"].split("/")[1]
-        tank_like = shape in ("vtank", "htank", "cylinder") or src_wall == "tank_skin"
+        tank_like = shape in ("vtank", "htank", "cylinder", "sphere", "rack") or src_wall == "tank_skin"
         roof_pts = np.concatenate([MT.roof_points(*[lods[l][i] for i in (0, 2, 3)]) for l in lods])
         info[key] = dict(b=b, frame=frame, lods=lods, src_wall=src_wall, tank_like=tank_like, mosaic=None,
                          naip_why=wants_naip(b, overrides), roof_pts=roof_pts, k=(0.0, 0.0), lean={}, probes={})
@@ -405,7 +406,7 @@ def run(args) -> int:
         "atlas": {"width": A.WIDTH, "height": A.HEIGHT, "bandPx": TR.BAND_PX, "trims": [t.key for t in TR.TRIMS],
                   "paletteRow0": A.PALETTE_ROW0, "cellPx": A.CELL_PX, "roofRow0": A.ROOF_ROW0,
                   "wallMetresPerU": A.WALL_METRES_PER_U, "roofMetresPerTexel": round(mpp, 4)},
-        "attribution": ["NOAA Office for Coastal Management / NGS 2022-23 orthoimagery (public domain)",
+        "attribution": manifest["attribution"][-1:] if cape else ["NOAA Office for Coastal Management / NGS 2022-23 orthoimagery (public domain)",
                         "USDA NAIP 2024 (public domain)"],
     }
     (mat_dir / "materials.json").write_text(json.dumps(materials, indent=1) + "\n", encoding="utf-8")
@@ -420,7 +421,7 @@ def run(args) -> int:
         b["material"] = {"wall": r["wall"], "roof": r["roof"], "roofSource": r["roofSource"]}
     manifest["uvLayout"] = UV_LAYOUT
     manifest["materials"] = {"file": "materials/materials.json", "uvLayout": UV_LAYOUT, "built": built}
-    if not any("NAIP" in a for a in manifest.get("attribution", [])):
+    if not cape and not any("NAIP" in a for a in manifest.get("attribution", [])):
         manifest.setdefault("attribution", []).append("NOAA NGS / USDA NAIP imagery (public domain)")
     (set_dir / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
 

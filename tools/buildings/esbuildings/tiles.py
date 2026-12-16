@@ -8,6 +8,7 @@ from dataclasses import dataclass
 import numpy as np
 import shapely
 
+from . import industrial
 from .classify import FOUNDATION_DEPTH_M, BuildingSpec
 from .geo import TangentFrame, curvature_drop
 from .meshbuilder import MeshBuilder, to_ksa
@@ -58,6 +59,17 @@ def building_mesh(spec: BuildingSpec, geom_tile, z_base: float, z_found: float, 
     z_top = z_base + spec.height
     found = None if floating else z_found
 
+    if spec.kind == "sphere":
+        industrial.sphere(mb, geom_tile, z_found, z_bottom, z_top, lod.lod > 0)
+        return mb, "sphere"
+    if spec.kind == "tower":
+        industrial.tower(mb, geom_tile, z_found, z_bottom, z_top, lod.lod > 0)
+        return mb, "tower"
+    if spec.kind == "rack":
+        industrial.pipe_rack(mb, geom_tile, z_found, z_top, lod.lod > 0)
+        return mb, "rack"
+    if spec.kind == "hangar" and lod.lod == 0 and geom_tile.area > .92 * geom_tile.minimum_rotated_rectangle.area:
+        industrial.hangar_door(mb, geom_tile, z_bottom, z_top)
     if spec.kind == "vtank":
         frame = principal_frame(geom_tile)
         if circularity(geom_tile) >= 0.85:

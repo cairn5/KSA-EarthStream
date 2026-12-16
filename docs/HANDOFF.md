@@ -7,7 +7,7 @@ Start here. It sets everything built so far against the original plan ([00-plan.
 EarthStream is a mod for Kitten Space Agency. It replaces the look and the shape of the stock Earth with real data, fetched, prepared and cached while you fly: photos, ground heights, sea, buildings, roads, plants, parked cars and night lights. It works anywhere on Earth, and Starbase has extra hand-made data on top.
 
 - **Built:** all the streaming, for the whole globe. Steps 1 to 4 of the revised plan are in the game and on by default, with the gaps listed below.
-- **Not built:** the other launch sites as hand-made sites (step 5), own hosting of data, sharper night lights, and what a public release needs.
+- **Not built:** the four sites after LC-39A (step 5), own hosting of data, sharper night lights, and what a public release needs.
 - **The rule above all others** (Oliver): the mod may only ever improve the experience. Slow loading is fine, hitches are not.
 
 ## How the plan changed
@@ -45,7 +45,7 @@ EarthStream is a mod for Kitten Space Agency. It replaces the look and the shape
 | 2. C# baker and on-demand loading | Built and in the game |
 | 3. Buildings, roads, plants and night lights on demand | Built and in the game. Open: the first visit to a dense city, plants placed from the photo |
 | 4. Props | Cars on car parks and tall landmarks built. Trucks, containers and cabins are not in the game |
-| 5. The other five launch sites | Not started. A list of sources for LC-39A is in [its draft](PLAN-lc39a-draft.md) |
+| 5. The other five launch sites | [LC-39A baked and checked offline](research/14-lc39a.md). Four sites remain. |
 
 ## What each part does now
 
@@ -67,7 +67,7 @@ EarthStream is a mod for Kitten Space Agency. It replaces the look and the shape
 1. **A longer flight by Oliver on this build.** Not flown yet: a landing on lidar ground, fades at night, old saves where lidar now is.
 2. **KSAStarship's ground branch.** Needs Oliver's notes: spawn height, tower, masts and apron (still at the old slab's corners), catches. Then merge.
 3. **Ground ready before the craft at a launch site.** Lidar has to be loaded before the craft spawns, or the 30 m ground stays until it leaves. Nothing loads it ahead yet.
-4. **Step 5: LC-39A first.** Start by comparing the 2024 photo with what the mod shows. Open for Oliver: photo and buildings only (the advice given), or the pad's ground too.
+4. **Step 5: LC-39A first.** Check placement and timing in flight. The stock pad clears the fixed service structure. Ground is unchanged.
 5. **First visits.** A dense city is slow to come and stutters. Coarse ground in the far north is slow too.
 6. **Night lights, 2025 data.** Needs Oliver's NASA Earthdata account, then hosting.
 7. **Hosting on source.coop:** map tiles, night lights, perhaps England's photos. Needs Oliver's account and approval there. Today every player would read straight from the public sources, and some are services with their own terms.

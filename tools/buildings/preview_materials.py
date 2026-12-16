@@ -51,7 +51,15 @@ VIEWS = [
 ]
 
 
-def load_scene(set_dir: Path, lod: int = 0):
+def stock_pad_intersects(b):
+    from shapely.geometry import Point, Polygon
+    frame = TangentFrame(b["anchor"]["lat"], b["anchor"]["lon"])
+    point = Point(*frame.project_en(28.60829876577433, -80.60412690984597))
+    footprint = Polygon(b["footprint"]) if len(b["footprint"]) >= 3 else Point(0, 0)
+    return footprint.distance(point) <= 108.3 + 5
+
+
+def load_scene(set_dir: Path, lod: int = 0, stock_pad=False):
     man = json.loads((set_dir / "manifest.json").read_text(encoding="utf-8"))
     site = TangentFrame(man["site"]["origin"]["lat"], man["site"]["origin"]["lon"])
     s_ax = site.axes
@@ -62,6 +70,8 @@ def load_scene(set_dir: Path, lod: int = 0):
     P, N, UV, T = [], [], [], []
     base = 0
     for b in man["buildings"]:
+        if stock_pad and man["set"] == "lc39a" and stock_pad_intersects(b):
+            continue
         entry = {m["lod"]: m for m in b["meshes"]}
         m = entry.get(lod) or entry.get(0)
         pos, nrm, uv, tris = meshes[m["mesh"]]
@@ -142,6 +152,7 @@ def render(view: View, scene, albedo_lin, orm, ground, ground_box, ground_mpp, s
          + R[2][None, None, :])
     t = np.where(d[..., 2] < -1e-6, -eye[2] / np.minimum(d[..., 2], -1e-6), np.inf)
     hit = np.isfinite(t)
+    t = np.where(hit, t, 0)
     ge = eye[0] + t * d[..., 0]
     gn = eye[1] + t * d[..., 1]
     e0, n0, e1, n1 = ground_box
@@ -227,13 +238,14 @@ def main(argv=None):
     ap.add_argument("--out", type=Path, default=Path(r"D:\KSAData\previews\buildings"))
     ap.add_argument("--noaa", type=Path, default=Path(r"D:\KSAData\raw\imagery\noaa_14632"))
     ap.add_argument("--naip", type=Path, default=Path(r"D:\KSAData\raw\imagery\naip_2024"))
+    ap.add_argument("--stock-pad", action="store_true", help="Apply the LC-39A stock pad keep-out to the preview")
     ap.add_argument("--views", default="", help="comma-separated view names (default: all)")
     ap.add_argument("--width", type=int, default=1280)
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     from PIL import Image
     t0 = time.time()
-    scene = load_scene(args.set)
+    scene = load_scene(args.set, stock_pad=args.stock_pad)
     site = scene[1]
     mat = json.loads((args.set / "materials" / "materials.json").read_text(encoding="utf-8"))
     tex = mat["textures"]
@@ -248,7 +260,12 @@ def main(argv=None):
     pick = {v for v in args.views.split(",") if v}
     sheets = []
     size = (args.width, args.width * 9 // 16)
-    for view in VIEWS:
+    views = VIEWS
+    if scene[0]["set"] == "lc39a":
+        views = [View("lc39a", (-160, -425, 445), (100, -8, 28), 50),
+                 View("lc39a-hangar", (-65, -605, 43), (0, -465, 11), 58),
+                 View("lc39a-tanks", (-520, 140, 50), (-390, 240, 10), 55)]
+    for view in views:
         if pick and view.name not in pick:
             continue
         cx, cy = view.target[0], view.target[1]
