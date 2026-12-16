@@ -40,7 +40,7 @@ Screens: `D:\KSAData\screens\20261215-14*`.
 - `Residency: nothing pinned` warning every session: L5 has ~6,100 pages against a 512-page pin budget, so pages with no resident ancestor show stock while baking. Pre-existing.
 - Cold areas take 30-60 s to sharpen at ~1.5 MB/s; after a BakeVersion bump everything rebakes once.
 - The low coastal scrub at LC-39A reads < 1 m canopy, so stock shrubs stay there.
-- Earth Index V7, 3DEP 1 m heights, GLO-30 heights: built, off by default, never flown by Oliver.
+- Earth Index V7 and 3DEP 1 m heights: built, off by default, never flown by Oliver. Real ground (`onDemandHeights`) is on by default since 16 Dec.
 
 ## First: hitches (Oliver, 15 Dec, after flying the deploy)
 

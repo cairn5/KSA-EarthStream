@@ -222,9 +222,9 @@ public sealed record EarthStreamConfig
     /// <summary>
     /// Elevation on demand (design 10 §1, build section 10.8): Copernicus DEM GLO-30 baked into height pages as the
     /// camera needs them, under the hand-baked height layers (Starbase wins inside its coverage). Needs
-    /// <see cref="Heights"/> and <see cref="OnDemand"/>. Off by default: with it off the heights are exactly step 1's.
+    /// <see cref="Heights"/> and <see cref="OnDemand"/>. With it off only the hand-baked heights replace the game's ground.
     /// </summary>
-    public bool OnDemandHeights { get; init; }
+    public bool OnDemandHeights { get; init; } = true;
 
     /// <summary>
     /// A baked elevation page is not switched in (stock to real) while any part of it is within this many metres of a
