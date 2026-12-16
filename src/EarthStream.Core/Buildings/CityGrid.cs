@@ -8,6 +8,9 @@ public static class CityGrid
     /// <summary>Blocks that are not a quarter of a tile.</summary>
     public const int Landmarks = -2, Large = -1;
 
+    /// <summary>All the small buildings of a tile at once, to be seen from afar.</summary>
+    public const int SmallTile = -5;
+
     /// <summary>Position in tiles: x from 180 W, y down from 85 N.</summary>
     public static (double X, double Y) Position(double lat, double lon)
     {
@@ -25,6 +28,7 @@ public static class CityGrid
     /// The buildings of one block of a tile. <see cref="Landmarks"/>: the biggest of the large ones, at most
     /// <paramref name="landmarksPerKm2"/> a square kilometre. <see cref="Large"/>: the large ones after those, up to
     /// <paramref name="largePerKm2"/>. Quarter 0..3 (right = 1, lower = 2): every other one with its middle there.
+    /// <see cref="SmallTile"/>: those of all four.
     /// </summary>
     public static List<CityBuilding> Select(IReadOnlyList<CityBuilding> tile, int x, int y, int quarter, int landmarksPerKm2 = 40, int largePerKm2 = 160)
     {
@@ -34,7 +38,7 @@ public static class CityGrid
         if (quarter == Landmarks) return [.. large.Take(first)];
         if (quarter == Large) return [.. large.Skip(first)];
         var drawn = new HashSet<CityBuilding>(large, ReferenceEqualityComparer.Instance);
-        return [.. tile.Where(b => !drawn.Contains(b) && QuarterOf(b) == quarter)];
+        return [.. tile.Where(b => !drawn.Contains(b) && (quarter == SmallTile || QuarterOf(b) == quarter))];
 
         int QuarterOf(CityBuilding b)
         {

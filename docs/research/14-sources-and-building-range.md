@@ -1,6 +1,6 @@
 # Research 14: photos and ground for the UK, Europe and New Zealand, and how far buildings are drawn
 
-16 Dec 2026. Nothing here is built. "Tested" = a real tile was fetched and looked at. Licences: R = read at the source, S = seen only in a search summary; S must be read before use. None of these services was tried under the load of many players.
+16 Dec 2026. Sections 1 and 2 are not built; section 3 is. "Tested" = a real tile was fetched and looked at. Licences: R = read at the source, S = seen only in a search summary; S must be read before use. None of these services was tried under the load of many players.
 
 ## 1. Photos
 
@@ -83,6 +83,16 @@ Sources and licences: `https://download.mapterhorn.com/attribution.json`.
 
 ## 3. How far buildings are drawn
 
+**Built the same day.**
+- Small buildings 2.5 to 8 km, large 4.5 to 10 km, the biggest 8 to 20 km, all three growing together as memory allows (`CityReach`).
+- From 2.2 to 2.7 km on, a tile's small buildings are one block (`CityGrid.SmallTile`) of boxes (`CityMesh.BuildBoxes`): 25 m2 and up, beyond 4 to 4.6 km 60 m2 and up.
+- A block that changes shape dissolves in over the old one, which then dissolves; one that leaves range dissolves. Only a block that has to make room goes at once.
+- Roofs go back to plain colours from 8.8 km, before their photo is given up. Before, a tower that had been seen near by lost its roof there (read in the code, not seen in the game).
+
+Flown over Houston and Miami, old build against new (`scripts/scenarios-reach.json`). From 4 km up, houses are there to 5.8 and 5.1 km; the old build had none. Low pass over the centre, typical frame and worst 1 %: Houston 13.5 / 20.2 ms before, 13.5 / 19.4 after; Miami 14.0 / 19.5 and 13.9 / 18.9. Single flights. The change from one shape to the other, and the fading out, were not looked at in motion.
+
+### What it was before, and the measurements
+
 `CityReach`: small buildings (under 400 m2 and under 20 m high) 2 to 3 km, large 4 to 8 km, the biggest 40 a km2 8 to 20 km. The distance is from the camera and includes its height, so above about 3 km no house is drawn. A quarter of a map tile (about 750 m in London) comes and goes as one, and goes without a fade. Ranges have 12 % of play.
 
 The 3 km is a fixed cap, also where memory is free. Memory for the small buildings, from real tiles (the arena is 96 MB, big buildings come on top):
@@ -99,7 +109,7 @@ The 3 km is a fixed cap, also where memory is free. Memory for the small buildin
 
 "Boxes" = an estimate: one box of 12 corners (504 bytes) for each building of 50 m2 or more. Today's plain version saves little on houses (Titusville 1 %, London 8 %, Paris 20 to 27 %), since they are simple already.
 
-**Proposal**
+**The proposal**
 1. Let the range of small buildings grow to 8 km where memory allows.
 2. Full shape near, boxes from about 2 km.
 3. Leave out by size on the screen: sheds first, then houses.
