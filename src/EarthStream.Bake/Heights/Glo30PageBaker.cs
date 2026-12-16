@@ -137,14 +137,21 @@ public sealed class Glo30PageBaker
         var mapping = MapToTile(page, transform, lon);
         var levels = cog.Levels.Select(l => (l.Width, l.Height)).ToList();
         if (Resampler.Plan(mapping, MaxSub, full.Width, full.Height, levels) is not { } plan) return null;
-        if ((long)plan.WindowWidth * plan.WindowHeight > PageBaker.MaxWindowPixels)
-            throw new InvalidOperationException($"{url}: window {plan.WindowWidth} x {plan.WindowHeight} at level {plan.Level} for {page.Key}");
         var lv = cog.Levels[plan.Level];
+        // The plan's window is the whole page in this tile's pixels: far north a coarse page spans dozens of tiles, and all but this one's part is empty.
+        var read = plan with
+        {
+            ColLo = Math.Max(plan.ColLo, 0), ColHi = Math.Min(plan.ColHi, lv.Width),
+            RowLo = Math.Max(plan.RowLo, 0), RowHi = Math.Min(plan.RowHi, lv.Height),
+        };
+        if (read.WindowWidth <= 0 || read.WindowHeight <= 0) return null;
+        if ((long)read.WindowWidth * read.WindowHeight > PageBaker.MaxWindowPixels)
+            throw new InvalidOperationException($"{url}: window {read.WindowWidth} x {read.WindowHeight} at level {plan.Level} for {page.Key}");
         using var scratch = new Scratch();
-        var raw = await cog.ReadWindowAsync(plan.Level, plan.ColLo, plan.RowLo, plan.WindowWidth, plan.WindowHeight, ct, scratch);
-        var window = Channels(raw, plan, lv, scratch);
+        var raw = await cog.ReadWindowAsync(plan.Level, read.ColLo, read.RowLo, read.WindowWidth, read.WindowHeight, ct, scratch);
+        var window = Channels(raw, read, scratch);
         if (window == null) return null;
-        return Reproject(mapping, plan, window, (double)lv.Width / full.Width, (double)lv.Height / full.Height);
+        return Reproject(mapping, plan, read, window, (double)lv.Width / full.Width, (double)lv.Height / full.Height);
     }
 
     /// <summary>Control grid to the tile's mip-0 pixels; longitude unwrapped round the tile's centre.</summary>
@@ -164,21 +171,17 @@ public sealed class Glo30PageBaker
         return new RasterMapping(col, row);
     }
 
-    /// <summary>(height x land, land, data) per window pixel; null when the window has no data pixel (outside the tile).</summary>
-    private static float[]? Channels(RasterBuffer raw, BakePlan plan, CogLevel lv, Scratch scratch)
+    /// <summary>(height x land, land, data) per window pixel; null when the window has no data pixel.</summary>
+    private static float[]? Channels(RasterBuffer raw, BakePlan read, Scratch scratch)
     {
         var v = raw.As<float>();
         var outp = scratch.Floats(v.Length * 3);
         bool any = false;
-        for (int y = 0; y < plan.WindowHeight; y++)
+        for (int y = 0; y < read.WindowHeight; y++)
         {
-            int ry = plan.RowLo + y;
-            bool rowInside = ry >= 0 && ry < lv.Height;
-            for (int x = 0; x < plan.WindowWidth; x++)
+            for (int x = 0; x < read.WindowWidth; x++)
             {
-                int rx = plan.ColLo + x;
-                int i = y * plan.WindowWidth + x;
-                if (!rowInside || rx < 0 || rx >= lv.Width) continue;   // outside the tile: no data (its neighbour adds its own)
+                int i = y * read.WindowWidth + x;
                 float h = v[i];
                 if (!float.IsFinite(h) || h < MinValidM) continue;
                 any = true;
@@ -194,10 +197,16 @@ public sealed class Glo30PageBaker
     }
 
     /// <summary>S x S bilinear sub-samples per texel of the three channels, averaged (single precision, as numpy).</summary>
-    internal static float[] Reproject(RasterMapping m, BakePlan plan, float[] window, double sx, double sy)
+    internal static float[] Reproject(RasterMapping m, BakePlan plan, float[] window, double sx, double sy) => Reproject(m, plan, plan, window, sx, sy);
+
+    /// <summary>
+    /// The same from a window that holds only the <paramref name="read"/> part of the plan's; the rest is no data (the neighbouring
+    /// tiles add their own). Positions are still counted from the plan's corner, so the rounding, and every byte, is the same.
+    /// </summary>
+    internal static float[] Reproject(RasterMapping m, BakePlan plan, BakePlan read, float[] window, double sx, double sy)
     {
         const int size = PageLayout.PageSize;
-        int sub = plan.Sub, ww = plan.WindowWidth, wh = plan.WindowHeight;
+        int sub = plan.Sub, ww = read.WindowWidth, wh = read.WindowHeight, left = read.ColLo - plan.ColLo, top = read.RowLo - plan.RowLo;
         var (i0, f) = PageMapping.SampleIndex(sub);
         var outp = new float[size * size * 3];
         Span<float> acc = stackalloc float[3];
@@ -215,7 +224,7 @@ public sealed class Glo30PageBaker
                         int px = tx * sub + sx2;
                         double col = RasterMapping.Interpolate(m.Col, i0[py], f[py], i0[px], f[px]);
                         double row = RasterMapping.Interpolate(m.Row, i0[py], f[py], i0[px], f[px]);
-                        Bilinear(window, ww, wh, col * sx - plan.ColLo - 0.5, row * sy - plan.RowLo - 0.5, acc);
+                        Bilinear(window, ww, wh, left, top, col * sx - plan.ColLo - 0.5, row * sy - plan.RowLo - 0.5, acc);
                     }
                 }
                 int o = (ty * size + tx) * 3;
@@ -225,10 +234,10 @@ public sealed class Glo30PageBaker
         return outp;
     }
 
-    private static void Bilinear(float[] img, int ww, int wh, double x, double y, Span<float> acc)
+    private static void Bilinear(float[] img, int ww, int wh, int left, int top, double x, double y, Span<float> acc)
     {
         double x0d = Math.Floor(x), y0d = Math.Floor(y);
-        int x0 = (int)x0d, y0 = (int)y0d;
+        int x0 = (int)x0d - left, y0 = (int)y0d - top;
         float fx = (float)(x - x0d), fy = (float)(y - y0d);
         float gx = 1 - fx, gy = 1 - fy;
         for (int c = 0; c < 3; c++)
@@ -240,7 +249,7 @@ public sealed class Glo30PageBaker
     }
 
     private static float Tap(float[] img, int ww, int wh, int x, int y, int c) =>
-        (uint)x < (uint)ww && (uint)y < (uint)wh ? img[(y * ww + x) * 3 + c] : 0f;   // the 3-pixel margin keeps taps inside
+        (uint)x < (uint)ww && (uint)y < (uint)wh ? img[(y * ww + x) * 3 + c] : 0f;   // outside the window: no data
 
     /// <summary>
     /// The h22c10 page (256 x 256 x 4 bytes) from the accumulators and a per-texel coverage factor (null = 1); null when

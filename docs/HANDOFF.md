@@ -1,71 +1,143 @@
-# EarthStream handoff, 14 December 2026
+# EarthStream: project handoff, 16 December 2026
 
-Read this first. Detail lives in `docs/reports/resume-state.md` (running log) and the two design documents named below.
+Start here. It sets everything built so far against the original plan ([00-plan.md](00-plan.md), 12 Dec) and its revision ([design 08](research/08-fusion-terrain-design.md), 13 Dec). The earlier handoff of 14 Dec is [in the reports](reports/2026-12-14-handoff.md).
 
-## What EarthStream is
+## In short
 
-A KSA mod that streams real imagery, and now real terrain heights, onto the stock Earth. It is written from scratch (no code from any other project). Data lives outside the repo under `D:\KSAData`.
+EarthStream is a mod for Kitten Space Agency. It replaces the look and the shape of the stock Earth with real data, fetched, prepared and cached while you fly: photos, ground heights, sea, buildings, roads, plants, parked cars and night lights. It works anywhere on Earth, and Starbase has extra hand-made data on top.
 
-## The build plan (design 08, `docs/research/08-fusion-terrain-design.md`)
+- **Built:** all the streaming, for the whole globe. Steps 1 to 4 of the revised plan are in the game and on by default, with the gaps listed below.
+- **Not built:** the other launch sites as hand-made sites (step 5), own hosting of data, sharper night lights, and what a public release needs.
+- **The rule above all others** (Oliver): the mod may only ever improve the experience. Slow loading is fine, hitches are not.
 
-| Step | What | State |
-|---|---|---|
-| 1 | Real heights and water at Starbase, with a KSAStarship branch that drops its pad slab | Mostly built, see below |
-| 2 | C# baker inside the mod and on-demand loading for any region | Not started. Source imagery for the whole world is downloaded |
-| 3 | Buildings from public footprints anywhere | Not started |
-| 4 | Generic props (cars, trucks, containers) | Cars and tall landmarks drawn, on by default, tested on the test profile on 16 Dec (docs/research/13-props.md) |
-| 5 | The other five stock launch sites | Not started |
+## How the plan changed
 
-Decisions already taken: the ground belongs to EarthStream; two tiers only (on demand for everyone, hand-baked sites as extras); lidar only at hand-baked sites; no AI in the client; no save migration.
-
-## Step 1 in detail (design 09, `docs/research/09-heights-water-design.md`)
-
-How it works: the baker fuses 1 m lidar, 30 m Copernicus, NOAA sea-bed depths and a water outline into one height layer. The mod adds one entry to Earth's terrain modifiers, keeps a camera-centred stack of height windows in one texture for the GPU, and answers physics from the same pages on the CPU. A patch to the ocean shader keeps the real coast as sea from high up.
-
-| Part | State |
+| Plan of 12 Dec | What happened |
 |---|---|
-| Design, Core, shaders, baker, mod runtime | Done, committed. Offline gate green (build 0 warnings, Core 150/150, pytest, ShaderCheck) |
-| Real ground at Starbase | Seen in game on the test profile: pad 2.69 m, real beach and bay |
-| Craft resting on the new ground | Seen in game: capsule at rest, situation Landed |
-| Real sea-bed depths (NOAA CUDEM) | Baked and in the game data. Not looked at in game |
-| Sea from 25 km to orbit | Seen in game: correct |
-| Sea from 300 m to 15 km | Was brown sand with a teal rectangle. Fix baked and swapped into the game data on 14 Dec; judged only on the baker preview, not in game. A pale streak within 1 km of the beach remains |
-| Pad A levelled at 2.90 m | Baked and in the game data. First outline is the old slab plus 10 m (`tools/baker/config/flatten_starbase.json`), for Oliver to redraw. Not looked at in game |
-| KSAStarship branch `feature/earthstream-ground` | Built, 2234 checks pass. Worktree `C:\Users\Oliver\Code\KSAStarship-earthstream-ground`, local only. Masts and apron still at the old slab corners (Oliver's call) |
-| KSAStarship on the new ground in game | Deployed to the main profile, never run by me. Oliver is the first test |
-| Splashdown (craft floating) | Not shown. The only water drop destroyed the capsule; use a low drop like `heights-rest` |
-| Fail-safe drills (missing layer, corrupt page, failed splice) | Not started |
-| Code review of the heights build | Not done. The review agent was cut off and made no changes |
-| `pad_a_base` building exclusion redraw | Not done |
+| Bake data offline in Python, ship large packs for the Gulf or the globe | The mod bakes its own pages in C# from public files and keeps them in a cache (20 GB by default). Python is only for hand-made sites. |
+| Heights only at Starbase, through the game's decals | Real heights everywhere: own height pages, read by the terrain shaders and by physics. |
+| Buildings only at Starbase, made offline | Also made in the game, anywhere, from map data. |
+| Starbase first, the globe later | One rule for every place. Hand-made sites only add extras. |
+| No AI in the client | Relaxed on 15 Dec, but not built. Advice after the flights: not needed. |
 
-Known issues: callers of the game's non-accurate height query still see stock ground (the test driver was switched to the accurate one); a straight step in the sea bed along the Rio Grande latitude and at CUDEM's east edge, both under deep water; the predictor ellipse is too tight (79% containment); Mega Bay wall moire.
+## The original milestones
 
-## What is deployed where
+| # | Milestone | State |
+|---|---|---|
+| M0 | Project, test profile, test driver, shader checker | Done |
+| M1 | Own code in the planet shader | Done. If the game's shader changed, or another mod supplies it, the stock shader stays |
+| M2 | Baker, first version | Done, then rewritten in C# (`EarthStream.Bake`) |
+| M3 | Streaming core: page pool, cache, selection | Done |
+| M4 | Blending | Done: levels blend by distance, pages fade in over 1 s. Some colour steps left |
+| M5 | Global imagery | Done on demand instead of as a 60 m download |
+| M5b | Loading ahead along the flight path | Done: own predictor, and a corridor along the orbit. The plan to read AFC's published flight plan is not built |
+| M6 | Starbase heights | Done, and extended to the globe |
+| M7 | Buildings | Done, and extended to the globe |
+| M8 | Plants | Done: thinned where they do not belong, filled in where there is forest, 19 plants by biome |
+| M9 | Night lights (the first research listed building collision here) | Built on NASA's 2016 map. The 2025 map is not used yet. Buildings have no collision |
+| M10 | True global 60 m | Replaced by on-demand loading at 10 m or better |
 
-- **Main game profile** (`Documents\My Games\Kitten Space Agency`), 14 Dec about 10:45: EarthStream with `safeMode = false`, `heights = true`, `hideGroundObjects = []`; KSAStarship from `feature/earthstream-ground`. The previous folders are in `mods\backup-before-earthstream-ground-deploy-20261214`. A craft saved at Starbase Pad A before this would hang about 62 m up: recover it first.
-- **Test profile** (`C:\Users\Oliver\KSA-TexProfile`): EarthStream with heights on, the test driver, KSAStarship (old copy) disabled.
+## The revised steps
 
-## Data on `D:\KSAData` (not in git)
+| Step | State |
+|---|---|
+| 1. Real ground and sea at Starbase, with a KSAStarship branch | Built and in the game. The branch `feature/earthstream-ground` in the KSAStarship repo is still not merged |
+| 2. C# baker and on-demand loading | Built and in the game |
+| 3. Buildings, roads, plants and night lights on demand | Built and in the game. Open: the first visit to a dense city, plants placed from the photo |
+| 4. Props | Cars on car parks and tall landmarks built. Trucks, containers and cabins are not in the game |
+| 5. The other five launch sites | Not started. A list of sources for LC-39A is in [its draft](PLAN-lc39a-draft.md) |
 
-- `pyramid_h1`: what the game reads with heights on. Height layer `starbase_heights` (CUDEM depths, Pad A levelled) and the imagery rebaked with the sea kept and the sea colour fix.
-- `pyramid_blend3`: imagery used when heights are off.
-- `raw\global\s2_mosaic120_2020`: Sentinel-2 120 m world mosaic, 611 tiles, 53 GB, CC-BY 4.0. Nothing bakes it yet.
-- `raw\elevation\noaa_cudem`: two CUDEM tiles.
-- `work\`: baker scratch (about 20 GB) and two backups of earlier height pages.
-- D: is nearly full (about 26 GB free). A 104 m world bake is about 65 GB of pages and does not fit; a 207 m one (about 16 GB) does.
+## What each part does now
 
-## Rules for whoever continues
+| Part | Source | Notes | Detail |
+|---|---|---|---|
+| Base imagery | Sentinel-2 world mosaic (120 m), WorldCover 2021 (10 m) | 84 N to 60 S | [design 10](research/10-ondemand-baker-design.md) |
+| Aerial photos | US (NAIP, NOAA), Mahia (LINZ), France, Spain, Switzerland, Austria, Netherlands | Not London, Kourou or Germany | [step 2 gaps](reviews/step2-gap-aerials.md) |
+| Ground | 30 m worldwide (GEDTM30, GLO-30), 1 m US lidar, hand-made Starbase | All on by default since 16 Dec | [design 09](research/09-heights-water-design.md), [lidar and fades](HANDOFF-lidar-fades.md) |
+| Sea and coasts | WorldCover water, sea-bed depths at Starbase | With real ground on, the game's own sea reaches the real coast | [water gaps](reviews/step2-gap-water.md) |
+| Buildings | Overture map tiles (OpenStreetMap, Microsoft, Google) | Towers to 8-20 km by memory, photo on the roof close up, lit at night | [design 11](research/11-ondemand-buildings-design.md) |
+| Roads | The same maps | Not drawn over aerial photos, which already show them | design 11 |
+| Plants | Meta/WRI canopy height, RESOLVE biomes | Florida has palms and pines | [research 12](research/12-biome-plants.md) |
+| Cars and landmarks | Aerial photo, map data | No collision | [research 13](research/13-props.md) |
+| Night lights | NASA 2016, shared out along roads | Real lamps close up | [research 03](research/03-night-lights-design.md) |
+| Saves | | A save loads onto the ground it was made on | commit `747b3a5` |
 
-- Ask Oliver before every game run and every deploy, saying what runs and how long. A yes covers one run.
-- Never push anything but this repo's own branches; the KSAStarship branch is local and its remote is Oliver's.
-- Offline gate before any commit that touches code: `dotnet build EarthStream.slnx -p:DeployToMods=false`; `dotnet run --project tools/ShaderCheck -p:DeployToMods=false -- selftest`; `dotnet run --project tests/EarthStream.Core.Tests`; `D:\KSAData\venv\Scripts\python.exe -m pytest tools/baker tools/buildings/tests tools/roofs/tests -q`.
-- Game tests: `scripts\deploy-test.ps1` then `scripts\run-windowed.ps1 -Scenario <name>` on the test profile. Scenarios for heights: `heights-pad`, `heights-drop`, `heights-rest`, `heights-coast`, `heights-splash`.
-- Oliver runs close to his plan's usage limits: check usage before large agent runs.
+## What is left, in suggested order
 
-## Suggested next steps
+1. **A longer flight by Oliver on this build.** Not flown yet: a landing on lidar ground, fades at night, old saves where lidar now is.
+2. **KSAStarship's ground branch.** Needs Oliver's notes: spawn height, tower, masts and apron (still at the old slab's corners), catches. Then merge.
+3. **Ground ready before the craft at a launch site.** Lidar has to be loaded before the craft spawns, or the 30 m ground stays until it leaves. Nothing loads it ahead yet.
+4. **Step 5: LC-39A first.** Start by comparing the 2024 photo with what the mod shows. Open for Oliver: photo and buildings only (the advice given), or the pad's ground too.
+5. **First visits.** A dense city is slow to come and stutters. Coarse ground in the far north is slow too.
+6. **Night lights, 2025 data.** Needs Oliver's NASA Earthdata account, then hosting.
+7. **Hosting on source.coop:** map tiles, night lights, perhaps England's photos. Needs Oliver's account and approval there. Today every player would read straight from the public sources, and some are services with their own terms.
+8. **Before a public release:**
+   - The plan says MIT, but the repo has no LICENSE file.
+   - The README has no credits. The game windows show them. Copy the exact lines from each source, above all for the map data (ODbL).
+   - The README still describes the first plan.
+   - `dataRoot` in `mod.toml` is `D:\KSAData`, and the hand-made Starbase data is not packaged.
+   - Check the terms of each photo service for many users.
+   - A deep code review: the notes in `docs/reviews` were written for one, and I found no record that it ran.
 
-1. Oliver's flight on the main profile: note what is wrong with KSAStarship on the new ground (spawn height, tower seat, lights, catches) and with the sea below 15 km.
-2. Decide the mast and apron positions and the Pad A outline; rebake the flatten.
-3. Splashdown test and the fail-safe drills.
-4. Code review of the heights build.
-5. Then step 2: bake the world mosaic at 207 m for all six cube faces, and start the in-mod baker.
+## Known faults
+
+- **Canyon walls** look smeared close up, because photos are taken from above.
+- **Colour steps** at some borders between sources (120 m to 10 m imagery, flat water fill, off Mahia).
+- **Lakes above sea level** have no game water, only colour.
+- **Ground detail** still changes in one step, and buildings and plants vanish at once when they leave range.
+- **About 20 frames over 25 ms** in a test flight that the mod's own timing does not explain.
+- **Open towers** such as the Eiffel Tower are solid blocks.
+- **Predictor ellipse** was too tight when last measured (79 % containment, 13 Dec).
+- **Splashdown** on the new sea and the **fail-safe drills** (missing layer, corrupt page) have no recorded pass.
+
+## Working on it
+
+**Branches.** Work goes on `feature/streaming-engine` and reaches `main` by pull request. The fix for real ground on coarse pages north of about 49 N, made on its own branch, is in.
+
+**Code**
+
+| Folder | What |
+|---|---|
+| `src/EarthStream` | The mod: hooks, graphics, windows |
+| `src/EarthStream.Bake` | Fetching, baking, cache. No game code |
+| `src/EarthStream.Core` | Shared maths, page formats, height rules |
+| `src/EarthStream.Predict` | Flight path predictor |
+| `src/EarthStream.Driver`, `driver-mod` | Test driver for scripted flights |
+| `mod` | What gets installed. `mod.toml` holds every setting, with a comment each |
+| `tools` | Offline checks, prefetch, the Python baker for hand-made sites |
+
+**Checks before every commit** (about 3 minutes, no game needed)
+
+```powershell
+dotnet build EarthStream.slnx -p:DeployToMods=false
+dotnet run --project tests/EarthStream.Bake.Tests
+dotnet run --project tests/EarthStream.Core.Tests
+dotnet test tests/EarthStream.Predict.Tests
+dotnet test src/EarthStream.Driver/Tests
+dotnet run --project tools/ShaderCheck -- --selftest
+D:\KSAData\venv\Scripts\python.exe -m pytest tools/baker tools/buildings/tests tools/roofs/tests tools/biomes
+```
+
+**Test flights** use `scripts/deploy-test.ps1` and `scripts/run-windowed.ps1`, see [scripts/README.md](../scripts/README.md).
+
+**Rules**
+
+- Main-profile installs need Oliver's yes every time, with a backup first. Flights on the test profile (`C:\Users\Oliver\KSA-TexProfile`) do not. Never fly while a game is running that you did not start.
+- Never test on `D:\KSAData\cache`. Test deploys use `cache_test`.
+- **Page versions.** `Recipe.cs` gives each kind of page a number made from the code behind it. Change that code and every player's pages of that kind are thrown away and made again. If the pages come out the same, prove it by comparing them, then add the number to `SameAs`.
+- No retry loops against public servers. `overpass-api.de` has banned this machine, and `rockyweb.usgs.gov` is not to be used.
+- Push only this repo's branches. Ask before pushing KSAStarship.
+- Finished and tested features are on by default.
+- Read the game's shaders from `C:\Program Files\Ahwoo\Games\Kitten Space Agency`; the other folder is an older copy.
+- Disk space is short: about 7 GB free on C: and 36 GB on D:.
+
+## Where the detail is
+
+| For | Read |
+|---|---|
+| Lidar, the canyon flicker, fades | [HANDOFF-lidar-fades.md](HANDOFF-lidar-fades.md) |
+| Steps 2 and 3 in detail, Oliver's answers | [HANDOFF-step3.md](HANDOFF-step3.md) |
+| The night of 15-16 Dec, measurements | [report](reports/2026-12-16-overnight.md), [its plan](PLAN-night-20261215.md) |
+| Why things are as they are | `docs/research/01` to `13` |
+| Notes for reviewers | `docs/reviews` |
+| Running log up to 15 Dec | [resume-state.md](reports/resume-state.md) |

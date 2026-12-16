@@ -14,7 +14,7 @@ Written as each section of step 2 is built, so that review agents can be pointed
 
 ## Carried over from step 1 (heights and water)
 
-Not reviewed: the review agent was cut off on 14 Dec and made no changes (see `docs/HANDOFF.md`). Scope for a later deep review:
+Not reviewed: the review agent was cut off on 14 Dec and made no changes (see `docs/reports/2026-12-14-handoff.md`). Scope for a later deep review:
 
 - `src/EarthStream.Core/Heights/` and its tests.
 - `src/EarthStream/Heights/` (runtime, `HeightModifier`, ocean fixes, splices). Threading: `HeightModifier.Evaluate` runs on the main thread, the vehicle solver thread and others.

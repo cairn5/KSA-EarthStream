@@ -122,7 +122,7 @@ public sealed class Glo30Layer : IOnDemandLayer
 
     public async Task<BakedPage?> BakeAsync(PageKey key, IBakeContext context, CancellationToken ct)
     {
-        if (!MayCover(key)) return null;
+        if (!MayCover(key) || Glo30PageBaker.TilesFor(key).Count > Glo30PageBaker.MaxTilesPerPage) return null; // by a pole: not "no tile, so sea"
         var factor = await _rule.PageFactorAsync(key, context.Open, ct);
         float[]? bed = SeaBed ? ShallowBed(key) : null;
         if (factor == null && bed == null) return null;   // open, deep sea everywhere: stock ground and KSA's ocean, nothing fetched

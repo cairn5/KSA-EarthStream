@@ -1,6 +1,6 @@
 # Handoff: US lidar ground, the mesh flicker, and fades
 
-Written 16 Dec 2026. Covers commits `7d37ac5` and `09984a3` on `feature/streaming-engine`. Background: `docs/HANDOFF-step3.md`, and `docs/research/10-ondemand-baker-design.md` (sections 10.8 and 10.9).
+Written 16 Dec 2026. Covers commits `7d37ac5` and `09984a3` on `feature/streaming-engine`. The whole project: `docs/HANDOFF.md`. Background: `docs/HANDOFF-step3.md`, and `docs/research/10-ondemand-baker-design.md` (sections 10.8 and 10.9).
 
 ## What is new
 
@@ -38,7 +38,7 @@ The partial redraw was first meant as the flicker fix. It was not the cause; it 
 
 ## Checked
 
-- 217 Bake, 212 Core, 74 Predict and 119 Driver tests, ShaderCheck, 232 Python tests.
+- 220 Bake, 212 Core, 74 Predict and 119 Driver tests, ShaderCheck, 232 Python tests.
 - Last flight, the canyon runs: 14.1 and 13.8 ms typical frame, 16.8 and 15.7 ms at the worst 1 %, one frame over the hitch limit in each.
 - Tiles made by the partial redraw were compared with tiles made from nothing about 200 times in each of two flights: no difference.
 - Frozen half-way, buildings, trees and their shadows were seen half there in screenshots.
@@ -52,7 +52,7 @@ The partial redraw was first meant as the flicker fix. It was not the cause; it 
 
 ## Open
 
-1. **Far-north ground fix, not merged.** `ca77fbf` on `refs/heads/claude/upbeat-satoshi-2e8153` makes coarse pages north of about 49 N bake. It now conflicts in `Recipe.cs`. After a merge the numbers in `SameAs` are new ones: prove the pages identical again before adding them, or every player's cache is baked again. Oliver has not said yes to this merge.
+1. **Far-north ground fix: merged on 16 Dec.** Coarse pages north of about 49 N bake now. 164 pages that worked before came out identical, so no cache is thrown away. Flown over Norway and Svalbard (scenario `far-north`): no height page failed. Coarse pages up there are slow to make on a first visit, about 60 in four minutes.
 2. **Ground detail still changes in one step.** A blend in our height shader is possible, but physics reads the finest page at once, so the ground seen and the ground hit would differ while it runs.
 3. **Buildings and plants that leave range still vanish at once.** Only coming in is faded.
 4. **Lidar at a spawn.** It has to be there before the craft is. Nothing loads it ahead yet.
@@ -61,7 +61,7 @@ The partial redraw was first meant as the flicker fix. It was not the cause; it 
 
 ## Testing
 
-`scripts/scenarios-lidar.json` has `lidar` (Florida, Boca Chica), `lidar-canyon` (stills: canyon, Boulder, Vandenberg) and `lidar-canyon-run` (two camera runs over the rims). The sun is set for the first place of each.
+`scripts/scenarios-lidar.json` has `lidar` (Florida, Boca Chica), `lidar-canyon` (stills: canyon, Boulder, Vandenberg), `lidar-canyon-run` (two camera runs over the rims) and `far-north` (dark from Tromso up in December). The sun is set for the first place of each.
 
 ```powershell
 .\scripts\deploy-test.ps1 -ModDir .\mod, .\driver-mod -SafeMode false
