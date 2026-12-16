@@ -223,6 +223,8 @@ internal static class HeightRuntime
         MeshHoldPatch.Install(_harmony);
         if (OnDemandHeights.Layer != null)
             SavedGroundPatches.Install(_harmony);
+        if (OnDemandHeights.Layer != null && config.OnDemandHeights3dep)
+            PadPosePatch.Install(_harmony);
         Installed = true;
         State = HeightState.Staged;
         Status = $"staged (waiting for {config.Body}'s terrain)";
@@ -660,6 +662,7 @@ internal static class HeightRuntime
                 return;
             EvaluatesAtArming = Interlocked.Read(ref _preArmEvaluates);
             loaded.Field.Active = true;
+            PadPosePatch.Armed();
             _armed = true;
             State = HeightState.Armed;
             Status = "armed";
@@ -936,6 +939,7 @@ internal static class HeightRuntime
     /// <summary>On-demand pages were published or taken back: the windows they lie in are composed again, where they lie.</summary>
     internal static void PagesChanged(IReadOnlyList<PageKey> pages)
     {
+        PadPosePatch.GroundChanged(pages);
         lock (WindowGate)
         {
             _publishEpoch++;

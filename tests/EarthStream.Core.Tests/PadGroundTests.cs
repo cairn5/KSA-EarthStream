@@ -4,6 +4,51 @@ namespace EarthStream.Core.Tests;
 
 public static class PadGroundTests
 {
+    [Test]
+    public static void CapeMoundWorksBeforeStreamingAndCanBeWithheldForOldSaves()
+    {
+        var dir = PadGround.CapeDirection;
+        var mound = PadGround.CapeMound(59);
+        var keys = mound.PublishedKeys().Select(PageKey.FromValue).ToArray();
+        var key = PageKey.FromDirection(dir, 14);
+        var page = Flat(1.6, 1);
+        PadGround.Apply([PadGround.At(dir, 108.3)], key, page);
+        var lidar = new DynamicHeightLayer("lidar", 14, 14, 60, _ => page);
+        var set = HeightLayerSet.Open([], [lidar, mound]);
+        var field = new HeightField(set, new HeightPageStore(set)) { Active = true };
+        var east = Vec3d.Cross(new Vec3d(0, 0, 1), dir).Normalized();
+        Vec3d Offset(double m) => (dir + east * (m / CubeMap.EarthRadiusMeters)).Normalized();
+        foreach (int m in new[] { -108, 0, 108 })
+        {
+            Assert.True(field.TrySample(Offset(m), out float h, out float c));
+            Assert.Near(14.1, h, .01);
+            Assert.Near(1, c, .01);
+        }
+        Assert.True(field.TrySample(Offset(142), out _, out float edge));
+        Assert.Near(.5, edge, .05);
+        field.TrySample(Offset(200), out _, out float outside);
+        Assert.Near(0, outside, 1e-6);
+        int face = CubeMap.DirectionToFaceUv(dir, out double u, out double v);
+        var tile = new byte[ClipmapLayout.TileBytes];
+        var composer = new ClipmapComposer(set, new HeightPageStore(set));
+        for (int level = 13; level <= 15; level++)
+        {
+            int x = (int)HeightLevelMath.TexelCoord(u, level);
+            int y = (int)HeightLevelMath.TexelCoord(v, level);
+            int ox = ClipmapWindows.SnapOrigin(x), oy = ClipmapWindows.SnapOrigin(y);
+            Assert.True(composer.ComposeTile(level, face, ox, oy, tile, false));
+            uint code = HeightCodec.Read(tile.AsSpan(((y-oy)*ClipmapLayout.TileSize + x-ox)*4, 4));
+            Assert.Near(14.1, HeightCodec.DecodeHeight(code), .01);
+            Assert.Near(1, HeightCodec.DecodeCoverage(code), .01);
+        }
+        mound.Replace(keys, []);
+        Assert.True(!field.TrySample(dir, out _, out _));
+        mound.Publish(keys);
+        lidar.Publish([key]);
+        Assert.True(field.TrySample(dir, out float streamed, out _));
+        Assert.Near(14.1, streamed, .01);
+    }
+
     private static byte[] Flat(double height, double cover)
     {
         var rgba = new byte[PageLayout.PageBytes];
