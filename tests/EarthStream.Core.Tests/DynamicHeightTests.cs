@@ -227,4 +227,47 @@ public static class DynamicHeightTests
         var p3 = ClipmapWindows.Plan(on, 1, 0.5, 0.5, p2);
         Assert.True(p3.WindowFace == 1 && p3.CameraOnWindowFace, "on: the window face is the camera's face anywhere");
     }
+
+    [Test]
+    public static void ALoadedSaveGetsItsGroundBack()
+    {
+        using var tmp = new TempDir();
+        var pad = new Pad(tmp.Sub("pad"));
+        var layer = Glo(new());
+        var layers = HeightLayerSet.Open([pad.Layer], [layer]);
+        using var store = new HeightPageStore(layers);
+        store.LoadPinned();
+        var field = new HeightField(layers, store) { Active = true };
+        var dir = CubeMap.FaceUvToDirection(Face, pad.Uc + 2 * pad.R, pad.Vc);   // outside the hand-baked disc
+        int face = CubeMap.DirectionToFaceUv(dir, out double u, out double v);
+        var page = PageKey.FromFaceUv(face, u, v, 11);
+        Assert.True(!field.TrySample(dir, out _, out float c) || c == 0, "no real ground yet");
+        for (int round = 0; round < 3; round++)
+        {
+            Assert.Equal(1, layer.Replace([], [page]).Count);
+            Assert.True(field.TrySample(dir, out float h, out c) && Math.Abs(h - GloM) < 0.1, "real ground");
+            Assert.Equal(1, layer.Replace([page], []).Count);
+            Assert.True(!field.TrySample(dir, out _, out c) || c == 0, "taken back");
+        }
+        layer.Publish([page]);
+        int version = layer.Version;
+        Assert.Equal(0, layer.Replace([page], [page]).Count);
+        Assert.True(layer.IsPublished(page), "still there");
+        Assert.Equal(version, layer.Version);
+    }
+
+    [Test]
+    public static void TheSavedGroundNoteRoundTrips()
+    {
+        var pages = new List<(string, PageKey)> { ("ondemand_glo30", new PageKey(3, 11, 1200, 7)), ("ondemand_glo30", new PageKey(0, 5, 31, 30)) };
+        var back = SavedGround.Parse(SavedGround.Format(pages).Replace("\n", "\r\n"));
+        Assert.True(back.ToHashSet().SetEquals(pages), "same pages");
+        Assert.Equal(0, SavedGround.Parse(SavedGround.Format([])).Count);
+        foreach (string bad in new[] { "", "format 2\n", "format 1\nx\n", "format 1\nx zz\n", "format 1\nx ffffffffffffffff\n" })
+        {
+            bool threw = false;
+            try { SavedGround.Parse(bad); } catch (InvalidDataException) { threw = true; }
+            Assert.True(threw, $"'{bad}' is refused");
+        }
+    }
 }

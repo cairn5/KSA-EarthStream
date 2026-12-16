@@ -35,6 +35,7 @@ namespace EarthStream.Heights;
 /// stands where a hand-baked layer has full coverage (then no on-demand page can change its ground). Held pages wait
 /// and are published once the craft has gone. After a publish the physics terrain tiles of the other craft near the
 /// new pages are flushed, and the GPU windows at and below the new level are composed again.</para>
+/// <para><b>Saves.</b> Only <see cref="RestoreGround"/> takes pages back: a loaded save gets the ground it was made on.</para>
 /// <para><b>Fail-soft.</b> Any exception stops the on-demand heights for the session (one log line): no more bakes or
 /// publishes; what is published stays (the ground does not move back). It never freezes or un-arms the heights.</para>
 /// </remarks>
@@ -349,17 +350,7 @@ internal static class OnDemandHeights
         {
             if (publish.Count >= MaxPublishPerBatch)
                 break;
-            var (centre, extent) = Footprint(key);
-            bool near = false;
-            foreach (Vec3d g in guards)
-            {
-                if (Vec3d.AngleBetween(centre, g) <= extent + guard)
-                {
-                    near = true;
-                    break;
-                }
-            }
-            if (near)
+            if (Near(key, guards, guard))
                 held++;
             else
                 publish.Add((layerName, key));
@@ -377,6 +368,84 @@ internal static class OnDemandHeights
         _published += added.Count;
         HeightRuntime.MarkLevelsDirty(added.Min(k => k.Level));
         FlushTerrainTiles(others, added);
+    }
+
+    private static bool Near(PageKey key, List<Vec3d> guards, double guard)
+    {
+        if (guards.Count == 0)
+            return false;
+        var (centre, extent) = Footprint(key);
+        foreach (Vec3d g in guards)
+        {
+            if (Vec3d.AngleBetween(centre, g) <= extent + guard)
+                return true;
+        }
+        return false;
+    }
+
+    // ---- saves ----
+
+    /// <summary>Ground directions of the craft at rest or low whose ground an on-demand page can change.</summary>
+    private static List<Vec3d> Guards(HeightField field, Celestial body)
+    {
+        var guards = new List<Vec3d>();
+        foreach (Vehicle vehicle in Universe.CurrentSystem!.All.OfType<Vehicle>())
+        {
+            if (!HeightRuntime.TryGroundDirection(vehicle, body, out double3 p) || !IsAtRestOrLow(vehicle))
+                continue;
+            var dir = new Vec3d(p.X, p.Y, p.Z).Normalized();
+            if (!Shielded(field, dir, Dynamics.Max(d => d.Priority), body.MeanRadius))
+                guards.Add(dir);
+        }
+        return guards;
+    }
+
+    /// <summary>The published pages round the craft at rest or low: the ground a save made now stands on.</summary>
+    public static IReadOnlyList<(string Layer, PageKey Key)> GroundUnderCraft(HeightField field, Celestial body)
+    {
+        List<Vec3d> guards = Guards(field, body);
+        double guard = _config.OnDemandHeightsGuardM / body.MeanRadius;
+        return Dynamics.SelectMany(d => d.PublishedKeys().Select(k => (d.Name, Key: PageKey.FromValue(k))))
+            .Where(p => Near(p.Key, guards, guard)).ToList();
+    }
+
+    /// <summary>
+    /// Main thread, right after a save's craft were made and before their first step: round its craft at rest or low
+    /// exactly the pages of its note are published, so they stand on the ground they were saved on. Pages elsewhere stay.
+    /// </summary>
+    public static string RestoreGround(HeightField field, Celestial body, IReadOnlyList<(string Layer, PageKey Key)> saved)
+    {
+        if (_scheduler == null && !_failed)
+            TryAttach();
+        List<Vec3d> guards = Guards(field, body);
+        double guard = _config.OnDemandHeightsGuardM / body.MeanRadius;
+        var changed = new List<PageKey>();
+        int missing = 0, kept = 0;
+        foreach (DynamicHeightLayer d in Dynamics)
+        {
+            var want = new HashSet<ulong>();
+            foreach (var (layer, key) in saved)
+            {
+                if (layer != d.Name || !Near(key, guards, guard))
+                    continue;
+                if (d.IsPublished(key) || (_cache != null && d.Loader(key) != null))
+                    want.Add(key.Value);
+                else
+                    missing++;
+            }
+            kept += want.Count;
+            List<PageKey> remove = d.PublishedKeys().Where(k => !want.Contains(k)).Select(PageKey.FromValue).Where(k => Near(k, guards, guard)).ToList();
+            changed.AddRange(d.Replace(remove, want.Select(PageKey.FromValue)));
+        }
+        if (changed.Count > 0)
+        {
+            HeightRuntime.MarkLevelsDirty(changed.Min(k => k.Level));
+            _updateState ??= AccessTools.DeclaredField(typeof(Vehicle), "_threadWorkerUpdateState");
+            foreach (Vehicle vehicle in Universe.CurrentSystem!.All.OfType<Vehicle>())
+                ((_updateState?.GetValue(vehicle) as VehicleUpdateState)?.Bubble)?.TerrainGrid.Invalidate();
+        }
+        return $"{guards.Count} craft at rest or low outside the hand-baked ground, {kept} real pages under them, {changed.Count} pages changed"
+            + (missing > 0 ? $"; {missing} pages of the save are no longer in the cache, so its craft may stand wrong" : "");
     }
 
     private static bool IsAtRestOrLow(Vehicle vehicle)

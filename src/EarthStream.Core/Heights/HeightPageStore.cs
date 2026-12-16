@@ -186,8 +186,9 @@ public sealed class HeightPageStore : IDisposable
     {
         if (_layers.Layers[layer].Dynamic is { } dyn)
         {
-            // 10.8: only published pages are ever asked for; the loader reads the page cache on disk, never the network.
-            var page = dyn.IsPublished(key) ? dyn.Load(key) : null;
+            // 10.8: callers ask only for published pages; the loader reads the page cache on disk, never the network. Not
+            // checked again here: a page a loaded save takes back in between would be remembered as failed for the session.
+            var page = dyn.Load(key);
             if (page == null) Interlocked.Increment(ref _failures);
             return page;
         }

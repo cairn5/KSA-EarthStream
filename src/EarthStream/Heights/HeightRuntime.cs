@@ -216,6 +216,8 @@ internal static class HeightRuntime
         HeightPipelines.Install(_harmony, build, File.ReadAllText(libraryPath));
         _harmony.Patch(preRender, prefix: new HarmonyMethod(typeof(HeightRuntime), nameof(OnPreRenderPrefix)));
         _harmony.Patch(solvers, prefix: new HarmonyMethod(typeof(HeightRuntime), nameof(ApplyVehicleSolversPrefix)));
+        if (OnDemandHeights.Layer != null)
+            SavedGroundPatches.Install(_harmony);
         Installed = true;
         State = HeightState.Staged;
         Status = $"staged (waiting for {config.Body}'s terrain)";

@@ -14,6 +14,7 @@ namespace EarthStream.Driver.Game;
 ///   EARTHSTREAM_OUT_DIR        where screenshots and driver-result.json go
 ///                              (default: &lt;profile&gt;\exports\earthstream\&lt;stamp&gt;-&lt;scenario&gt;)
 ///   EARTHSTREAM_KEEP_OPEN      1/true: do not exit at the end (inspect by hand)
+///   EARTHSTREAM_SAVE_TOUR      steps of <see cref="SaveTour"/>, run instead of the scenario
 ///
 /// Every line the driver logs starts with [EarthStream.Driver], the local time and the seconds since
 /// the mod loaded. [StarMapImmediateLoad] and [StarMapAllModsLoaded] log (and, for a scripted run,
@@ -35,6 +36,7 @@ public sealed class DriverMod
     private bool _initialized;
     private bool _disabled;
     private ScenarioRunner? _runner;
+    private SaveTour? _tour;
     private KsaGameHost? _host;
     private long _frames;
 
@@ -64,6 +66,15 @@ public sealed class DriverMod
         try
         {
             _frames++;
+            if (!_initialized && Environment.GetEnvironmentVariable("EARTHSTREAM_SAVE_TOUR") is { Length: > 0 } tour)
+            {
+                _initialized = true;
+                _tour = new SaveTour(tour, _host ??= new KsaGameHost(ResolveOutputDir("save-tour")));
+            }
+            if (_tour is { IsDone: false })
+                _tour.Tick(currentPlayerTime);
+            if (_tour != null)
+                return;
             if (!_initialized)
             {
                 _initialized = true;

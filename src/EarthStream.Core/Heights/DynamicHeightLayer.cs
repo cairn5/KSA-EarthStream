@@ -93,6 +93,29 @@ public sealed class DynamicHeightLayer
     }
 
     /// <summary>
+    /// A loaded save only: takes back pages and adds others in one step, so no reader sees a state in between. Returns
+    /// the keys that changed; the <see cref="Version"/> moves on when there is at least one.
+    /// </summary>
+    public IReadOnlyList<PageKey> Replace(IEnumerable<PageKey> remove, IEnumerable<PageKey> add)
+    {
+        var changed = new List<PageKey>();
+        lock (_writer)
+        {
+            var next = new HashSet<ulong>(_published);
+            foreach (var k in remove)
+                if (next.Remove(k.Value)) changed.Add(k);
+            foreach (var k in add)
+                if (k.Level >= MinLevel && k.Level <= MaxLevel && next.Add(k.Value) && !changed.Remove(k)) changed.Add(k);
+            if (changed.Count > 0)
+            {
+                Volatile.Write(ref _published, next);
+                Interlocked.Increment(ref _version);
+            }
+        }
+        return changed;
+    }
+
+    /// <summary>
     /// The finest level, at most <paramref name="maxLevel"/>, whose published page holds (u, v); -1 when none. With
     /// <paramref name="extra"/> the set is read as if that key were published too (the publish guard's "what if").
     /// </summary>
