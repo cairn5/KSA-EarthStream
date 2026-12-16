@@ -25,14 +25,14 @@ OFFSETS = {
     "way/153125073": ((11, 7), (44, 18)),
     "way/510015142": ((2, 1), None),
     "way/577551222": ((4, 1.5), None),
-    "way/984432804": ((2.5, -27), (-112, 148)),  # Mega Bay, NOAA
-    "way/1174316205": ((1, -2.5), (-14, 19)),
+    "way/984432804": ((-35, 0), (-112, 72)),  # Mega Bay, NAIP
+    "way/1174313744": ((-37.5, 1), (-112, 72)),
     "way/1207227015": ((46, -3), (-182, 112)),   # Pad B, NAIP
     "way/1193021635": ((2, -2.5), (-18, 27)),
-    "relation/20322867": ((1, -4), None),        # NOAA halls, lower than the new roof
+    "relation/20322867": ((-4, -2), None),
 }
 # Sites which changed after the ground flight. Grade the mapped base only.
-NEW_BASES = {"way/1174313744", "way/1413320503", "way/1252887571",
+NEW_BASES = {"way/1413320503", "way/1252887571",
              "way/1498624693", "way/1498624694", "relation/20589023"}
 # Fixed, disjoint regions. Each has one ground source. Avoid changing anything
 # around the protected launch surfaces or extending a site into the surrounding town.
@@ -43,7 +43,7 @@ REGIONS = {
         ("west", (-488, 120, -277, 315), "milton2024"),
     ],
     "starbase": [
-        ("factory", (-3750, -1660, -2820, -590), "noaa2022"),
+        ("factory", (-3750, -1660, -2820, -590), "naip2024"),
         ("assembly", (-2740, -428, -2490, -190), "noaa2022"),
         ("pad-b", (-594, -16, -250, 255), "naip2024"),
     ],
@@ -107,6 +107,8 @@ def masks(buildings, rules, region, photo):
               .65*b["heightM"] <= (rule["lidar90"] or 0) <= 1.35*b["heightM"]):
             shift = np.array(rule["k"]) * b["heightM"]
             roofs.append(sweep(poly, shift).buffer(1))
+            if key == "way/1174316205" and photo == "naip2024":
+                shadows.append(sweep(poly, (-16, 10)).buffer(2))
             if photo == "noaa2022":
                 shadows.append(sweep(poly, (-b["heightM"], 1.45*b["heightM"])).buffer(1))
         else:
@@ -178,6 +180,10 @@ def make_patch(frame, buildings, rules, name, region, photo):
     # Feather at the domain boundary even if a long shadow crosses the edge.
     y, x = np.ogrid[:shape[0], :shape[1]]
     edge = np.minimum(np.minimum(y, shape[0]-1-y), np.minimum(x, shape[1]-1-x))
+    if name == "factory":
+        # Replace the earlier flight throughout the campus, feathering at the NAIP cutline.
+        colour = rgb*(1-alpha[..., None]) + colour*alpha[..., None]
+        alpha = np.clip(ndi.distance_transform_edt(ok)/32, 0, 1).astype("f")
     alpha *= np.clip(edge/8, 0, 1)
     return Patch(name, west, north, rgb, colour, alpha, keys)
 

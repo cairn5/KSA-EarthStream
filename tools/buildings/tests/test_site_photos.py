@@ -11,7 +11,27 @@ from shapely.geometry import box, Polygon
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from esbuildings.ground import Patch, masks, restore, sweep
 from esbuildings.geo import TangentFrame
+from esbuildings.starbase import HALLS, GIGA, FACTORY, production_hall
+from esbuildings.meshbuilder import MeshBuilder
+from esbuildings.validate import validate_mesh
 from prepare_site import pages, sample_page, STEP, pack
+
+
+@pytest.mark.parametrize("key", sorted(HALLS))
+def test_production_hall_geometry_and_budget(key):
+    dims = {GIGA: (134, 115, 116), FACTORY: (344, 293, 45.9)}
+    length, width, height = dims.get(key, (54, 38, 100))
+    poly = box(-length/2, -width/2, length/2, width/2)
+    for far, limit in [(False, 2500), (True, 160)]:
+        mesh = MeshBuilder()
+        production_hall(mesh, key, poly, -8, height, far)
+        pos, nrm, uv, tris = mesh.arrays()
+        assert not validate_mesh(pos, nrm, uv, tris)["problems"]
+        assert len(tris) <= limit
+        assert pos[:, 2].min() == pytest.approx(-8)
+        # Distant Gigabay omits the shallow roof monitors.
+        expected = height-1.15 if far and key == GIGA else height
+        assert pos[:, 2].max() == pytest.approx(expected)
 
 
 def test_sweep_covers_walls_without_filling_concave_courtyard():
@@ -19,6 +39,15 @@ def test_sweep_covers_walls_without_filling_concave_courtyard():
     swept = sweep(shape, (1, 2))
     assert swept.covers(box(17, 1, 19, 11))
     assert swept.disjoint(box(2, 6, 14, 9))
+
+
+def test_inventory_tent_follows_the_selected_flight():
+    b = dict(osm="way/1174316205", footprint=[[0, 0], [10, 0], [10, 5], [0, 5]], siteEN=[10, 10],
+             heightM=14, areaM2=4354, kind="tent")
+    rule = dict(roof="naip2024", lidar90=13.69, k=[-.32, -.035])
+    roofs, *_ = masks([b], {b["osm"]: rule}, (0, 0, 30, 30), "naip2024")
+    assert roofs[0].bounds[0] == pytest.approx(10-14*.32-1)
+    assert not masks([b], {b["osm"]: rule}, (0, 0, 30, 30), "noaa2022")[0]
 
 
 def test_new_building_does_not_generate_a_fake_shadow():
@@ -58,7 +87,7 @@ def test_local_prepared_pack(site):
     if not (root / "manifest.json").exists():
         pytest.skip("site not available")
     raw = (root / "manifest.json").read_bytes()
-    output = root / "prepared/v1" / hashlib.sha256(raw).hexdigest().upper()
+    output = root / "prepared" / ("v1" if site == "lc39a" else "v2") / hashlib.sha256(raw).hexdigest().upper()
     if not output.exists():
         pytest.skip("no matching site preparation")
     m = json.loads((output / "manifest.json").read_bytes())
@@ -70,7 +99,14 @@ def test_local_prepared_pack(site):
         assert not rules["way/569088673"].get("ground")
         assert rules["way/1445875980"]["roof"] is None
     else:
-        assert rules["way/1174313744"]["roof"] == "naip2024"
+        for b in m["buildings"]:
+            if b["osm"] not in HALLS:
+                continue
+            rule = rules[b["osm"]]
+            assert rule["groundSource"] == "naip2024"
+            assert rule["roof"] == (None if b["osm"] == GIGA else "naip2024")
+            assert all(lod["triangles"] <= (160 if lod["lod"] else 2500) for lod in b["meshes"])
+        assert all(r["roof"] in (None, "naip2024") for r in rules.values() if r.get("ground") == "factory")
         assert rules["way/1413320503"]["roof"] is None
         assert any(b["osm"] == "way/1207227015" and "/tower/" in b["kind"] for b in m["buildings"])
     with pack.PackReader(str(output / "ground/f3/L18.pack")) as reader:

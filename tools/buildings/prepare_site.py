@@ -12,6 +12,7 @@ from shapely.geometry import Polygon
 from scipy import ndimage as ndi
 from shapely import contains_xy
 
+from esbuildings.starbase import HALLS, production_hall
 from esbuildings.geo import TangentFrame
 from esbuildings.rasters import RasterSet, bounds_in_crs
 from esbuildings.roofortho import Mosaic
@@ -27,9 +28,8 @@ ROOT = Path("D:/KSAData")
 # The ground mosaic and the atlas may use different flights over the same object.
 CONTROLS = {
     "way/475501780": ("milton2024", [10, 3.5]),      # integration hangar
-    "way/984432804": ("noaa2022", [2.5, -27]),        # Mega Bay
+    "way/984432804": ("naip2024", [-35, 0]),        # Mega Bay
     "way/1174313744": ("naip2024", [-37.5, 1]),       # Mega Bay 2, absent in NOAA
-    "way/1174316205": ("noaa2022", [1, -2.5]),
     "relation/20322867": ("naip2024", [-4, -2]),     # more complete Starfactory
 }
 NO_ROOF = {
@@ -51,6 +51,7 @@ def review_site(buildings, raw, cape):
     crs = surfaces[1].first_crs
     bounds = bounds_in_crs(lon.min()-.003, lat.min()-.003, lon.max()+.003, lat.max()+.003, crs)
     top, base = [r.mosaic(crs, bounds) for r in surfaces]
+    _, (w, s, e, n), flight = next(r for r in REGIONS["starbase"] if r[0] == "factory")
     decisions = {}
     for b in buildings:
         key = b["osm"]
@@ -74,21 +75,26 @@ def review_site(buildings, raw, cape):
             rule.update(skipRoof=True, reason=NO_ROOF[key])
         elif measured is not None and measured < 3 and b["heightM"] >= 6:
             rule.update(reason="older survey lacks structure; require photo evidence")
+        if not cape:
+            x, y = b["siteEN"]
+            if w < x < e and s < y < n:
+                if rule.get("only", flight) != flight:
+                    raise ValueError(f"{key}: roof control conflicts with {flight} ground")
+                rule["only"] = flight
+                if key not in CONTROLS and measured is not None and measured < 3 and b["heightM"] >= 6:
+                    rule.update(skipRoof=True, reason=NO_ROOF.get(key, "absent in lidar, no reviewed roof"))
         decisions[key] = rule
     return decisions
 
 
-def open_pad_b(work, manifest):
-    """Rebuild only the tower body. Keep its measured footprint, crown, IDs and placement."""
+def rebuild(work, manifest, body):
     from esbuildings.glb import read_glb_meshes, write_glb_meshes
     from esbuildings.industrial import tower
     from esbuildings.meshbuilder import MeshBuilder, to_ksa
     from esbuildings.validate import validate_mesh
     from esbuildings.geo import curvature_drop
 
-    body = next((b for b in manifest["buildings"] if b["osm"] == "way/1207227015"), None)
-    if not body or "/prism/" not in body["kind"]:
-        return
+    hall = body["osm"] in HALLS
     tile = next(t for t in manifest["tiles"] if t["id"] == body["tile"])
     path = work / tile["file"]
     variants = {m["mesh"]: m for m in body["meshes"]}
@@ -97,7 +103,11 @@ def open_pad_b(work, manifest):
         if name in variants:
             entry = variants[name]
             mesh = MeshBuilder()
-            tower(mesh, Polygon(body["footprint"]), -manifest["plinthM"], 0, body["heightM"], entry["lod"] > 0)
+            poly = Polygon(body["footprint"])
+            if hall:
+                production_hall(mesh, body["osm"], poly, -manifest["plinthM"], body["heightM"], entry["lod"] > 0)
+            else:
+                tower(mesh, poly, -manifest["plinthM"], 0, body["heightM"], entry["lod"] > 0)
             p, n, uv, tris = mesh.arrays()
             pos, normal = to_ksa(p, n, -curvature_drop(p[:, 0], p[:, 1]))
             pos[:, 0] = np.maximum(pos[:, 0], -manifest["plinthM"])
@@ -106,7 +116,7 @@ def open_pad_b(work, manifest):
                 raise ValueError(problems)
             entry.update(triangles=len(tris), vertices=len(pos))
         result.append((name, pos, normal, uv, tris))
-    body["kind"] = "lod1/tower/flat"
+    body["kind"] = "custom/hangar/flat" if hall else "lod1/tower/flat"
     write_glb_meshes(path, result, manifest["material"], extras={"tile": tile["id"], "set": manifest["set"]})
 
 
@@ -117,7 +127,7 @@ def prepare(site, root=ROOT):
     manifest = json.loads(original)
     cape = manifest["set"] == "lc39a"
     digest = hashlib.sha256(original).hexdigest().upper()
-    dest = src / "prepared" / "v1" / digest
+    dest = src / "prepared" / ("v1" if cape else "v2") / digest
     work = dest.with_name(digest + ".building")
     if dest.exists():
         raise FileExistsError(f"Already prepared: {dest}")
@@ -127,7 +137,9 @@ def prepare(site, root=ROOT):
         name = Path(t["file"]).name
         shutil.copyfile(src / "trim" / name, work / "tiles" / name)
     if not cape:
-        open_pad_b(work, manifest)
+        for body in manifest["buildings"]:
+            if body["osm"] in HALLS or (body["osm"] == "way/1207227015" and "/prism/" in body["kind"]):
+                rebuild(work, manifest, body)
     (work / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
     rules = review_site(manifest["buildings"], raw, cape)
     review = work / "review.json"

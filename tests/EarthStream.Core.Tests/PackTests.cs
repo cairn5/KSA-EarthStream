@@ -96,7 +96,7 @@ public static class PackTests
             if (!Directory.Exists(Path.Combine(root, "prepared"))) continue;
             string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
                 File.ReadAllBytes(Path.Combine(root, "manifest.json"))));
-            string path = Path.Combine(root, "prepared", "v1", hash);
+            string path = Path.Combine(root, "prepared", site == "lc39a" ? "v1" : "v2", hash);
             if (!Directory.Exists(path)) continue;
             var messages = new List<string>();
             var set = Buildings.BuildingSet.Load(Path.Combine(path, "manifest.json"), messages);

@@ -143,7 +143,9 @@ internal sealed class BuildingRuntime
                 {
                     using var stream = File.OpenRead(manifest);
                     string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
-                    string prepared = Path.Combine(dir, "prepared", "v1", hash);
+                    string prepared = Path.Combine(dir, "prepared", "v2", hash);
+                    if (!File.Exists(Path.Combine(prepared, "ground", "layer.json")))
+                        prepared = Path.Combine(dir, "prepared", "v1", hash);
                     if (File.Exists(Path.Combine(prepared, "ground", "layer.json")) &&
                         File.Exists(Path.Combine(prepared, "materials", "materials.json")) && AddSite(prepared, true))
                         continue;

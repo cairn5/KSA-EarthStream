@@ -51,9 +51,9 @@ def compare(original, prepared, raw, width=800):
         View("Integration tower", (557, -237, 285), (305, 6, 61), 52),
         View("Western tank farm", (-295, 149, 105), (-387, 224, 7), 53)
     ] if cape else [
-        View("Mega Bay", (-3580, -1300, 310), (-3405, -1040, 48), 51),
+        View("Mega Bay", (-3610, -1105, 128), (-3405, -1040, 48), 55),
         View("Starfactory", (-2950, -1445, 500), (-3200, -955, 38), 54),
-        View("Pad B", (-120, -82, 302), (-370, 105, 65), 53)
+        View("Gigabay", (-3510, -1390, 200), (-3304, -1164, 59), 47)
     ])
     noaa = Mosaic("noaa", sorted((raw / ("lc39a/noaa" if cape else "imagery/noaa_14632")).glob("*.tif")))
     naip = Mosaic("naip", [] if cape else sorted((raw / "imagery/naip_2024").glob("*.tif")))
@@ -102,4 +102,4 @@ if __name__ == "__main__":
     for site in sys.argv[1:] or ["lc39a", "starbase_merged2"]:
         original = root / "buildings" / site
         key = hashlib.sha256((original / "manifest.json").read_bytes()).hexdigest().upper()
-        compare(original, original / "prepared" / "v1" / key, root / "raw")
+        compare(original, original / "prepared" / ("v1" if original.name == "lc39a" else "v2") / key, root / "raw")

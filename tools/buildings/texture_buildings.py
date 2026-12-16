@@ -325,6 +325,8 @@ def run(args) -> int:
             roof_lum = float(luminance(roof_rgb))
         choice = MT.choose(key, b["name"], tags.get(key, {}), b["kind"], b["heightM"], b["areaM2"], d["src_wall"],
                            roof_lum)
+        if b["kind"] == "custom/hangar/flat":
+            choice.wall, choice.tank = "panel_white", "corr_dark"
         rough, metal = MT.ROOF_ORM[choice.roof_kind]
         if roof_rgb is None:
             roof_rgb = np.asarray(MT.DEFAULT_ROOF_RGB.get(choice.category, (0.6, 0.6, 0.6)))
