@@ -13,7 +13,7 @@ A KSA mod that streams real imagery, and now real terrain heights, onto the stoc
 | 1 | Real heights and water at Starbase, with a KSAStarship branch that drops its pad slab | Mostly built, see below |
 | 2 | C# baker inside the mod and on-demand loading for any region | Not started. Source imagery for the whole world is downloaded |
 | 3 | Buildings from public footprints anywhere | Not started |
-| 4 | Generic props (cars, trucks, containers) | Cars and tall landmarks drawn, off by default, tested on the test profile on 16 Dec (docs/research/13-props.md) |
+| 4 | Generic props (cars, trucks, containers) | Cars and tall landmarks drawn, on by default, tested on the test profile on 16 Dec (docs/research/13-props.md) |
 | 5 | The other five stock launch sites | Not started |
 
 Decisions already taken: the ground belongs to EarthStream; two tiers only (on demand for everyone, hand-baked sites as extras); lidar only at hand-baked sites; no AI in the client; no save migration.

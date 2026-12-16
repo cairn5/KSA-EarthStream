@@ -1,6 +1,6 @@
 # 13 · Props: parked cars and tall landmarks
 
-Cars on mapped car parks, and pylons, wind turbines, masts, lightning towers and water towers. Both are **off** in `mod.toml` (`parkedCars`, `landmarks`) until Oliver has seen them; they were tested in the game on 16 Dec (test profile). Visual only: no colliders, nothing in saves.
+Cars on mapped car parks, and pylons, wind turbines, masts, lightning towers and water towers. Both are on in `mod.toml` (`parkedCars`, `landmarks`); they were tested in the game on 16 Dec (test profile). Visual only: no colliders, nothing in saves.
 
 ![Without and with props: the visitor complex, LC-39B from 900 m, LC-39B from 4 km](13-props-game.jpg)
 

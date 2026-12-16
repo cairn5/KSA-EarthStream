@@ -11,7 +11,7 @@ Written 15 Dec 2026, at the end of step 2. Branch `feature/streaming-engine`. Re
 | 1. Heights and water at Starbase, KSAStarship branch | Built. KSAStarship `feature/earthstream-ground` is in `C:\Users\Oliver\Code\KSAStarship-earthstream-ground`, level with its `origin` branch, deployed to the main profile, not merged; waiting on Oliver's flight notes. |
 | 2. C# baker and on-demand tier | Built (sections 10.1-10.9 plus the gaps below). Review notes: `docs/reviews/step2-code-review.md` and `docs/reviews/step2-gap-*.md`. No deep agent review has run yet. |
 | 3. Footprint buildings on demand; image checks at hand-baked sites | **Not started. This handoff.** |
-| 4. Props | Cars and tall landmarks drawn, off by default, tested on the test profile on 16 Dec (docs/research/13-props.md). |
+| 4. Props | Cars and tall landmarks drawn, on by default, tested on the test profile on 16 Dec (docs/research/13-props.md). |
 | 5. Other launch sites as recipes | Not started (step 2 already gives LC-39A, SLC-40, SLC-4E and Mahia 0.2-0.3 m aerials and a tree mask). |
 
 ### Step 2, done on 15 Dec after the overnight build
