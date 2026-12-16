@@ -37,6 +37,30 @@ public class SweepTests
     }
 
     [Fact]
+    public void OrbitingCameraKeepsItsDistanceAndLooksAtThePoint()
+    {
+        const double r = 6_371_000;
+        Pose point = Load("""{ "seconds": 1 }""").Poses[0] with { Latitude = 30, Longitude = -95, Pitch = -30, OrbitM = 1000 };
+        foreach (double heading in new[] { 0.0, 90, 225, 700 })
+        {
+            (Pose at, double alt) = PoseMath.Orbit(point with { Heading = heading }, 50, r);
+            double north = (30 - at.Latitude) * Math.PI / 180 * r, east = (-95 - at.Longitude) * Math.PI / 180 * r * Math.Cos(30 * Math.PI / 180);
+            Assert.Equal(550, alt, 6);
+            Assert.Equal(1000, Math.Sqrt(north * north + east * east + 500 * 500), 3);
+            Assert.Equal(0, Math.IEEERemainder(Math.Atan2(east, north) * 180 / Math.PI - heading, 360), 6);
+        }
+    }
+
+    [Fact]
+    public void MapAndOrbitAreRead()
+    {
+        Pose p = ScenarioLoader.LoadAll("""{ "scenarios": [ { "name": "s", "poses": [ { "name": "p", "lat": 1, "lon": 2, "alt": 3, "map": true, "orbit": 4, "sweep": { "orbit": 8, "seconds": 1 } } ] } ] }""")[0].Poses[0];
+        Assert.True(p.Map);
+        Assert.Equal(4, p.OrbitM);
+        Assert.Equal(8, p.Sweep!.To.OrbitM);
+    }
+
+    [Fact]
     public void SweepIsTimedAndMeasured()
     {
         FakeGameHost host = Run(Load("""{ "lon": 200, "seconds": 1, "budget": { "p50Ms": 1, "p99Ms": 2, "maxMs": 3 } }"""),

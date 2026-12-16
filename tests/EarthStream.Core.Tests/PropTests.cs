@@ -33,6 +33,22 @@ public static class PropTests
     }
 
     [Test]
+    public static void AMastThatIsAlsoABuildingIsDrawnOnce()
+    {
+        CityBuilding Block(double east, double height) => new($"{east}", [[At(east - 4, -4), At(east + 4, -4), At(east + 4, 4), At(east - 4, 4)]], height, WallStyle.Concrete, false) { AreaM2 = 64, Centre = At(east, 0) };
+        static LatLon At(double east, double north) => new(28 + north / 111_000, -80 + east / (111_000 * Math.Cos(28 * Math.PI / 180)));
+        var mast = new Landmark(LandmarkKind.LatticeMast, At(0, 0), 100, 0, 0, 1);
+        CityBuilding same = Block(3, 100), house = Block(0, 8), other = Block(300, 100);
+        Assert.Equal("0,300", string.Join(",", Landmark.Without([same, house, other], [mast]).Select(b => b.Id)));
+
+        // Asked for every building of a city against every mast: nothing may be made for a "no".
+        mast.Is(other);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++) mast.Is(other);
+        Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 1000, "Is makes objects");
+    }
+
+    [Test]
     public static void CarsStandInRowsInsideTheirCarPark()
     {
         (double X, double Y)[] hole = [(30, 10), (30, 40), (50, 40), (50, 10)];

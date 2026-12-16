@@ -50,6 +50,8 @@ internal static class CityRuntime
     private const double PadMarginM = 5;
     /// <summary>A new block dissolves in over this time, or rises out of the ground when the part shader is not ours.</summary>
     private const double FadeSeconds = 0.8, RiseSeconds = 1.2;
+    /// <summary>A block is not begun while the camera would cross its whole range in this time, nor built again in another shape above this speed.</summary>
+    private const double CrossedS = 2, ReshapeBelowMps = 1500;
     private static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(20), TerrainAfter = TimeSpan.FromSeconds(2), FullFor = TimeSpan.FromSeconds(5);
 
     private readonly record struct Key(int X, int Y, int Quarter); // as CityGrid.Select, or PropKinds
@@ -305,12 +307,22 @@ internal static class CityRuntime
         return Vec3d.Dot(up, sun) < -0.09 * (hash % 64 / 63.0);
     }
 
+    /// <summary>The camera over the ground between the last two plans, m/s: swung round, it goes tens of kilometres a second.</summary>
+    private static double _speed;
+    private static Vec3d _cam;
+    private static long _planned;
+
+    /// <summary>Gone by before it would stand: making it would only take the cores and the collector's time.</summary>
+    private static bool RacesPast(Block b) => _speed * CrossedS > Range(b.Key.Quarter) || (b.Shown != null && _speed > ReshapeBelowMps);
+
     /// <summary>Scores every block in reach, adds the new ones, forgets the far ones.</summary>
     private static void Plan(Celestial body, Vec3d cam, Camera camera)
     {
         Vec3d up = cam.Normalized();
         double height = Math.Max(0, cam.Length - body.MeanRadius - body.GetTerrainHeightFromDirCcf(new double3(up.X, up.Y, up.Z), accurate: false));
         _height = height;
+        _speed = _planned == 0 ? 0 : (cam - _cam).Length / Math.Max(1e-3, Stopwatch.GetElapsedTime(_planned).TotalSeconds);
+        (_cam, _planned) = (cam, Stopwatch.GetTimestamp());
         bool settled = _order.Count > 0 && _order.All(b => PropKinds.Is(b.Key.Quarter) || b.Empty || b.Shown != null || b.NotBefore > Stopwatch.GetTimestamp());
         // What is on its way out is not counted: the range would shrink further for it.
         Reach.Step(Math.Max(MeshArena.Fill(Gone.Sum(g => g.Was.Mesh.Bytes)), _order.Count(b => b.Shown != null || b.Coming != null) / (double)Slots), settled);
@@ -547,13 +559,13 @@ internal static class CityRuntime
             b.Built = null;
         }
 
-        RoofTextures.Pump(_tiles!);
+        RoofTextures.Pump(_tiles!, _speed * CrossedS < RoofPhotoRangeM);
         _pads ??= FindPads(body);
         foreach (Block b in _turns)
         {
             if (building >= MaxBuilds) break;
             if (!b.Wanted) continue;
-            if ((b.Shown != null && !b.Stale) || b.Coming != null || b.Built != null || b.Task != null || b.Empty || b.NotBefore > now) continue;
+            if ((b.Shown != null && !b.Stale) || b.Coming != null || b.Built != null || b.Task != null || b.Empty || b.NotBefore > now || RacesPast(b)) continue;
             if (!b.Grounded && !(b.Grounded = GroundHasCome(b)))
             {
                 if (b.Fetch == null && _order.Count(o => o.Fetch is { IsCompleted: false }) < MaxBuilds)
@@ -604,7 +616,7 @@ internal static class CityRuntime
                 IRangeSource Open(string url) => cache.OpenSource(MapTiles.CacheGroup, url);
                 Task<IReadOnlyList<Landmark>>? marks = _config.Landmarks ? MarksAsync(key, Open) : null;
                 var all = await _tiles!.BuildingsAsync(key.X, key.Y, Open, CancellationToken.None);
-                if (marks != null && (await marks) is { Count: > 0 } drawn) all = [.. all.Where(b => !drawn.Any(l => l.Is(b)))];
+                if (marks != null && (await marks) is { Count: > 0 } drawn) all = Landmark.Without(all, drawn);
                 var here = CityGrid.Select(all, key.X, key.Y, key.Quarter)
                     .Where(b => !BuildingRuntime.Covers(b.Centre) && !NearPad(pads, b.Centre, Math.Sqrt(b.AreaM2), meanRadius)).ToList();
                 // No building gives an empty mesh; null means the terrain is not there yet.

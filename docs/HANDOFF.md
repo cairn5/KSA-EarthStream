@@ -68,7 +68,7 @@ EarthStream is a mod for Kitten Space Agency. It replaces the look and the shape
 2. **KSAStarship's ground branch.** Needs Oliver's notes: spawn height, tower, masts and apron (still at the old slab's corners), catches. Then merge.
 3. **Ground ready before the craft at a launch site.** Lidar has to be loaded before the craft spawns, or the 30 m ground stays until it leaves. Nothing loads it ahead yet.
 4. **Step 5: LC-39A first.** Start by comparing the 2024 photo with what the mod shows. Open for Oliver: photo and buildings only (the advice given), or the pad's ground too.
-5. **First visits.** A dense city is slow to come and stutters. Coarse ground in the far north is slow too.
+5. **First visits.** A dense city is slow to come and stutters (less since the swinging-camera work, [step 3 notes](HANDOFF-step3.md)). Coarse ground in the far north is slow too.
 6. **Night lights, 2025 data.** Needs Oliver's NASA Earthdata account, then hosting.
 7. **Hosting on source.coop:** map tiles, night lights, perhaps England's photos. Needs Oliver's account and approval there. Today every player would read straight from the public sources, and some are services with their own terms.
 8. **Before a public release:**
@@ -85,7 +85,7 @@ EarthStream is a mod for Kitten Space Agency. It replaces the look and the shape
 - **Colour steps** at some borders between sources (120 m to 10 m imagery, flat water fill, off Mahia).
 - **Lakes above sea level** have no game water, only colour.
 - **Ground detail** still changes in one step, and plants vanish at once when they leave range.
-- **About 20 frames over 25 ms** in a test flight that the mod's own timing does not explain.
+- **A frame of 30 to 50 ms now and then** (about one in three camera sweeps) is the game handing its picture to Windows: it comes as often with the mod off.
 - **Open towers** such as the Eiffel Tower are solid blocks.
 - **Predictor ellipse** was too tight when last measured (79 % containment, 13 Dec).
 - **Splashdown** on the new sea and the **fail-safe drills** (missing layer, corrupt page) have no recorded pass.
