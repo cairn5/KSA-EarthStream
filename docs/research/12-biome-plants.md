@@ -75,7 +75,7 @@ The sources count land by forest type, or trees by species. Both stand in for "s
 | Florida | Longleaf-slash pine 40 % and loblolly-slash pine 11 % of the forest, oak-pine 10, oak-hickory 14, oak-gum-cypress 25 ([USDA Forest Service, 2005](https://www.fs.usda.gov/foresthealth/docs/fhh/FL_FHH_2005.pdf)) | 40 and 42 % |
 | Georgia | Loblolly pine is 33 % of all trees 5 inches thick or more; slash pine is second, about 13 % going by the order of table 2 ([Forests of Georgia, 2016](https://gatrees.org/wp-content/uploads/2020/01/USDA-Forests-of-Georgia-2016.pdf)) | 50 % |
 | East Texas | Pine is the most common type, 5.5 million acres; oak-hickory is second with 23 % of the timberland ([Texas A&M Forest Service, 2015](https://tfsweb.tamu.edu/wp-content/uploads/2024/05/ETXConditions2015Report.pdf)) | 50 % |
-| Houston, the city | Loblolly pine is only a few percent of the trees, behind live oak and many broadleaf trees ([Houston's Urban Forest, 2015](https://www.itreetools.org/documents/321/HoustonUrbanForest2015.pdf)) | none |
+| Houston, the city | Loblolly pine is about 3 % of the trees (976,000 of 33.3 million) ([Houston's Urban Forest, 2015](https://www.itreetools.org/documents/321/HoustonUrbanForest2015.pdf)) | none |
 
 Florida stays below its 51 % because that counts the north of the state, whose pine plantations are in biome 12 here, and because the
 peninsula is the part with the oak hammocks and palms. The shares inside the rest (oak against broadleaf) are my estimates.
