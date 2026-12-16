@@ -9,7 +9,8 @@ WIDTH, HEIGHT = 2048, 1024
 
 
 def slots():
-    """(x, y, size) for each (plant, view); trees fill the first 18 squares, shrubs quarter the rest."""
+    """(x, y, size) for each (plant, view); trees fill the first squares, shrubs quarter the rest."""
+    first = 2 * sum(p[2] for p in PLANTS.values())
     out, t, s = {}, 0, 0
     for plant, p in PLANTS.items():
         for view in ("side", "top"):
@@ -17,7 +18,7 @@ def slots():
                 out[plant, view] = (t % 8 * 256, t // 8 * 256, 256)
                 t += 1
             else:
-                q = 18 + s // 4
+                q = first + s // 4
                 out[plant, view] = (q % 8 * 256 + s % 2 * 128, q // 8 * 256 + s % 4 // 2 * 128, 128)
                 s += 1
     return out
@@ -37,6 +38,8 @@ def make(rgb, alpha):
         flat_y, shrink = pos[outer > 0.6 * outer.max(), 1].mean(), 1.0
         if plant == "conifer_tree":                               # a cone: smaller and higher, or it wears a skirt
             flat_y, shrink = 0.40 * pos[:, 1].max(), 0.6
+        if plant == "pine":                                       # an open crown: the flat picture hides in its thick part
+            flat_y, shrink = 0.80 * pos[:, 1].max(), 0.85
         for view in ("side", "top"):
             R = render.rotation(0, 0 if view == "side" else 90)
             v = pos @ R.T
