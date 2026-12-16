@@ -138,6 +138,7 @@ D:\KSAData\venv\Scripts\python.exe -m pytest tools/baker tools/buildings/tests t
 | Lidar, the canyon flicker, fades | [HANDOFF-lidar-fades.md](HANDOFF-lidar-fades.md) |
 | Steps 2 and 3 in detail, Oliver's answers | [HANDOFF-step3.md](HANDOFF-step3.md) |
 | The night of 15-16 Dec, measurements | [report](reports/2026-12-16-overnight.md), [its plan](PLAN-night-20261215.md) |
-| Why things are as they are | `docs/research/01` to `13` |
+| Photo and height sources for the UK, Europe and New Zealand; how far buildings are drawn | [research 14](research/14-sources-and-building-range.md) |
+| Why things are as they are | `docs/research/01` to `14` |
 | Notes for reviewers | `docs/reviews` |
 | Running log up to 15 Dec | [resume-state.md](reports/resume-state.md) |
