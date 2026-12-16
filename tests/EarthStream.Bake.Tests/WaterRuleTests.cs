@@ -87,6 +87,40 @@ public static class WaterRuleTests
         Assert.True(f.Min() > 0.99f, $"enclosed water faded (min {f.Min():F3})");
     }
 
+    /// <summary>A page too wide for one grid is sampled in parts: the same fields as from one grid.</summary>
+    [Test]
+    public static void WaterInPartsIsTheWhole()
+    {
+        var key = Scenario.Coast9;
+        WaterRule.PageFields Of(WaterRule rule)
+        {
+            var replay = new RangeReplay(Path.Combine(LayerHarness.FixtureDir, "water_starbase.esrec"));
+            return rule.PageFieldsAsync(key, replay.Open, default).GetAwaiter().GetResult();
+        }
+        var stock = new SplitStock(-97.0);
+        var whole = Of(new WaterRule { Stock = stock });
+        var parts = Of(new WaterRule { Stock = stock, MaxGridCells = 20_000 });
+        float worst = 0;
+        for (int t = 0; t < P * P; t++)
+            worst = Math.Max(worst, Math.Max(Math.Abs(whole.Photo![t] - parts.Photo![t]), Math.Abs(whole.Fill![t] - parts.Fill![t])));
+        Console.WriteLine($"      {key}: photo {whole.Photo!.Min():F2}..{whole.Photo!.Max():F2}, fill {whole.Fill!.Min():F2}..{whole.Fill!.Max():F2}, parts off by {worst:G3} at most");
+        Assert.True(whole.Photo!.Max() - whole.Photo!.Min() > 0.5f && whole.Fill!.Max() - whole.Fill!.Min() > 0.5f, "the page has a coast and fill");
+        Assert.AtMost(1e-4, worst, "parts against the whole");
+    }
+
+    /// <summary>Far north: a page 13 degrees wide and 5 high, too much for one grid; all water, over stock land east of 39 E.</summary>
+    [Test]
+    public static void WaterOfAWidePageFarNorth()
+    {
+        var key = new PageKey(4, 5, 21, 11);
+        var f = new WaterRule { Stock = new SplitStock(39) }.PageFieldsAsync(key, url => throw new SourceUnavailableException(url, true, "404"), default).GetAwaiter().GetResult();
+        var (_, lon) = GroundFields.LatLon(key, 1);
+        Assert.True(lon.Min() < 34 && lon.Max() > 44, "39 E runs through the page");
+        Assert.True(f.Photo == null && f.Fill != null, "no photos there, fill where the stock map has land");
+        for (int t = 0; t < P * P; t++)
+            if (Math.Abs(lon[t] - 39) > 0.3) Assert.Near(lon[t] > 39 ? 1 : 0, f.Fill![t], 1e-5, $"texel {t} at {lon[t]:F2} E");
+    }
+
     // ---- water rule version 2: stock land (review step2-gap-water) ----
 
     /// <summary>Stock land (10 m) or stock sea of the given depth everywhere.</summary>

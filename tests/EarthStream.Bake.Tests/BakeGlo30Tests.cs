@@ -62,7 +62,7 @@ public static class BakeGlo30Tests
             Assert.True(worstHeight <= 20, $"{name}: no texel off by more than 10 cm (worst {worstHeight} steps)");
             pages++;
         }
-        Assert.Equal(6, pages);
+        Assert.Equal(7, pages);
     }
 
     [Test]
@@ -115,6 +115,16 @@ public static class BakeGlo30Tests
         Assert.True(!layer.MayCover(new PageKey(3, 12, 0, 0)) && !layer.MayCover(new PageKey(3, 4, 0, 0)) && layer.MayCover(new PageKey(3, 11, 0, 0)),
             "levels L5..L11 only");
         Assert.True(layer.Attribution.Contains("Copernicus") && layer.CacheGroup == "elevation" && layer.Priority < 100, "attribution, group, under Starbase");
+    }
+
+    /// <summary>A coarse page by a pole lies over too many tiles: no page, rather than "no tile, so sea" (which would drown Greenland's north).</summary>
+    [Test]
+    public static void Glo30PageOverTooManyTilesIsNoPage()
+    {
+        var key = PageKey.FromDirection(CubeMap.LatLonToDirection(84.5, -40), 5);
+        Assert.True(Glo30PageBaker.TilesFor(key).Count > Glo30PageBaker.MaxTilesPerPage && WaterRule.Reaches(Baking.PageFootprint.LatLonBounds(key)), $"{key} is such a page");
+        var ctx = new LayerTestContext(url => throw new InvalidOperationException($"opened {url}"));
+        Assert.True(new Glo30Layer().BakeAsync(key, ctx, CancellationToken.None).GetAwaiter().GetResult() == null, "no page");
     }
 
     private sealed class NoCoverage : IHeightCoverageRule

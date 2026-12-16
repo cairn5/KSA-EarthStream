@@ -54,7 +54,15 @@ PAGES = [
     ("glo_valley_L7", 7, 26.2, -98.3, "Rio Grande valley; overview /8, four tiles"),
     ("glo_alps_L10", 10, 45.9763, 7.6586, "Matterhorn, 4478 m; overview /2, steep relief"),
     ("glo_norway_L11", 11, 61.6364, 8.3125, "Galdhopiggen at 61.6 N, where tiles are 1800 px wide (2 arcsec longitude)"),
+    ("glo_baltic_L5", 5, 60.13, 18.0, "the Baltic, a page ten degrees wide: in each tile's pixels it is far bigger than the tile"),
 ]
+# Pages over so many tiles that only these get a fixture; the page's other tiles are absent.
+ONLY = {"glo_baltic_L5": [(59, 18), (60, 17)]}
+
+
+def page_tiles(name: str, page: Page):
+    return [t for t in tiles_for(page) if name not in ONLY or t in ONLY[name]]
+
 
 
 def tile_name(lat: int, lon: int) -> str:
@@ -156,10 +164,10 @@ def tile_contribution(page: Page, r: GloRaster):
     return out, pl
 
 
-def render(page: Page, rasters: dict):
+def render(name: str, page: Page, rasters: dict):
     acc = None
     plans = []
-    for la, lo in tiles_for(page):
+    for la, lo in page_tiles(name, page):
         r = rasters.get((la, lo))
         if r is None:
             plans.append((tile_name(la, lo), None))
@@ -291,7 +299,7 @@ def make_fixtures():
     with rasterio.Env(**GDAL_ENV):
         for name, level, lat, lon, why in PAGES:
             page = page_for_latlon(level, lat, lon)
-            for la, lo in tiles_for(page):
+            for la, lo in page_tiles(name, page):
                 if (la, lo) not in rasters:
                     try:
                         rasters[(la, lo)] = GloRaster(source_path(la, lo), la, lo)
@@ -349,7 +357,7 @@ def render_refs(files):
     out = []
     for name, level, lat, lon, why in PAGES:
         page = page_for_latlon(level, lat, lon)
-        rgba, plans = render(page, rasters)
+        rgba, plans = render(name, page, rasters)
         assert rgba is not None, name
         blob, flags = pack.encode_page(rgba)
         fn = f"ref_{name}.espg"

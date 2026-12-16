@@ -159,8 +159,8 @@ public sealed class WaterRule
     {
         var box = PageFootprint.LatLonBounds(key);
         if (!Reaches(box)) return new PageFields(null, null);
-        var grid = await GridAsync(box, open, ct);
-        if (grid.AllZero) return new PageFields(null, null);
+        var grid = Fits(Cells(box)) ? await GridAsync(box, open, ct) : null;
+        if (grid is { AllZero: true }) return new PageFields(null, null);
         double ppe = key.PagesPerEdge;
         double texel = CubeMap.TexelSize(key.Level, (key.X + 0.5) / ppe, (key.Y + 0.5) / ppe);
         int sub = Math.Clamp((int)Math.Ceiling(texel / (GroundFields.MetresPerDegree / CellsPerDegree)), 1, 4);
@@ -169,18 +169,71 @@ public sealed class WaterRule
         int n = PageLayout.PageSize * sub * PageLayout.PageSize * sub;
         // BoxDown returns its input when sub is 1, so only finer samples may be borrowed.
         var f = sub == 1 ? new float[n] : scratch.Floats(n);
-        for (int i = 0; i < n; i++) f[i] = grid.Sample(lat[i], lon[i]);
+        var g = grid == null || grid.Fill.Any(v => v > 0f) ? sub == 1 ? new float[n] : scratch.Floats(n) : null;   // not f: BoxDown returns its input when sub is 1
+        if (grid == null) await SamplePartAsync(0, 0, PageLayout.PageSize * sub);
+        else
+        {
+            for (int i = 0; i < n; i++) f[i] = grid.Sample(lat[i], lon[i]);
+            if (g != null) for (int i = 0; i < n; i++) g[i] = grid.SampleFill(lat[i], lon[i]);
+        }
         var photo = GroundFields.BoxDown(f, sub);
         float[]? fill = null;
-        if (grid.Fill.Any(v => v > 0f))
+        if (g != null)
         {
-            var g = sub == 1 ? new float[n] : scratch.Floats(n);   // not f: BoxDown returns its input when sub is 1
-            for (int i = 0; i < n; i++) g[i] = grid.SampleFill(lat[i], lon[i]);
             fill = GroundFields.BoxDown(g, sub);
             if (!fill.Any(v => v > 0f)) fill = null;
         }
         return new PageFields(photo.Any(v => v > 0f) ? photo : null, fill);
+
+        // Far north a coarse page is 13 degrees wide and more, too much for one grid: quarters of it, one after the other, each
+        // with a grid of its own (the fields are functions of ground position only, so no seams).
+        async Task SamplePartAsync(int x0, int y0, int size)
+        {
+            int side = PageLayout.PageSize * sub;
+            double latMin = double.MaxValue, latMax = double.MinValue, lonMin = double.MaxValue, lonMax = double.MinValue;
+            for (int y = y0; y < y0 + size; y++)
+                for (int x = x0; x < x0 + size; x++)
+                {
+                    int i = y * side + x;
+                    latMin = Math.Min(latMin, lat[i]); latMax = Math.Max(latMax, lat[i]);
+                    lonMin = Math.Min(lonMin, lon[i]); lonMax = Math.Max(lonMax, lon[i]);
+                }
+            var part = new LatLonBox(latMin, latMax, lonMin, lonMax);
+            if (!Reaches(part)) return;
+            if (!Fits(Cells(part)) && size > 1)
+            {
+                int half = size / 2;
+                for (int q = 0; q < 4; q++) await SamplePartAsync(x0 + (q & 1) * half, y0 + (q >> 1) * half, half);
+                return;
+            }
+            var own = await GridAsync(part, open, ct);
+            if (own.AllZero) return;
+            for (int y = y0; y < y0 + size; y++)
+                for (int x = x0; x < x0 + size; x++)
+                {
+                    int i = y * side + x;
+                    f[i] = own.Sample(lat[i], lon[i]);
+                    g![i] = own.SampleFill(lat[i], lon[i]);
+                }
+        }
     }
+
+    /// <summary>The cells under a lat/lon box plus one.</summary>
+    private static (int Col0, int Row0, int Width, int Height) Cells(LatLonBox box)
+    {
+        int col0 = (int)Math.Floor((box.LonMin + 180.0) * CellsPerDegree - 0.5) - 1;
+        int col1 = (int)Math.Floor((box.LonMax + 180.0) * CellsPerDegree - 0.5) + 2;
+        int row0 = (int)Math.Floor((90.0 - box.LatMax) * CellsPerDegree - 0.5) - 1;
+        int row1 = (int)Math.Floor((90.0 - box.LatMin) * CellsPerDegree - 0.5) + 2;
+        row0 = Math.Max(row0, 0);
+        row1 = Math.Min(row1, 180 * CellsPerDegree);
+        return (col0, row0, col1 - col0, row1 - row0);
+    }
+
+    /// <summary>Most cells of one grid (two floats each). Tests set it lower.</summary>
+    internal long MaxGridCells { get; init; } = 6000L * 6000L;
+
+    private bool Fits((int Col0, int Row0, int Width, int Height) c) => (long)c.Width * c.Height <= MaxGridCells;
 
     /// <summary>Ground metres beyond a cell that its factor depends on (fade, openness rays and stride, data feather).</summary>
     private static double ReachM => Math.Max(FadeEndM + OpenReachM + (2 * OpenStride + 2) * (GroundFields.MetresPerDegree / CellsPerDegree), DataFeatherM + 3 * (GroundFields.MetresPerDegree / CellsPerDegree));
@@ -214,14 +267,10 @@ public sealed class WaterRule
     /// </summary>
     public async Task<Grid> GridAsync(LatLonBox box, Func<string, IRangeSource> open, CancellationToken ct)
     {
-        int col0 = (int)Math.Floor((box.LonMin + 180.0) * CellsPerDegree - 0.5) - 1;
-        int col1 = (int)Math.Floor((box.LonMax + 180.0) * CellsPerDegree - 0.5) + 2;
-        int row0 = (int)Math.Floor((90.0 - box.LatMax) * CellsPerDegree - 0.5) - 1;
-        int row1 = (int)Math.Floor((90.0 - box.LatMin) * CellsPerDegree - 0.5) + 2;
-        row0 = Math.Max(row0, 0);
-        row1 = Math.Min(row1, 180 * CellsPerDegree);
-        int w = col1 - col0, h = row1 - row0;
-        if ((long)w * h > 6000L * 6000L || w <= 0 || h <= 0) throw new InvalidOperationException($"water grid {w} x {h} for {box} is too large");
+        var cells = Cells(box);
+        var (col0, row0, w, h) = cells;
+        int col1 = col0 + w, row1 = row0 + h;
+        if (!Fits(cells) || w <= 0 || h <= 0) throw new InvalidOperationException($"water grid {w} x {h} for {box} is too large");
         int cr0 = FloorDiv(row0, ChunkCells), cr1 = FloorDiv(row1 - 1, ChunkCells);
         int cc0 = FloorDiv(col0, ChunkCells), cc1 = FloorDiv(col1 - 1, ChunkCells);
         var tasks = new Dictionary<(int, int), Task<Chunk>>();
