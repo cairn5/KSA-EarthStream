@@ -120,7 +120,7 @@ public static class PropBlocks
             reach = Math.Max(reach, (double)v.X * v.X + (double)v.Y * v.Y + (double)v.Z * v.Z);
             (low, high) = (Math.Min(low, v.X), Math.Max(high, v.X));
         }
-        return new CityBlockMesh([.. vertices], [.. indices], frame, Math.Sqrt(reach), built, skipped) { HeightM = high - low, Far = far };
+        return new CityBlockMesh([.. vertices], [.. indices], frame, Math.Sqrt(reach), built, skipped) { HeightM = high - low, Level = far ? CityMesh.Plain : CityMesh.Full };
     }
 
     private static (double, double, double, double) Box((double X, double Y)[] ring) => (ring.Min(p => p.X), ring.Min(p => p.Y), ring.Max(p => p.X), ring.Max(p => p.Y));

@@ -9,6 +9,7 @@ public static class CityReachTests
     {
         Assert.True(Settle(0.004) is { LandmarkM: CityReach.LandmarkFarM, LargeM: CityReach.LargeFarM, SmallM: CityReach.SmallFarM }, "the country: all the way");
         CityReach city = Settle(0.10);
+        for (int i = 0; i < 2; i++) Assert.True((i == 0 ? city : new CityReach()) is var r && r.SmallM < r.LargeM && r.LargeM < r.LandmarkM, "the larger, the farther");
         Assert.True(city.LandmarkM is > CityReach.LandmarkNearM and < CityReach.LandmarkFarM, "a city: part of the way");
         Assert.True(Settle(0.30).LandmarkM == CityReach.LandmarkNearM, "too dense: the near distances");
 
