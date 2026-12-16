@@ -65,12 +65,16 @@ public static class LandmarkMesh
             case LandmarkKind.Pylon:
             {
                 double waist = 0.58 * h, half = 0.085 * h, neck = 0.028 * h;
-                Lattice(-sunk, waist, half, neck, far ? 0.45 : 0.28, far ? 0 : 3);
-                Lattice(waist, h, neck, 0.012 * h, far ? 0.4 : 0.22, far ? 0 : 3);
+                if (far) Mast(h, 0.05 * h, 0.03 * h);
+                else
+                {
+                    Lattice(-sunk, waist, half, neck, 0.32, 3);
+                    Lattice(waist, h, neck, 0.012 * h, 0.25, 3);
+                }
                 foreach (var (up, reach) in new[] { (0.66 * h, 0.17 * h), (0.79 * h, 0.145 * h), (0.92 * h, 0.12 * h) })
                     for (int side = -1; side <= 1; side += 2)
                     {
-                        mesh.Beam(At(up, 0, 0), At(up, 0, side * reach), far ? 0.7 : 0.9, 0.25, Steel);
+                        mesh.Beam(At(up, 0, 0), At(up, 0, side * reach), far ? 1.2 : 0.9, far ? 0.6 : 0.25, Steel);
                         if (!far) mesh.Beam(At(up + 0.045 * h, 0, 0), At(up, 0, side * reach), 0.22, 0.18, Steel);
                     }
                 break;
@@ -114,8 +118,9 @@ public static class LandmarkMesh
             {
                 bool rod = l.Kind == LandmarkKind.LightningTower;
                 double top = rod ? 0.85 * h : h, half = rod ? 0.045 * h : 0.04 * h;
-                Lattice(-sunk, top, half, rod ? 0.012 * h : 0.5, far ? 0.5 : 0.3, far ? 0 : 6);
-                if (rod) mesh.Beam(At(top, 0, 0), At(h, 0, 0), 0.9, 0.5, White, far ? 3 : 6);
+                if (far) Mast(top, 0.035 * h, 0.02 * h);
+                else Lattice(-sunk, top, half, rod ? 0.012 * h : 0.5, Math.Max(0.3, 0.0055 * h), 6);
+                if (rod) mesh.Beam(At(top, 0, 0), At(h, 0, 0), far ? 0.016 * h : 0.9, far ? 0.01 * h : 0.5, White, far ? 3 : 6);
                 break;
             }
             case LandmarkKind.Monopole:
@@ -136,6 +141,10 @@ public static class LandmarkMesh
             }
         }
         if (l.Kind != LandmarkKind.WindTurbine && h >= CityMesh.BeaconFromM) mesh.Beacon(At(h, 0, 0), far ? FarBeaconM : BeaconM);
+
+        // A lattice from afar: its legs are thinner than a pixel there and would break into dashes (seen in the game, 16 Dec), so
+        // one solid mast about as wide as they look together.
+        void Mast(double top, double low, double high) => mesh.Beam(At(-sunk, 0, 0), At(top, 0, 0), low, high, Steel, 4);
 
         // Four legs that lean together, and crosses on its sides.
         void Lattice(double low, double high, double halfLow, double halfHigh, double leg, int crosses)

@@ -66,10 +66,12 @@ public sealed class SiteTiles(string? mapRoot = null)
                 continue;
             }
             // The margin round a tile repeats its neighbours.
-            double x = (f.Parts[0].Min(p => p.X) + f.Parts[0].Max(p => p.X)) / 2.0, y = (f.Parts[0].Min(p => p.Y) + f.Parts[0].Max(p => p.Y)) / 2.0;
+            var (x0, y0, x1, y1) = (int.MaxValue, int.MaxValue, int.MinValue, int.MinValue);
+            foreach (var (px, py) in f.Parts[0]) (x0, y0, x1, y1) = (Math.Min(x0, px), Math.Min(y0, py), Math.Max(x1, px), Math.Max(y1, py));
+            double x = (x0 + x1) / 2.0, y = (y0 + y1) / 2.0;
             if (x < 0 || y < 0 || x >= tile.Extent || y >= tile.Extent) continue;
             var (lat, lon) = tile.LatLon(x, y);
-            double across = f.Type == MapGeometry.Polygon ? (f.Parts[0].Max(p => p.X) - f.Parts[0].Min(p => p.X)) * metres : 0;
+            double across = f.Type == MapGeometry.Polygon ? (x1 - x0) * metres : 0;
             if (Landmark(kind, Tags(f), Metres(Text(f, "height")), across, x, y, new LatLon(lat, lon), seed) is { } made) found.Add(made);
         }
         // One thing mapped twice (a mast and its tower, a tank's outline and its middle): the taller one stays.
@@ -86,7 +88,8 @@ public sealed class SiteTiles(string? mapRoot = null)
             var outlines = new List<List<(double X, double Y)[]>>();
             foreach (var part in f.Parts)
             {
-                (double X, double Y)[] ring = [.. part.Select(p => ((double)p.X, (double)p.Y))];
+                var ring = new (double X, double Y)[part.Length];
+                for (int i = 0; i < ring.Length; i++) ring[i] = (part[i].X, part[i].Y);
                 bool outline = part.Length >= 3 && Polygons.SignedArea(ring) > 0;
                 ring = Polygons.Clip(ring, 0, tile.Extent);
                 if (outline) rings = null;

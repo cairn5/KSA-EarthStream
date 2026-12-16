@@ -1,3 +1,4 @@
+using System.Buffers;
 using EarthStream.Core.Buildings;
 
 namespace EarthStream.Core.Props;
@@ -27,8 +28,35 @@ public static class PhotoCars
         int w = (int)((x1 - x0) / StepM) + 1, h = (int)((y1 - y0) / StepM) + 1;
         if ((long)w * h > MostCells || w < 3 || h < 3) return null;
 
-        var seen = new (int R, int G, int B)[w * h];
-        var inside = new bool[w * h];
+        // Megabytes for a large car park: borrowed, since the game stands still while the collector clears them away.
+        int cells = w * h;
+        var seen = ArrayPool<(int R, int G, int B)>.Shared.Rent(cells);
+        var inside = ArrayPool<bool>.Shared.Rent(cells);
+        var differs = ArrayPool<float>.Shared.Rent(cells);
+        var leaves = ArrayPool<float>.Shared.Rent(cells); // 1 = trees and grass
+        try
+        {
+            Array.Clear(seen, 0, cells);
+            Array.Clear(inside, 0, cells);
+            Array.Clear(differs, 0, cells);
+            Array.Clear(leaves, 0, cells);
+            return Find(rings, photo, blocked, seed, x0, y0, w, h, seen, inside, differs, leaves);
+        }
+        finally
+        {
+            ArrayPool<(int R, int G, int B)>.Shared.Return(seen);
+            ArrayPool<bool>.Shared.Return(inside);
+            ArrayPool<float>.Shared.Return(differs);
+            ArrayPool<float>.Shared.Return(leaves);
+        }
+    }
+
+    [ThreadStatic] private static List<(float Score, int Cell, int Turn)>? _found;
+
+    private static List<Prop>? Find(IReadOnlyList<(double X, double Y)[]> rings, Func<double, double, (int R, int G, int B)?> photo, Func<double, double, bool>? blocked, uint seed,
+        double x0, double y0, int w, int h, (int R, int G, int B)[] seen, bool[] inside, float[] differs, float[] leaves)
+    {
+        int cells = w * h;
         int asked = 0, shown = 0;
         for (int j = 0; j < h; j++)
             for (int i = 0; i < w; i++)
@@ -45,10 +73,8 @@ public static class PhotoCars
         var asphalt = (R: Usual(c => c.R), G: Usual(c => c.G), B: Usual(c => c.B));
 
         // How much each place stands out. Outside counts as asphalt: no car reaches over the kerb.
-        var differs = new float[w * h];
-        var leaves = new float[w * h]; // 1 = trees and grass
         double plain = Green(asphalt);
-        for (int k = 0; k < differs.Length; k++)
+        for (int k = 0; k < cells; k++)
         {
             if (!inside[k]) continue;
             var (r, g, b) = seen[k];
@@ -65,12 +91,13 @@ public static class PhotoCars
         }
 
         // Every place and way a car could stand, best first; each taken one keeps its neighbours off.
-        var found = new List<(float Score, int Cell, int Turn)>();
+        var found = _found ??= [];
+        found.Clear();
         var ways = new Way[Turns];
         for (int t = 0; t < Turns; t++) ways[t] = new Way(t * Math.PI / Turns);
         int across = w / TownCells + 1, down = h / TownCells + 1;
         var common = new double[across * down, Turns];
-        for (int k = 0; k < differs.Length; k++)
+        for (int k = 0; k < cells; k++)
         {
             if (differs[k] <= 0) continue;
             int i = k % w, j = k / w, at = -1;
@@ -135,7 +162,7 @@ public static class PhotoCars
         {
             // The commonest shade, not the middle one: a full car park is more cars than asphalt.
             var count = new int[256];
-            for (int k = 0; k < seen.Length; k++)
+            for (int k = 0; k < cells; k++)
                 if (inside[k]) count[Math.Clamp(channel(seen[k]), 0, 255)]++;
             int best = 0, most = -1;
             for (int v = 6; v < 250; v++)

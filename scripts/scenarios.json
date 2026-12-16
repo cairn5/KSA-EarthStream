@@ -479,6 +479,24 @@
       ]
     },
     {
+      "name": "props",
+      "description": "Parked cars and tall landmarks (docs/research/13-props.md): the KSC visitor complex, the VAB's car parks, LC-39B near and far, a run over KSC, Starbase, and pylons and a wind farm near Palm Springs. Deploy with -Set frameProbe=true,predictTelemetry=true,parkedCars=true,landmarks=true; once more with both false to compare the run.",
+      "sun": { "elevationDeg": 35, "phase": "morning", "lat": 28.6083, "lon": -80.6041, "ifUnreachable": "noon", "overshootToleranceDeg": 2 },
+      "timing": { "settleFrames": 240 },
+      "logOnDemand": true,
+      "poses": [
+        { "name": "ksc-visitors", "lat": 28.52093, "lon": -80.6816, "alt": 114, "heading": 60, "pitch": -42, "waitOnDemandIdleSeconds": 240 },
+        { "name": "vab-car-parks", "lat": 28.58133, "lon": -80.6505, "alt": 344, "heading": 0, "pitch": -55, "waitOnDemandIdleSeconds": 240 },
+        { "name": "lc39b-900m", "lat": 28.63465, "lon": -80.6178, "alt": 190, "heading": 200, "pitch": -12, "waitOnDemandIdleSeconds": 240 },
+        { "name": "lc39b-4km", "lat": 28.661, "lon": -80.608, "alt": 800, "heading": 200, "pitch": -12, "waitOnDemandIdleSeconds": 240 },
+        { "name": "ksc-run", "lat": 28.5, "lon": -80.66, "alt": 400, "heading": 10, "pitch": -25, "waitOnDemandIdleSeconds": 240,
+          "sweep": { "lat": 28.6, "lon": -80.64, "seconds": 25, "budget": { "p50Ms": 2, "p99Ms": 5, "maxMs": 30 } } },
+        { "name": "starbase-300m", "lat": 25.9869, "lon": -97.1904, "alt": 300, "heading": 70, "pitch": -40, "waitOnDemandIdleSeconds": 240 },
+        { "name": "pylons", "lat": 33.937, "lon": -116.5742, "alt": 80, "heading": 250, "pitch": -14, "waitOnDemandIdleSeconds": 240 },
+        { "name": "wind-farm", "lat": 33.9173, "lon": -116.591, "alt": 190, "heading": 290, "pitch": -12, "waitOnDemandIdleSeconds": 240 }
+      ]
+    },
+    {
       "name": "hitch-sweep",
       "description": "Hitches while the camera moves (handoff step 3, 'First: hitches'): about 45 s of game time. Orbits at 12000, 400 and 50 km, a fast zoom out from 5 km, and a 1 km/s run at 5 km and 1 km (the vegetation window moves there). Every sweep reports whole-frame times and EarthStream's own main-thread milliseconds; over budget fails the run (the maximum leaves room for a GC pause). Needs -Set frameProbe=true. With -SafeMode true it shows the game's own baseline, and always reports the budget as failed because nothing of EarthStream runs.",
       "timing": {"holdFrames": 10, "settleFrames": 60, "warmFrames": 5},

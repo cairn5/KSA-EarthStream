@@ -1,6 +1,10 @@
 # 13 · Props: parked cars and tall landmarks
 
-Cars on mapped car parks, and pylons, wind turbines, masts, lightning towers and water towers. Both are drawn by the mod but **off** in `mod.toml` (`parkedCars`, `landmarks`) until someone has seen them in the game. Visual only: no colliders, nothing in saves.
+Cars on mapped car parks, and pylons, wind turbines, masts, lightning towers and water towers. Both are **off** in `mod.toml` (`parkedCars`, `landmarks`) until Oliver has seen them; they were tested in the game on 16 Dec (test profile). Visual only: no colliders, nothing in saves.
+
+![Without and with props: the visitor complex, LC-39B from 900 m, LC-39B from 4 km](13-props-game.jpg)
+
+*In the game, scenario `props`: left without, right with.*
 
 ![Cars at the KSC visitor complex, LC-39B, pylons near Palm Springs, San Gorgonio wind farm](13-props-views.jpg)
 
@@ -26,7 +30,7 @@ Wind farms are mapped turbine by turbine, many with rotor size or power.
 
 - **With an aerial photo** (`PhotoCars`): the cars are found in the photo (the cached level 16 page, 0.6 m a texel) and each model stands on the flat car it replaces, in about its colour. An empty car park stays empty.
 - **Without one** (`ParkingLayout`): rows, 45 % of the bays taken, always the same.
-- Cars wait up to about 30 s for a photo that may still come, then stand by chance.
+- While a photo may still come, the car park stays empty. Cars by chance would stand beside those of the photo.
 - Only open car parks: none with storeys, along streets or on roofs. None on launch pads or in buildings.
 - Drawn to 1.5 km, at most 1400 in a quarter of a map tile.
 
@@ -41,9 +45,16 @@ Wind farms are mapped turbine by turbine, many with rotor size or power.
 
 Same mesh space and draw path as the buildings, so no new textures or shaders. Props may use a twelfth of the arena (8 of 96 MB), are built after buildings, and give way when a building needs the room. A full car-park block takes about 2 MB near, 1 MB from 450 m. Finding about 800 cars takes 0.3 to 0.5 s on a bake thread.
 
-## Not known yet
+## Tested in the game (16 Dec)
 
-- **The game:** look, brightness, flicker of thin lattices far off, and frame time.
+- Two runs of `props` over the same cached ground: no errors. The 25 s run over KSC at 400 m took 15.0 ms a frame with and without props, the slowest 1 % 18.4 and 18.1 ms, 3 hitches each. Few props are in view on that run.
+- First run: lattices broke into dashes from 900 m. Far ones are now one solid mast, near ones have thicker legs.
+- First run: cars stood by chance where the photo came late. They now wait for it.
+
+## Still open
+
+- **LC-39A** keeps one solid tower block: the map has that building, but no landmark at its place.
+- **Flicker in motion** of thin towers was not looked at; the checks were still pictures.
 - **Waiting:** with `landmarks` on, a tile's buildings wait for the landmark map, at most 8 s.
 - **Misses:** some cars in full rows are not found. Dark ones appear now and then at tree edges and corners of shadows. Saturated reds and blues come out duller, because the paints are the roof colours.
 - **Turbines** stand still and all face the usual wind.

@@ -57,13 +57,14 @@ internal static class CityRuntime
         public const double FarLandmarksM = 10000, NearLandmarksM = 5000, CarsM = 1500;
         /// <summary>Their part of the arena, and how full it may be for more of them.</summary>
         public const double Share = 1.0 / 12, UntilFull = 0.9;
-        /// <summary>Cars wait this many turns for the ground photo, then stand by chance.</summary>
+        /// <summary>While the photo of a car park is still to come it stays empty; asked often at first, then less.</summary>
         public const int PhotoTurns = 15;
+        public static readonly TimeSpan PhotoLater = TimeSpan.FromSeconds(10);
 
         public static bool Is(int quarter) => quarter is <= NearLandmarks or >= Cars;
 
         /// <summary>Where the plain version takes over, and where it gives way again.</summary>
-        public static (double PlainFrom, double FullWithin) Detail(int quarter) => quarter >= Cars ? (450, 300) : (1800, 1400);
+        public static (double PlainFrom, double FullWithin) Detail(int quarter) => quarter >= Cars ? (450, 300) : (900, 700);
     }
 
     private sealed class Block
@@ -384,7 +385,7 @@ internal static class CityRuntime
                 continue;
             }
             b.Waited++;
-            b.NotBefore = Later(task.IsCompletedSuccessfully ? TerrainAfter : RetryAfter);
+            b.NotBefore = Later(!task.IsCompletedSuccessfully ? RetryAfter : b.Key.Quarter >= PropKinds.Cars && b.Waited > PropKinds.PhotoTurns ? PropKinds.PhotoLater : TerrainAfter);
             if (task.Exception?.InnerException is { } ex and not (SourceUnavailableException or OperationCanceledException or ObjectDisposedException))
                 Log.WarnOnce("city-build", $"City: a block could not be built (tried again later): {ex}");
         }
@@ -440,7 +441,7 @@ internal static class CityRuntime
             if (building >= MaxBuilds) break;
             if (!b.Wanted) continue;
             if ((b.Shown != null && !b.Stale) || b.Coming != null || b.Built != null || b.Task != null || b.Empty || b.NotBefore > now) continue;
-            b.Task = PropKinds.Is(b.Key.Quarter) ? StartProps(body, b.Key, b.Centre, _pads, b.Far, b.Waited < PropKinds.PhotoTurns) : Start(body, b.Key, b.Centre, _pads, b.Far);
+            b.Task = PropKinds.Is(b.Key.Quarter) ? StartProps(body, b.Key, b.Centre, _pads, b.Far) : Start(body, b.Key, b.Centre, _pads, b.Far);
             building++;
         }
         if (_frame % 60 == 0)
@@ -508,8 +509,7 @@ internal static class CityRuntime
         return false;
     }
 
-    /// <param name="wait">Cars: no mesh yet while the ground photo is still to come.</param>
-    private static Task<CityBlockMesh?> StartProps(Celestial body, Key key, LatLon centre, List<(Vec3d Dir, double KeepM)> pads, bool far, bool wait)
+    private static Task<CityBlockMesh?> StartProps(Celestial body, Key key, LatLon centre, List<(Vec3d Dir, double KeepM)> pads, bool far)
     {
         OnDemandCache cache = OnDemandRuntime.Cache!;
         // Only the aerials show a car.
@@ -540,7 +540,8 @@ internal static class CityRuntime
                     done.SetResult(nothing);
                     return;
                 }
-                if (wait && parks.Exists(p => photo.Coming(p.Centre)))
+                // Cars by chance would not be on those of the photo when it does come: an empty car park is the better wait.
+                if (parks.Exists(p => photo.Coming(p.Centre)))
                 {
                     done.SetResult(null);
                     return;

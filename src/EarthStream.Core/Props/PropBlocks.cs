@@ -45,7 +45,7 @@ public static class PropBlocks
         }
         // Too many: thinned evenly, not cut off at the last car park.
         IEnumerable<Prop> kept = all.Count <= MostCars ? all.Select(a => a.Car) : all.OrderBy(a => a.Roll).Take(MostCars).Select(a => a.Car);
-        var (vertices, indices) = (new List<MeshVertex>(), new List<uint>());
+        var (vertices, indices) = Lists();
         int built = 0, skipped = 0;
         foreach (Prop car in kept)
         {
@@ -86,7 +86,7 @@ public static class PropBlocks
         double middle = ground(SurfaceFrame.DirCcf(centre.Lat, centre.Lon));
         if (!BasePlacement.LandmarkReadyAnyDatum(middle)) return null;
         var frame = SurfaceFrame.At(centre, meanRadius, middle);
-        var (vertices, indices) = (new List<MeshVertex>(), new List<uint>());
+        var (vertices, indices) = Lists();
         int built = 0, skipped = 0;
         foreach (Landmark l in landmarks)
         {
@@ -99,6 +99,17 @@ public static class PropBlocks
             built++;
         }
         return Finish(vertices, indices, frame, built, skipped, far);
+    }
+
+    // A thread's lists are used again for its next block, as CityMesh does.
+    [ThreadStatic] private static (List<MeshVertex>, List<uint>)? _kept;
+
+    private static (List<MeshVertex>, List<uint>) Lists()
+    {
+        var (vertices, indices) = _kept ??= ([], []);
+        vertices.Clear();
+        indices.Clear();
+        return (vertices, indices);
     }
 
     private static CityBlockMesh Finish(List<MeshVertex> vertices, List<uint> indices, SurfaceFrame frame, int built, int skipped, bool far)

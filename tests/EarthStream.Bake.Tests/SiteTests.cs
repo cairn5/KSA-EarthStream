@@ -8,10 +8,10 @@ public static class SiteTests
 {
     private const int X = 2262, Y = 3411; // about LC-39A at zoom 13
 
-    private static MapFeature Feature(string kind, MapGeometry type, string tags, params (int X, int Y)[][] parts) =>
-        new(type, parts, new Dictionary<string, string> { ["id"] = kind + parts[0][0], ["class"] = kind, ["source_tags"] = tags });
+    private static MapFeature Feature(string kind, MapGeometry type, string tags, params (int X, int Y)[] line) =>
+        new(type, MapParts.Of(line), MapProperties.Of(("id", kind + line[0]), ("class", kind), ("source_tags", tags)));
 
-    private static MapFeature Point(string kind, int x, int y, string tags = "{}") => Feature(kind, MapGeometry.Point, tags, [(x, y)]);
+    private static MapFeature Point(string kind, int x, int y, string tags = "{}") => Feature(kind, MapGeometry.Point, tags, (x, y));
 
     private static SiteTile Make(params MapFeature[] features) => SiteTiles.Make(new MapTile(13, X, Y, 4096, features));
 
