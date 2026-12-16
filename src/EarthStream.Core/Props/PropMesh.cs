@@ -32,8 +32,9 @@ public static class PropMesh
     /// <summary>Adds one prop, standing at height <paramref name="ground"/> over the block's plane.</summary>
     public static void Add(List<MeshVertex> vertices, List<uint> indices, Prop prop, double ground, bool far)
     {
+        var mesh = new SolidWriter(vertices, indices);
         var (length, width, height) = Size(prop.Kind);
-        double x = length / 2, y = width / 2;
+        double x = length / 2, y = width / 2, cos = Math.Cos(prop.Heading), sin = Math.Sin(prop.Heading);
         bool box = far || prop.Kind is PropKind.Container20 or PropKind.Container40;
         if (box)
         {
@@ -48,37 +49,12 @@ public static class PropMesh
 
         void Frustum((double Back, double Front, double Half, double Up) low, (double Back, double Front, double Half, double Up) top, int side, int lid)
         {
-            (double X, double Y, double Up)[] a = [(low.Back, -low.Half, low.Up), (low.Front, -low.Half, low.Up), (low.Front, low.Half, low.Up), (low.Back, low.Half, low.Up)];
-            (double X, double Y, double Up)[] b = [(top.Back, -top.Half, top.Up), (top.Front, -top.Half, top.Up), (top.Front, top.Half, top.Up), (top.Back, top.Half, top.Up)];
-            for (int i = 0; i < 4; i++) Face(a[i], a[(i + 1) % 4], b[(i + 1) % 4], b[i], side);
-            Face(b[0], b[1], b[2], b[3], lid);
+            Vec3d[] a = [Turn(low.Back, -low.Half, low.Up), Turn(low.Front, -low.Half, low.Up), Turn(low.Front, low.Half, low.Up), Turn(low.Back, low.Half, low.Up)];
+            Vec3d[] b = [Turn(top.Back, -top.Half, top.Up), Turn(top.Front, -top.Half, top.Up), Turn(top.Front, top.Half, top.Up), Turn(top.Back, top.Half, top.Up)];
+            for (int i = 0; i < 4; i++) mesh.Face(a[i], a[(i + 1) % 4], b[(i + 1) % 4], b[i], side);
+            mesh.Face(b[0], b[1], b[2], b[3], lid);
         }
 
-        void Face((double X, double Y, double Up) p, (double X, double Y, double Up) q, (double X, double Y, double Up) r, (double X, double Y, double Up) s, int cell)
-        {
-            var (a, b, c, d) = (Turn(p), Turn(q), Turn(r), Turn(s));
-            Vec3d n = Vec3d.Cross(b - a, d - a).Normalized();
-            uint o = (uint)vertices.Count;
-            // A little of the colour's cell, not a point of it: the shader needs a direction.
-            const double cellW = (double)CityMesh.TextureWidth / CityMesh.RoofColumns, cellH = (double)CityMesh.BandRows / CityMesh.RoofRows;
-            double u = (cell % CityMesh.RoofColumns + 0.5) * cellW, v = CityMesh.RoofBand * CityMesh.BandRows + (cell / CityMesh.RoofColumns + 0.5) * cellH;
-            Put(a, u - 4, v + 4);
-            Put(b, u + 4, v + 4);
-            Put(c, u + 4, v - 4);
-            Put(d, u - 4, v - 4);
-            indices.AddRange([o, o + 1, o + 2, o, o + 2, o + 3]);
-
-            void Put(Vec3d at, double tu, double tv) => vertices.Add(new MeshVertex
-            {
-                X = (float)at.X, Y = (float)at.Y, Z = (float)at.Z, Nx = (float)n.X, Ny = (float)n.Y, Nz = (float)n.Z,
-                U = (float)(tu / CityMesh.TextureWidth), V = (float)(tv / CityMesh.TextureHeight),
-            });
-        }
-
-        Vec3d Turn((double X, double Y, double Up) p)
-        {
-            double c = Math.Cos(prop.Heading), s = Math.Sin(prop.Heading);
-            return new Vec3d(ground + p.Up, prop.East + p.X * c - p.Y * s, prop.North + p.X * s + p.Y * c);
-        }
+        Vec3d Turn(double px, double py, double up) => new(ground + up, prop.East + px * cos - py * sin, prop.North + px * sin + py * cos);
     }
 }

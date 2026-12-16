@@ -144,7 +144,7 @@ internal static class RoofTextures
         OnDemandCache cache = OnDemandRuntime.Cache!;
         IOnDemandLayer[] layers = [.. OnDemandRuntime.Sources.Select(s => s.Layer)];
         var photos = new CachePhotos(cache.Pages, layers);
-        var colours = new CityRuntime.PhotoColours(cache.Pages, layers);
+        var colours = new PhotoColours(cache.Pages, layers);
         if (_bytes.Length == 0) _bytes = new byte[Bc1.ChainBytes(NearSize)];
         var done = new TaskCompletionSource<double>(TaskCreationOptions.RunContinuationsAsynchronously);
         _ = BakeThreads.Shared.Run(async () =>

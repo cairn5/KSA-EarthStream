@@ -148,6 +148,12 @@ public sealed record EarthStreamConfig
     /// <summary>Roofs of on-demand buildings show the aerial photo where there is one; false = palette colours everywhere.</summary>
     public bool PhotoRoofs { get; init; } = true;
 
+    /// <summary>Cars on mapped car parks within 1.5 km; where there is an aerial photo, only where it shows one. Needs onDemandBuildings.</summary>
+    public bool ParkedCars { get; init; }
+
+    /// <summary>Mapped pylons, wind turbines, masts and water towers, out to 10 km. Needs onDemandBuildings.</summary>
+    public bool Landmarks { get; init; }
+
     /// <summary>MB of the game's shared mesh memory reserved at load for meshes made at run time (design 11 §3); 0 = none.</summary>
     public int MeshArenaMB { get; init; } = 96;
 
@@ -668,6 +674,12 @@ public sealed record EarthStreamConfig
                     break;
                 case "photoRoofs":
                     config = config with { PhotoRoofs = ReadBool(key, value, config.PhotoRoofs, warnings) };
+                    break;
+                case "parkedCars":
+                    config = config with { ParkedCars = ReadBool(key, value, config.ParkedCars, warnings) };
+                    break;
+                case "landmarks":
+                    config = config with { Landmarks = ReadBool(key, value, config.Landmarks, warnings) };
                     break;
                 case "meshArenaMB":
                     config = config with { MeshArenaMB = (int)Math.Clamp(ReadFloat(key, value, config.MeshArenaMB, warnings), 0f, 512f) };

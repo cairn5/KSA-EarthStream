@@ -11,6 +11,9 @@ public static class ParkingLayout
     public const double BayWidthM = 2.6, BayDepthM = 5.0, LaneM = 6.5, KerbM = 0.4;
     public const int MostCars = 400;
 
+    /// <summary>The paint of parked cars, as roof colour cells.</summary>
+    public static IReadOnlyList<int> Paints => Paint;
+
     /// <summary>Car colours as roof colour cells, the common ones more often: white, greys, black, blue, red, brown.</summary>
     private static readonly int[] Paint = [31, 31, 30, 30, 7, 6, 5, 4, 2, 1, 0, 0, 24, 24, 29, 18];
 
@@ -18,7 +21,8 @@ public static class ParkingLayout
     /// <param name="seed">From the car park's id.</param>
     /// <param name="full">Share of the bays taken.</param>
     /// <param name="blocked">Places to keep clear (buildings): true = no car with a corner here.</param>
-    public static List<Prop> Fill(IReadOnlyList<(double X, double Y)[]> rings, uint seed, double full = 0.45, Func<double, double, bool>? blocked = null)
+    /// <param name="most">Stops after this many.</param>
+    public static List<Prop> Fill(IReadOnlyList<(double X, double Y)[]> rings, uint seed, double full = 0.45, Func<double, double, bool>? blocked = null, int most = MostCars)
     {
         var cars = new List<Prop>();
         if (rings.Count == 0 || rings[0].Length < 3) return cars;
@@ -50,7 +54,7 @@ public static class ParkingLayout
                 if ((h & 0xFFFF) / 65536.0 >= full) continue;
                 double at = x0 + KerbM + (bay + 0.5) * BayWidthM;
                 if (!Free(at, middle)) continue;
-                if (cars.Count >= MostCars) return cars;
+                if (cars.Count >= most) return cars;
                 // Nose in or out, never quite straight.
                 double turn = ((h >> 16 & 1) == 0 ? Math.PI / 2 : -Math.PI / 2) + ((h >> 17 & 15) / 15.0 - 0.5) * 0.06;
                 var kind = (h >> 21 & 15) == 0 ? PropKind.Van : PropKind.Car;

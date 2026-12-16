@@ -19,5 +19,6 @@
     <Project Path="tools/EarthStream.Prefetch/EarthStream.Prefetch.csproj" />
     <Project Path="tools/ShaderCheck/ShaderCheck.csproj" />
     <Project Path="tools/biomes/PlantCheck/PlantCheck.csproj" />
+    <Project Path="tools/props/PropCheck/PropCheck.csproj" />
   </Folder>
 </Solution>

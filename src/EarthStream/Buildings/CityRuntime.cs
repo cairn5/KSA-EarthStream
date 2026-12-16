@@ -10,7 +10,7 @@ using EarthStream.Bake.Schedule;
 using EarthStream.Config;
 using EarthStream.Core;
 using EarthStream.Core.Buildings;
-using EarthStream.Core.Packs;
+using EarthStream.Core.Props;
 using EarthStream.OnDemand;
 using HarmonyLib;
 using KSA;
@@ -29,6 +29,8 @@ namespace EarthStream.Buildings;
 /// Fetching, terrain heights and meshes are made on the bake threads; <see cref="MeshArena"/> copies them in slices.
 /// The ranges follow how full its memory is (<see cref="CityReach"/>); when it is full all the same, the blocks farthest for
 /// their range are left out.</para>
+/// <para>Parked cars and landmarks (pylons, wind turbines, masts, water towers) are blocks of their own kinds in the same
+/// memory (<see cref="PropKinds"/>). Buildings come first: props are built after them and have a small share of the space.</para>
 /// <para>Own site sets win: <see cref="BuildingRuntime.Covers"/>. Launch pads stay clear. Any error in a hook switches
 /// this off for the session and leaves the rest of the game alone.</para>
 /// </remarks>
@@ -46,7 +48,23 @@ internal static class CityRuntime
     private const double RiseSeconds = 1.2;
     private static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(20), TerrainAfter = TimeSpan.FromSeconds(2), FullFor = TimeSpan.FromSeconds(5);
 
-    private readonly record struct Key(int X, int Y, int Quarter); // as CityGrid.Select
+    private readonly record struct Key(int X, int Y, int Quarter); // as CityGrid.Select, or PropKinds
+
+    /// <summary>Blocks of props: a tile's far and near landmarks, and the cars of a quarter (4..7).</summary>
+    private static class PropKinds
+    {
+        public const int FarLandmarks = -4, NearLandmarks = -3, Cars = 4;
+        public const double FarLandmarksM = 10000, NearLandmarksM = 5000, CarsM = 1500;
+        /// <summary>Their part of the arena, and how full it may be for more of them.</summary>
+        public const double Share = 1.0 / 12, UntilFull = 0.9;
+        /// <summary>Cars wait this many turns for the ground photo, then stand by chance.</summary>
+        public const int PhotoTurns = 15;
+
+        public static bool Is(int quarter) => quarter is <= NearLandmarks or >= Cars;
+
+        /// <summary>Where the plain version takes over, and where it gives way again.</summary>
+        public static (double PlainFrom, double FullWithin) Detail(int quarter) => quarter >= Cars ? (450, 300) : (1800, 1400);
+    }
 
     private sealed class Block
     {
@@ -63,6 +81,7 @@ internal static class CityRuntime
         public bool Far;                      // the plain version is enough at this distance
         public float? Light;                  // NASA's light here, 0..1
         public long NotBefore;
+        public int Waited;                    // cars: turns without the ground photo
     }
 
     private sealed record Placed(MeshArena.Block Mesh, SurfaceFrame Frame, double Radius, double HeightM, bool PaletteRoofs, bool Far);
@@ -70,6 +89,7 @@ internal static class CityRuntime
     private static Harmony? _harmony;
     private static EarthStreamConfig _config = new();
     private static CityTiles? _tiles;
+    private static SiteTiles? _sites;
     private static string _textures = "";
     private static bool _failed;
     private static int _frame, _probe;
@@ -114,6 +134,7 @@ internal static class CityRuntime
         }
         _textures = Path.Combine(modDir, "Textures");
         _tiles = new CityTiles(config.MapRoot.Length == 0 ? null : config.MapRoot, OnDemandCache.CitiesFolder(config.CacheRootPath));
+        if (config.ParkedCars || config.Landmarks) _sites = new SiteTiles(config.MapRoot.Length == 0 ? null : config.MapRoot);
         _harmony = new Harmony(HarmonyId);
         _harmony.Patch(bind, prefix: new HarmonyMethod(typeof(CityRuntime), nameof(BindPrefix)));
         _harmony.Patch(update, postfix: new HarmonyMethod(typeof(CityRuntime), nameof(UpdateRenderDataPostfix)));
@@ -246,7 +267,7 @@ internal static class CityRuntime
         Vec3d up = cam.Normalized();
         double height = Math.Max(0, cam.Length - body.MeanRadius - body.GetTerrainHeightFromDirCcf(new double3(up.X, up.Y, up.Z), accurate: false));
         _height = height;
-        bool settled = _order.Count > 0 && _order.All(b => b.Empty || b.Shown != null || b.NotBefore > Stopwatch.GetTimestamp());
+        bool settled = _order.Count > 0 && _order.All(b => PropKinds.Is(b.Key.Quarter) || b.Empty || b.Shown != null || b.NotBefore > Stopwatch.GetTimestamp());
         Reach.Step(Math.Max(MeshArena.UsedBytes / (double)MeshArena.CapacityBytes, _order.Count(b => b.Shown != null || b.Coming != null) / (double)Slots), settled);
         foreach (Block b in Blocks.Values) b.Wanted = false;
         double lat = Math.Asin(Math.Clamp(up.Z, -1, 1)) * 180 / Math.PI, lon = Math.Atan2(up.Y, up.X) * 180 / Math.PI;
@@ -267,7 +288,7 @@ internal static class CityRuntime
             if (b.Shown != null || b.Empty) continue;
             Vec3d o = SurfaceFrame.DirCcf(b.Centre.Lat, b.Centre.Lon) * (cam.Length - height);
             double3 ego = camera.EclToEgo(body.GetPositionEclFromCce(new double3(o.X, o.Y, o.Z).Transform(ccf2Cce)));
-            b.Turn = b.Score * Range(b.Key.Quarter) * (camera.IsSphereOutsideFov(ego, 1000) ? 3 : 1);
+            b.Turn = b.Score * Range(b.Key.Quarter) * (camera.IsSphereOutsideFov(ego, 1000) ? 3 : 1) * (PropKinds.Is(b.Key.Quarter) ? 2 : 1);
         }
         _turns = [.. _order.OrderBy(b => b.Shown != null).ThenBy(b => b.Turn)];
         // Landmark blocks reach farthest, so every tile in use has one; its score is the tile's distance.
@@ -284,7 +305,8 @@ internal static class CityRuntime
         if (Math.Abs(body.GetTerrainHeightFromDirCcf(new double3(dir.X, dir.Y, dir.Z), accurate: true) - was) >= 0.3) check.Stale = true;
     }
 
-    private static double Range(int quarter) => quarter == CityGrid.Landmarks ? Reach.LandmarkM : quarter == CityGrid.Large ? Reach.LargeM : Reach.SmallM;
+    private static double Range(int quarter) => quarter >= PropKinds.Cars ? PropKinds.CarsM : quarter == PropKinds.FarLandmarks ? PropKinds.FarLandmarksM
+        : quarter == PropKinds.NearLandmarks ? PropKinds.NearLandmarksM : quarter == CityGrid.Landmarks ? Reach.LandmarkM : quarter == CityGrid.Large ? Reach.LargeM : Reach.SmallM;
 
     private static void Free(Block b)
     {
@@ -306,6 +328,13 @@ internal static class CityRuntime
                 Add(x, y, CityGrid.Large, Reach.LargeM);
                 if (Distance(x, y, 1) < Reach.SmallM * Hysteresis)
                     for (int q = 0; q < 4; q++) Add(x, y, q, Reach.SmallM);
+                if (_config.Landmarks)
+                {
+                    Add(x, y, PropKinds.FarLandmarks, PropKinds.FarLandmarksM);
+                    Add(x, y, PropKinds.NearLandmarks, PropKinds.NearLandmarksM);
+                }
+                if (_config.ParkedCars)
+                    for (int q = 0; q < 4; q++) Add(x, y, PropKinds.Cars + q, PropKinds.CarsM);
             }
 
         double Distance(double left, double top, double size)
@@ -316,7 +345,8 @@ internal static class CityRuntime
 
         void Add(int x, int y, int q, double range)
         {
-            double size = q < 0 ? 1 : 0.5, left = q < 0 ? 0 : (q & 1) * 0.5, top = q < 0 ? 0 : (q >> 1) * 0.5;
+            // The bits of a quarter are the same for small buildings (0..3) and cars (4..7).
+            double size = q < 0 ? 1 : 0.5, left = q < 0 ? 0 : (q & 1) * 0.5, top = q < 0 ? 0 : (q >> 1 & 1) * 0.5;
             double score = Distance(x + left, y + top, size) / range;
             var key = new Key((x % n + n) % n, y, q);
             bool there = Blocks.TryGetValue(key, out Block? b);
@@ -324,7 +354,8 @@ internal static class CityRuntime
             if (!there) Blocks[key] = b = new Block { Key = key, Centre = CityGrid.At(key.X + left + size / 2, y + top + size / 2) };
             b!.Wanted = true;
             b.Score = score;
-            b.Far = score * range > (b.Far ? FullWithinM : PlainFromM);
+            var (plain, full) = PropKinds.Is(q) ? PropKinds.Detail(q) : (PlainFromM, FullWithinM);
+            b.Far = score * range > (b.Far ? full : plain);
             if (b.Shown is { } s && b.Coming == null && b.Task == null && b.Built == null && s.Far != b.Far) b.Stale = true;
         }
     }
@@ -352,12 +383,16 @@ internal static class CityRuntime
                 if (b.Empty) Free(b);
                 continue;
             }
+            b.Waited++;
             b.NotBefore = Later(task.IsCompletedSuccessfully ? TerrainAfter : RetryAfter);
             if (task.Exception?.InnerException is { } ex and not (SourceUnavailableException or OperationCanceledException or ObjectDisposedException))
                 Log.WarnOnce("city-build", $"City: a block could not be built (tried again later): {ex}");
         }
 
         long now = Stopwatch.GetTimestamp();
+        long props = 0;
+        foreach (Block b in _order)
+            if (PropKinds.Is(b.Key.Quarter)) props += (b.Shown?.Mesh.Bytes ?? 0) + (b.Coming?.Mesh.Bytes ?? 0);
         foreach (Block b in _order)
         {
             if (b.Coming is { Mesh.State: MeshArena.BlockState.Live } live)
@@ -367,11 +402,24 @@ internal static class CityRuntime
                 (b.Shown, b.Coming) = (live, null);
             }
             if (b.Built == null || b.Coming != null) continue;
+            bool isProp = PropKinds.Is(b.Key.Quarter);
+            if (isProp)
+            {
+                long size = (long)b.Built.Vertices.Length * MeshVertex.Size + (long)b.Built.Indices.Length * sizeof(uint);
+                if (props + size > MeshArena.CapacityBytes * PropKinds.Share || MeshArena.UsedBytes + size > MeshArena.CapacityBytes * PropKinds.UntilFull)
+                {
+                    b.Built = null; // what is drawn of it stays
+                    b.NotBefore = Later(FullFor);
+                    continue;
+                }
+                props += size;
+            }
             if (MeshArena.TryAdd(b.Built.Vertices, b.Built.Indices, b.Built.Radius, b.Built.RoofStart) is not { } placed)
             {
                 // Full: the block farthest for its range makes room, if it is farther than this one.
-                Block? far = _order.LastOrDefault(o => o.Shown != null || o.Coming != null);
-                if (far != null && far.Score > b.Score * 1.1)
+                Block? far = isProp ? null : _order.LastOrDefault(o => PropKinds.Is(o.Key.Quarter) && (o.Shown != null || o.Coming != null))
+                    ?? _order.LastOrDefault(o => o.Shown != null || o.Coming != null);
+                if (far != null && (PropKinds.Is(far.Key.Quarter) || far.Score > b.Score * 1.1))
                 {
                     Free(far);
                     far.NotBefore = Later(FullFor);
@@ -381,7 +429,7 @@ internal static class CityRuntime
                 b.NotBefore = Later(FullFor);
                 continue;
             }
-            b.Coming = new Placed(placed, b.Built.Frame, b.Built.Radius, b.Built.HeightM, b.Built.RoofStart < 0, b.Built.Far);
+            b.Coming = new Placed(placed, b.Built.Frame, b.Built.Radius, b.Built.HeightM, b.Built.RoofStart < 0 && !isProp, b.Built.Far);
             b.Built = null;
         }
 
@@ -392,15 +440,16 @@ internal static class CityRuntime
             if (building >= MaxBuilds) break;
             if (!b.Wanted) continue;
             if ((b.Shown != null && !b.Stale) || b.Coming != null || b.Built != null || b.Task != null || b.Empty || b.NotBefore > now) continue;
-            b.Task = Start(body, b.Key, b.Centre, _pads, b.Far);
+            b.Task = PropKinds.Is(b.Key.Quarter) ? StartProps(body, b.Key, b.Centre, _pads, b.Far, b.Waited < PropKinds.PhotoTurns) : Start(body, b.Key, b.Centre, _pads, b.Far);
             building++;
         }
         if (_frame % 60 == 0)
             Status = string.Create(CultureInfo.InvariantCulture,
                 $"on: {_order.Count(b => b.Shown != null)} of {_order.Count} blocks, {_order.Count(b => b.Empty)} empty, {building} building, {Drawn} drawn, "
                 + $"{MeshArena.UsedBytes / 1048576.0:F1} of {MeshArena.CapacityBytes / 1048576.0:F0} MB, out to {Reach.LandmarkM / 1000:F0}/{Reach.LargeM / 1000:F1}/{Reach.SmallM / 1000:F1} km") + (RoofTextures.On ? ", " + RoofTextures.Status : "");
-        if (_config.PredictTelemetry && _frame % 600 == 0) Log.Info($"City: {Status}; MB landmarks {Mb(CityGrid.Landmarks):F1}, large {Mb(CityGrid.Large):F1}, small {Mb(0):F1}");
-        double Mb(int kind) => _order.Where(b => b.Shown != null && Math.Min(b.Key.Quarter, 0) == kind).Sum(b => b.Shown!.Mesh.Bytes) / 1048576.0;
+        if (_config.PredictTelemetry && _frame % 600 == 0) Log.Info($"City: {Status}; MB landmarks {Mb(CityGrid.Landmarks):F1}, large {Mb(CityGrid.Large):F1}, small {Mb(0):F1}"
+            + (_sites == null ? "" : $", props {_order.Where(b => b.Shown != null && PropKinds.Is(b.Key.Quarter)).Sum(b => b.Shown!.Mesh.Bytes) / 1048576.0:F1}"));
+        double Mb(int kind) => _order.Where(b => b.Shown != null && !PropKinds.Is(b.Key.Quarter) && Math.Min(b.Key.Quarter, 0) == kind).Sum(b => b.Shown!.Mesh.Bytes) / 1048576.0;
     }
 
     // ---- building a block (bake threads) ----
@@ -418,9 +467,12 @@ internal static class CityRuntime
             try
             {
                 using var mine = photo;
-                var all = await _tiles!.BuildingsAsync(key.X, key.Y, url => cache.OpenSource(MapTiles.CacheGroup, url), CancellationToken.None);
+                IRangeSource Open(string url) => cache.OpenSource(MapTiles.CacheGroup, url);
+                Task<IReadOnlyList<Landmark>>? marks = _config.Landmarks ? MarksAsync(key, Open) : null;
+                var all = await _tiles!.BuildingsAsync(key.X, key.Y, Open, CancellationToken.None);
+                if (marks != null && (await marks) is { Count: > 0 } drawn) all = [.. all.Where(b => !drawn.Any(l => l.Is(b)))];
                 var here = CityGrid.Select(all, key.X, key.Y, key.Quarter)
-                    .Where(b => !BuildingRuntime.Covers(b.Centre) && !NearPad(b)).ToList();
+                    .Where(b => !BuildingRuntime.Covers(b.Centre) && !NearPad(pads, b.Centre, Math.Sqrt(b.AreaM2), meanRadius)).ToList();
                 // No building gives an empty mesh; null means the terrain is not there yet.
                 done.SetResult(here.Count == 0 ? new CityBlockMesh([], [], default, 0, 0, 0)
                     : CityMesh.Build(here, centre, meanRadius, dir => body.GetTerrainHeightFromDirCcf(new double3(dir.X, dir.Y, dir.Z), accurate: true),
@@ -432,14 +484,81 @@ internal static class CityRuntime
             }
         });
         return done.Task;
+    }
 
-        bool NearPad(CityBuilding b)
+    /// <summary>The landmarks that stand in for a building; none when the map of them does not come, which no building waits for long.</summary>
+    private static async Task<IReadOnlyList<Landmark>> MarksAsync(Key key, Func<string, IRangeSource> open)
+    {
+        try
         {
-            Vec3d dir = SurfaceFrame.DirCcf(b.Centre.Lat, b.Centre.Lon);
-            double size = Math.Sqrt(b.AreaM2);
-            foreach (var (pad, keep) in pads)
-                if ((dir - pad).Length * meanRadius < keep + size) return true;
-            return false;
+            SiteTile sites = await _sites!.SitesAsync(key.X, key.Y, open, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(8));
+            return sites.Landmarks;
+        }
+        catch (Exception ex) when (ex is SourceUnavailableException or TimeoutException or InvalidDataException or OperationCanceledException)
+        {
+            return [];
+        }
+    }
+
+    private static bool NearPad(List<(Vec3d Dir, double KeepM)> pads, LatLon at, double size, double meanRadius)
+    {
+        Vec3d dir = SurfaceFrame.DirCcf(at.Lat, at.Lon);
+        foreach (var (pad, keep) in pads)
+            if ((dir - pad).Length * meanRadius < keep + size) return true;
+        return false;
+    }
+
+    /// <param name="wait">Cars: no mesh yet while the ground photo is still to come.</param>
+    private static Task<CityBlockMesh?> StartProps(Celestial body, Key key, LatLon centre, List<(Vec3d Dir, double KeepM)> pads, bool far, bool wait)
+    {
+        OnDemandCache cache = OnDemandRuntime.Cache!;
+        // Only the aerials show a car.
+        var photo = new PhotoColours(cache.Pages, [.. OnDemandRuntime.Sources.Select(s => s.Layer).Where(l => l.CacheGroup == "aerials")]);
+        double meanRadius = body.MeanRadius;
+        double lowest = Heights.HeightRuntime.Armed ? BasePlacement.MinBaseHeightsM : BasePlacement.MinBaseM;
+        double Ground(Vec3d dir) => body.GetTerrainHeightFromDirCcf(new double3(dir.X, dir.Y, dir.Z), accurate: true);
+        var done = new TaskCompletionSource<CityBlockMesh?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ = BakeThreads.Shared.Front.Run(async () =>
+        {
+            try
+            {
+                using var mine = photo;
+                IRangeSource Open(string url) => cache.OpenSource(MapTiles.CacheGroup, url);
+                SiteTile sites = await _sites!.SitesAsync(key.X, key.Y, Open, CancellationToken.None);
+                var nothing = new CityBlockMesh([], [], default, 0, 0, 0);
+                if (key.Quarter < 0)
+                {
+                    // The own site set's area has its towers from that set or from other mods.
+                    IReadOnlyList<CityBuilding> same = sites.Landmarks.Count == 0 ? [] : await _tiles!.BuildingsAsync(key.X, key.Y, Open, CancellationToken.None);
+                    var here = sites.Landmarks.Select(l => l.With(same)).Where(l => l.Far == (key.Quarter == PropKinds.FarLandmarks) && !BuildingRuntime.Covers(l.At) && !NearPad(pads, l.At, 10, meanRadius)).ToList();
+                    done.SetResult(here.Count == 0 ? nothing : PropBlocks.Landmarks(here, centre, meanRadius, Ground, lowest, far));
+                    return;
+                }
+                var parks = sites.Parks.Where(p => QuarterOf(p.Centre) == key.Quarter - PropKinds.Cars).ToList();
+                if (parks.Count == 0)
+                {
+                    done.SetResult(nothing);
+                    return;
+                }
+                if (wait && parks.Exists(p => photo.Coming(p.Centre)))
+                {
+                    done.SetResult(null);
+                    return;
+                }
+                var buildings = await _tiles!.BuildingsAsync(key.X, key.Y, Open, CancellationToken.None);
+                done.SetResult(PropBlocks.Cars(parks, buildings, centre, meanRadius, Ground, lowest, far, at => NearPad(pads, at, 3, meanRadius), photo.Sharp));
+            }
+            catch (Exception ex)
+            {
+                done.SetException(ex);
+            }
+        });
+        return done.Task;
+
+        int QuarterOf(LatLon at)
+        {
+            var (px, py) = CityGrid.Position(at.Lat, at.Lon);
+            return (px - key.X >= 0.5 ? 1 : 0) + (py - key.Y >= 0.5 ? 2 : 0);
         }
     }
 
@@ -454,65 +573,5 @@ internal static class CityRuntime
         }
         Log.Info($"City: {pads.Count} launch pads kept clear.");
         return pads;
-    }
-
-    /// <summary>The colour of the ground photo at a building, from pages already in the cache (nothing is fetched for it).</summary>
-    internal sealed class PhotoColours(PageCache pages, IOnDemandLayer[] layers) : IDisposable
-    {
-        private readonly Dictionary<(string, ulong), byte[]?> _open = [];
-
-        /// <summary>Gives the page memory back; every block would otherwise make megabytes of garbage.</summary>
-        public void Dispose()
-        {
-            foreach (byte[]? page in _open.Values)
-                if (page != null) System.Buffers.ArrayPool<byte>.Shared.Return(page);
-            _open.Clear();
-        }
-
-        public int RoofCell(CityBuilding b)
-        {
-            uint roll = CityTiles.Hash(b.Id);
-            return Colour(b.Centre) is { } c ? CityGrid.NearestRoof(c.R, c.G, c.B) : b.Gable ? 8 + (int)(roll % 8) : 1 + (int)(roll % 6);
-        }
-
-        private (int R, int G, int B)? Colour(LatLon at)
-        {
-            int face = CubeMap.DirectionToFaceUv(CubeMap.LatLonToDirection(at.Lat, at.Lon), out double u, out double v);
-            foreach (var layer in layers.Where(l => l.CacheGroup is "aerials" or "worldcover").OrderByDescending(l => l.Priority))
-            {
-                int level = Math.Min(15, layer.MaxLevel), reach = level >= 15 ? 1 : 0; // a coarse texel stands alone
-                PageKey key = PageKey.FromFaceUv(face, u, v, level);
-                if (Page(layer, key) is not { } rgba) continue;
-                double n = key.PagesPerEdge;
-                int x = PageLayout.Gutter + (int)((u * n - key.X) * PageLayout.PayloadSize), y = PageLayout.Gutter + (int)((v * n - key.Y) * PageLayout.PayloadSize);
-                int r = 0, g = 0, blue = 0, count = 0;
-                for (int dy = -reach; dy <= reach; dy++)
-                    for (int dx = -reach; dx <= reach; dx++)
-                    {
-                        int t = ((y + dy) * PageLayout.PageSize + x + dx) * 4;
-                        if (rgba[t + 3] < 200) continue;
-                        (r, g, blue, count) = (r + rgba[t], g + rgba[t + 1], blue + rgba[t + 2], count + 1);
-                    }
-                if (count > 0) return (r / count, g / count, blue / count);
-            }
-            return null;
-        }
-
-        private byte[]? Page(IOnDemandLayer layer, PageKey key)
-        {
-            if (_open.TryGetValue((layer.Name, key.Value), out var open)) return open;
-            byte[]? rgba = null;
-            if (pages.TryGet(layer.Name, key, layer.BakeVersion, out var page) == PageCacheStatus.Hit)
-            {
-                rgba = System.Buffers.ArrayPool<byte>.Shared.Rent(PageLayout.PageBytes);
-                try { PackFormat.DecodeBlob(page.Blob, page.IsConstant, rgba); }
-                catch (InvalidDataException)
-                {
-                    System.Buffers.ArrayPool<byte>.Shared.Return(rgba);
-                    rgba = null;
-                }
-            }
-            return _open[(layer.Name, key.Value)] = rgba;
-        }
     }
 }
