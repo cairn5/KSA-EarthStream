@@ -274,8 +274,8 @@ internal static class NightRuntime
         Gain = config.NightGain;
         string? maps = config.MapRoot.Length == 0 ? null : config.MapRoot;
         _streets = new LampWindow(new StreetLightLayer(maps), StreetLightLayer.Level, StreetPages, cache, workers: 4);
-        _towns = new LampWindow(new TownLightLayer(maps), TownLightLayer.Level, TownPages, cache, workers: 3, whole: true);
-        _region = new LampWindow(new TownLightLayer(maps, region: true), TownLightLayer.RegionLevel, RegionPages, cache, workers: 3, whole: true);
+        _towns = new LampWindow(new TownLightLayer(maps), TownLightLayer.Level, TownPages, cache, workers: 4, whole: true) { Corridor = (80_000, 60) };
+        _region = new LampWindow(new TownLightLayer(maps, region: true), TownLightLayer.RegionLevel, RegionPages, cache, workers: 6, whole: true) { Corridor = (900_000, 300) };
         _tiles = new NightTiles(Path.Combine(config.CacheRootPath, NightTiles.Group), () => OnDemandRuntime.Offline);
         Log.Info($"Night lights: on. {string.Join(" ", Attributions)}");
         return true;

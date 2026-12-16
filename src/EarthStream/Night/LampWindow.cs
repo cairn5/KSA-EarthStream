@@ -7,8 +7,11 @@ using EarthStream.Clutter;
 using EarthStream.Core;
 using EarthStream.Core.Clutter;
 using EarthStream.Core.Streaming;
+using EarthStream.Core.Residency;
 using EarthStream.Gpu;
+using EarthStream.OnDemand;
 using EarthStream.Params;
+using EarthStream.Prediction;
 using KSA;
 
 namespace EarthStream.Night;
@@ -34,7 +37,8 @@ internal sealed class LampWindow : IDisposable
     private byte[]? _pixels;
     private bool _dirty;
     private List<(PageKey Key, PagePriority Priority)>? _again; // the window's wants, to be asked for once more
-    private long _composedAt;
+    private long _composedAt, _aheadAt;
+    private bool _ahead;
 
     /// <param name="whole">Shown only once all its pages are there: from far up, half a window looks like patches.</param>
     public LampWindow(IOnDemandLayer layer, int level, int pages, OnDemandCache cache, int workers, bool whole = false)
@@ -45,6 +49,9 @@ internal sealed class LampWindow : IDisposable
     }
 
     public IOnDemandLayer Layer { get; }
+
+    /// <summary>From orbit: how far to the sides (metres) and ahead (seconds) pages are made before the window gets there; 0 = not.</summary>
+    public (double HalfWidthM, double AheadSeconds) Corridor { get; init; }
     public BakeScheduler Scheduler { get; }
 
     /// <summary>Pages in the window that is shown.</summary>
@@ -97,9 +104,27 @@ internal sealed class LampWindow : IDisposable
         if (!wanted || nadir.Face < 0)
         {
             if (_plan != null) Scheduler.PostCameraWants([]);
+            if (_ahead) Scheduler.PostLookahead([]);
+            _ahead = false;
             _plan = null;
             _dirty = false;
             return;
+        }
+        if (Corridor.AheadSeconds > 0 && Stopwatch.GetElapsedTime(_aheadAt).TotalSeconds > 5)
+        {
+            _aheadAt = Stopwatch.GetTimestamp();
+            // The craft's path over the ground, as for the photos. The window itself always comes first (the camera lane).
+            if (PredictorRuntime.Craft is { } craft && craft.SimSpeed <= 10 && OnDemandRuntime.Config is { OrbitCorridor: true })
+            {
+                OrbitCorridor.Band[] bands = [new(_level, Corridor.HalfWidthM, Corridor.AheadSeconds, 0)];
+                Scheduler.PostLookahead(() => OrbitCorridor.Plan(craft, bands));
+                _ahead = true;
+            }
+            else if (_ahead)
+            {
+                Scheduler.PostLookahead([]);
+                _ahead = false;
+            }
         }
         var plan = VegetationWindow.Plan(nadir.Face, nadir.U, nadir.V, _pages, _level);
         if (_plan is not { } current || current.Distance(plan) >= 2)
