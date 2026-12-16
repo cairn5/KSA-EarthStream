@@ -607,4 +607,42 @@
     </LODs>
     <Colliders />
   </ClutterObject>
+  <ClutterObject Id="EarthStream_pine" AngularDamping="0.5">
+    <Atlas Ref="EarthStream_BiomePlants" />
+    <Substances>
+      <Substance Ref="Wood.OakWhite" Phase="Solid">
+        <Volume M3="1.2" />
+      </Substance>
+    </Substances>
+    <LODs>
+      <LOD MinScreenSize="512">
+        <Meshes><Mesh Ref="EarthStream_pine_Lod0" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="316">
+        <Meshes><Mesh Ref="EarthStream_pine_Lod1" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="220">
+        <Meshes><Mesh Ref="EarthStream_pine_Lod2" /></Meshes>
+        <Materials><Material Ref="EarthStream_Foliage" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="96">
+        <Meshes><Mesh Ref="EarthStream_pine_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+      <LOD MinScreenSize="0.001">
+        <Meshes><Mesh Ref="EarthStream_pine_Lod3" /></Meshes>
+        <Materials><Material Ref="EarthStream_Cards" /></Materials>
+      </LOD>
+    </LODs>
+    <Colliders>
+      <Capsule Key="Trunk">
+        <LocationAsmb X="0" Y="7.75" Z="0" />
+        <Collider2Asmb X="0" Y="0" Z="0" />
+        <LengthY M="15.06" />
+        <Radius M="0.22" />
+      </Capsule>
+    </Colliders>
+  </ClutterObject>
 </Assets>

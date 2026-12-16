@@ -1,5 +1,5 @@
 {
- "source": "RESOLVE Ecoregions 2017 (Dinerstein et al. 2017, doi:10.1093/biosci/bix014), CC BY 4.0, changed: grouped into 13 biomes",
+ "source": "RESOLVE Ecoregions 2017 (Dinerstein et al. 2017, doi:10.1093/biosci/bix014), CC BY 4.0, changed: grouped into 14 biomes",
  "map": {
   "file": "biome_map.png",
   "cellsPerDegree": 20,
@@ -24,7 +24,8 @@
   "mangrove": "Mangrove",
   "marsh_shrub": "Salt-marsh shrub",
   "birch": "Mountain birch",
-  "dwarf_willow": "Dwarf willow and cushion plants"
+  "dwarf_willow": "Dwarf willow and cushion plants",
+  "pine": "Southern pine (slash, longleaf)"
  },
  "mangrove": {
   "worldcover": 95,
@@ -147,13 +148,15 @@
     "marsh_shrub": 0.1
    },
    "small": {
-    "evergreen_oak": 0.85,
+    "evergreen_oak": 0.45,
+    "pine": 0.4,
     "palm": 0.15
    },
    "tall": {
-    "evergreen_oak": 0.55,
-    "broadleaf_tree": 0.25,
-    "palm": 0.2
+    "pine": 0.42,
+    "evergreen_oak": 0.28,
+    "broadleaf_tree": 0.15,
+    "palm": 0.15
    }
   },
   "9": {
@@ -202,6 +205,23 @@
    }
   },
   "12": {
+   "name": "Southern pine woods (American South)",
+   "ground": 0.0,
+   "low": {
+    "broadleaf_shrub": 1.0
+   },
+   "small": {
+    "pine": 0.5,
+    "broadleaf_tree": 0.35,
+    "evergreen_oak": 0.15
+   },
+   "tall": {
+    "pine": 0.5,
+    "broadleaf_tree": 0.42,
+    "evergreen_oak": 0.08
+   }
+  },
+  "13": {
    "name": "Warm temperate",
    "ground": 0.0,
    "low": {

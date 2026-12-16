@@ -1,4 +1,4 @@
-"""The eighteen plants: real sizes in metres, y up, standing at the origin. build(id, lod) gives the mesh of one level of
+"""The nineteen plants: real sizes in metres, y up, standing at the origin. build(id, lod) gives the mesh of one level of
 detail: 0 near, 1 middle, 2 far. The card pictures beyond that are made in cards.py from level 0."""
 import math
 
@@ -191,6 +191,25 @@ def dwarf_willow(b):
     b.crown(parts, 72, 0.44, L.WILLOW, "grey", middle=(0, -0.5, 0), flat=0.25, inner=0.55)
 
 
+def pine(b):
+    """Slash or longleaf pine: a tall bare stem, then separate clumps of needles on rising limbs, open between them."""
+    top = 18.5
+    b.trunk([(0, SINK, 0), (0.12, 6, 0.05), (0.02, 12, -0.08), (0.2, 17.6, 0.05)], [0.27, 0.21, 0.15, 0.04], "red")
+    # (height of the fork, way, reach, clump radius): nothing regular, and the lowest limbs are not the longest.
+    limbs = [(9.6, 0.4, 2.5, 1.0), (10.6, 2.9, 3.2, 1.25), (11.5, 4.6, 2.7, 1.2), (12.3, 1.5, 3.4, 1.35), (13.3, 3.7, 2.8, 1.3),
+             (13.9, 5.5, 3.0, 1.35), (14.8, 2.3, 2.4, 1.3), (15.4, 0.4, 2.0, 1.25), (16.0, 4.2, 1.6, 1.2)]
+    if b.lod == 2:
+        limbs = [limbs[i] for i in (1, 2, 3, 4, 5, 7)]
+    parts = [((0.2, top - 1.1, 0.05), (1.35, 1.05, 1.35))]
+    for y, a, reach, r in limbs:
+        end = (reach * math.cos(a), y + 0.55 * reach ** 0.8, reach * math.sin(a))
+        if b.lod < 2:
+            b.trunk([(0.08, y, 0), end], [0.09, 0.04], "red", 3)
+        k = r * (1, 1.04, 1.28)[b.lod]
+        parts.append((end, (k, k * 0.62, k)))
+    blobs(b.m, parts, b.n((370, 225, 285)[b.lod]), 1.5 * GROW[b.lod], L.PINE, b.rng, "dark", 0, middle=(0.1, 11.5, 0), flat=0.9, inner=0.42)
+
+
 # id -> (builder, seed, tree?, trunk capsule (radius, height) or None, wood volume m3)
 PLANTS = {
     "broadleaf_tree": (broadleaf_tree, 11, True, (0.28, 8.5), 1.6),
@@ -211,6 +230,7 @@ PLANTS = {
     "marsh_shrub": (marsh_shrub, 26, False, None, 0.005),
     "birch": (birch, 27, True, (0.12, 3.4), 0.05),
     "dwarf_willow": (dwarf_willow, 28, False, None, 0.002),
+    "pine": (pine, 29, True, (0.22, 15.5), 1.2),         # last: the mod knows the plants by their place in this list
 }
 
 

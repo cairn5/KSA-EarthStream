@@ -25,7 +25,8 @@ TREE_GRID, SHRUB_GRID = 10.0, 4.0
 PLACES = [("Boca Chica", 25.996, -97.154), ("Boca Chica, 5 km inland", 25.98, -97.21), ("Cape Canaveral, LC-39A", 28.608, -80.604),
           ("Merritt Island, 6 km inland", 28.60, -80.67), ("London (Hyde Park)", 51.508, -0.163), ("Houston (Memorial Park)", 29.765, -95.44),
           ("Vandenberg, SLC-4", 34.632, -120.611), ("Amazon", -3.5, -62.0), ("Sahara", 23.0, 10.0), ("Finland", 64.05, 27.1),
-          ("Kourou, ELA-3", 5.239, -52.768)]
+          ("Kourou, ELA-3", 5.239, -52.768),
+          ("Ocala National Forest", 29.15, -81.65), ("Piney Woods (Sam Houston forest)", 30.55, -95.35), ("Kagoshima, south Japan", 31.70, 130.45)]
 
 
 def canopy(lat, lon, half):

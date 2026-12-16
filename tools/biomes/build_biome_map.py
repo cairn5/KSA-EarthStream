@@ -22,7 +22,7 @@ HERE = Path(__file__).parent
 OUT = HERE.parents[1] / "mod" / "Biomes"
 PER_DEGREE = 20
 COLOURS = [(235, 235, 235), (90, 150, 70), (40, 95, 80), (190, 200, 110), (170, 140, 60), (20, 110, 40), (215, 175, 80),
-           (235, 215, 165), (230, 110, 160), (70, 150, 170), (170, 180, 200), (200, 90, 60), (130, 175, 60)]
+           (235, 215, 165), (230, 110, 160), (70, 150, 170), (170, 180, 200), (200, 90, 60), (45, 125, 95), (130, 175, 60)]
 
 
 def classify(table, records, index):
@@ -61,7 +61,7 @@ def main():
     im.putpalette([v for rgb in COLOURS for v in rgb])
     im.save(OUT / "biome_map.png", optimize=True)
     (OUT / "biomes.json").write_text(json.dumps({
-        "source": "RESOLVE Ecoregions 2017 (Dinerstein et al. 2017, doi:10.1093/biosci/bix014), CC BY 4.0, changed: grouped into 13 biomes",
+        "source": f"RESOLVE Ecoregions 2017 (Dinerstein et al. 2017, doi:10.1093/biosci/bix014), CC BY 4.0, changed: grouped into {len(table['biome'])} biomes",
         "map": {"file": "biome_map.png", "cellsPerDegree": PER_DEGREE, "west": -180, "north": 90},
         "plants": table["plants"],
         "mangrove": table["mangrove"],
