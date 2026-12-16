@@ -8,6 +8,8 @@
   "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N26_00_W098_00_DEM/Copernicus_DSM_COG_10_N26_00_W098_00_DEM.tif": "Copernicus_DSM_COG_10_N26_00_W098_00_DEM.gtif",
   "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N45_00_E007_00_DEM/Copernicus_DSM_COG_10_N45_00_E007_00_DEM.tif": "Copernicus_DSM_COG_10_N45_00_E007_00_DEM.gtif",
   "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N46_00_E007_00_DEM/Copernicus_DSM_COG_10_N46_00_E007_00_DEM.tif": "Copernicus_DSM_COG_10_N46_00_E007_00_DEM.gtif",
+  "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N59_00_E018_00_DEM/Copernicus_DSM_COG_10_N59_00_E018_00_DEM.tif": "Copernicus_DSM_COG_10_N59_00_E018_00_DEM.gtif",
+  "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N60_00_E017_00_DEM/Copernicus_DSM_COG_10_N60_00_E017_00_DEM.tif": "Copernicus_DSM_COG_10_N60_00_E017_00_DEM.gtif",
   "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N61_00_E008_00_DEM/Copernicus_DSM_COG_10_N61_00_E008_00_DEM.tif": "Copernicus_DSM_COG_10_N61_00_E008_00_DEM.gtif"
  },
  "pages": [
@@ -234,6 +236,41 @@
       1275,
       588,
       1471
+     ]
+    }
+   ]
+  },
+  {
+   "name": "glo_baltic_L5",
+   "key": "f4/L5/24_13",
+   "face": 4,
+   "level": 5,
+   "x": 24,
+   "y": 13,
+   "why": "the Baltic, a page ten degrees wide: in each tile's pixels it is far bigger than the tile",
+   "ref": "ref_glo_baltic_L5.espg",
+   "constant": false,
+   "plans": [
+    {
+     "tile": "Copernicus_DSM_COG_10_N59_00_E018_00_DEM",
+     "level": 3,
+     "sub": 2,
+     "window": [
+      -1719,
+      -1285,
+      857,
+      353
+     ]
+    },
+    {
+     "tile": "Copernicus_DSM_COG_10_N60_00_E017_00_DEM",
+     "level": 3,
+     "sub": 2,
+     "window": [
+      -1065,
+      -835,
+      869,
+      803
      ]
     }
    ]

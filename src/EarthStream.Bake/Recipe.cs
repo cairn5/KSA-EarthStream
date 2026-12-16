@@ -16,12 +16,17 @@ public static partial class Recipe
     /// <para>16 Dec: borrowed work arrays (<see cref="Scratch"/>) and map tiles in flat arrays (66 pages of eight layers, 5 of them without data, and
     /// 20 city tiles of five cities identical; the US lidar heights, off by default, could not be fetched that day).</para>
     /// <para>16 Dec: the US lidar has a number of its own, apart from the 30 m heights (8 pages of those, L5 to L11, identical).</para>
+    /// <para>16 Dec: coarse pages far north, which failed before: GLO-30 reads only the tile's part of a page, the water rule takes wide pages in
+    /// quarters (118 height pages and 60 of Sentinel-2, aerials and plants, 55 S to 80 N, identical). Compared again when it was merged with the lidar's own number: 164 pages, 25 of them lidar, identical;
+    /// two in northern Norway and Svalbard that failed before are made.</para>
     /// </summary>
     private static readonly Dictionary<int, int> SameAs = new()
     {
         [1819016859] = 1005369299, [323175961] = 248882271, [2088263705] = 1576895132, [255161814] = 248882271,
         [2029899093] = 1005369299, [1901472980] = 248882271, [511361323] = 505411730, [1431767771] = 1586751499,
         [1976114700] = 145632535, [1193487731] = 1576895132, [1861680787] = 1214208608, [1534892293] = 1479347873, [470243513] = 1214208608,
+        [1348538863] = 1005369299, [444876022] = 248882271, [1068413572] = 1576895132, [571579132] = 1214208608,
+        [626529052] = 1885387536, [124942242] = 1214208608, [797543087] = 210108781,
     };
 
     private static readonly string[] Page = ["Bake/Bake/", "Bake/Geo/", "Bake/Tiff/", "Core/CubeMap", "Core/PageGeometry", "Core/PageKey", "Core/PageLayout", "Core/Packs/PackFormat"];

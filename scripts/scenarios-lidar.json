@@ -229,6 +229,60 @@
           }
         }
       ]
+    },
+    {
+      "name": "far-north",
+      "description": "Coarse ground north of 49 N: no failed height pages in the log",
+      "sun": {
+        "elevationDeg": 8,
+        "phase": "morning",
+        "lat": 60.5,
+        "lon": 6.5,
+        "ifUnreachable": "noon",
+        "overshootToleranceDeg": 2
+      },
+      "timing": {
+        "settleFrames": 240
+      },
+      "logOnDemand": true,
+      "poses": [
+        {
+          "name": "bergen-60km",
+          "lat": 60.4,
+          "lon": 5.5,
+          "alt": 60000,
+          "heading": 60,
+          "pitch": -30,
+          "waitOnDemandIdleSeconds": 90
+        },
+        {
+          "name": "hardanger-3km",
+          "lat": 60.35,
+          "lon": 6.6,
+          "alt": 3000,
+          "heading": 60,
+          "pitch": -15,
+          "waitOnDemandIdleSeconds": 60
+        },
+        {
+          "name": "tromso-60km",
+          "lat": 69.6,
+          "lon": 19.0,
+          "alt": 60000,
+          "heading": 90,
+          "pitch": -40,
+          "waitOnDemandIdleSeconds": 60
+        },
+        {
+          "name": "svalbard-60km",
+          "lat": 77.8,
+          "lon": 12.0,
+          "alt": 60000,
+          "heading": 60,
+          "pitch": -40,
+          "waitOnDemandIdleSeconds": 60
+        }
+      ]
     }
   ]
 }
