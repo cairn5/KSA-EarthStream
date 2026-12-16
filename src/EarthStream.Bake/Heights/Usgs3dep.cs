@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Runtime.CompilerServices;
-using System.Text.Json;
 using EarthStream.Bake.Baking;
 using EarthStream.Bake.Geo;
 using EarthStream.Bake.Layers;
@@ -49,122 +48,111 @@ public static class NavdToKsa
     public static double OffsetM(double lat, double lon) => StarbaseOffsetM - (NavdMinusEgmM(lat, lon) - StarbaseTableM);
 }
 
-/// <summary>One USGS 3DEP 1 m DEM tile (10 x 10 km, UTM, NAD83) from the TNM Access API.</summary>
-public sealed record Dem1mFile(string Url, LatLonBox Box, DateTime Date, string Title)
+/// <summary>One USGS 3DEP 1 m DEM tile: 10 x 10 km (and 6 m more on each side) in UTM, NAD83. <paramref name="Year"/> 0 = not known.</summary>
+public sealed record Dem1mFile(string Url, LatLonBox Box, string Project, int Year)
 {
-    /// <summary>Decimal year of the publication date, for the ITRF2014 to NAD83(2011) shift (lidar is flown a year or
-    /// two earlier: 1-2 cm of plate motion, well under a 1 m pixel).</summary>
-    public double Epoch => Date.Year + (Date.DayOfYear - 0.5) / (DateTime.IsLeapYear(Date.Year) ? 366.0 : 365.0);
+    /// <summary>Decimal year for the ITRF2014 to NAD83(2011) shift (a year off is 2 cm, well under a 1 m pixel).</summary>
+    public double Epoch => Year > 0 ? Year + 0.5 : 2018.5;
 }
 
 /// <summary>
-/// Finds 3DEP 1 m tiles (section 10.9). The products live on <c>prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/
-/// Projects/&lt;project&gt;/TIFF/</c>, one folder per lidar project, tile names without dates and not computable from
-/// a position across projects; the S3 listing has no extents. The TNM Access API (<c>tnmaccess.nationalmap.gov/api/v1/
-/// products</c>, dataset "Digital Elevation Model (DEM) 1 meter") answers a bbox query with each tile's download URL,
-/// lat/lon bbox and publication date (checked 15 Dec 2026: Starbase gives 5 tiles from TX_South_B8_2018 and
-/// TX_LowerRioGrande_D22, about 1 s). Queried per 0.1 degree cell (plain GET, memoised; a failure is transient).
-/// <para>The seamless S1M product (<c>StagedProducts/Elevation/S1M/</c>, 10 km Albers tiles, NAVD88/GEOID18) was
-/// checked and not used: it covers only part of CONUS (no tiles at Starbase or Houston) and its file names carry a
-/// processing date, so it would need the same kind of query.</para>
-/// <para>Where projects overlap, an older tile whose bbox is 98 % inside a newer one's is dropped (the same 10 km
-/// tile re-flown); other overlaps are averaged by the bake.</para>
+/// Where the 3DEP 1 m tiles are: a list of all of them that comes with the mod (<c>tools/baker/lidar_catalogue.py</c> makes it
+/// from the bucket's own listing), because the lookup service of The National Map (TNM Access) answers one call in three, after
+/// 15 to 60 s. A tile's name says its project, UTM zone and 10 km square, so nothing is asked over the network.
 /// </summary>
-public sealed class TnmCatalogue
+public sealed class LidarTiles
 {
-    public const string ApiRoot = "https://tnmaccess.nationalmap.gov/api/v1/products";
-    public const string Dataset = "Digital Elevation Model (DEM) 1 meter";
-    public const double CellDegrees = 0.1;
+    /// <summary>When the bucket was listed. Part of this file, so that a new list has the lidar pages baked again.</summary>
+    public const string Listed = "2026-12-16";
+    public const string Root = "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/";
+    private const double SquareM = 10_000, OverlapM = 6, SlackM = 10;
 
-    private readonly Func<string, CancellationToken, Task<string>> _get;
-    private readonly ConcurrentDictionary<(int, int), Lazy<Task<IReadOnlyList<Dem1mFile>>>> _cells = new();
+    private readonly List<(string Name, char Style, int Zone, int Year)> _sets = [];
+    private readonly Dictionary<int, List<int>> _squares = [];
 
-    /// <param name="get">GET a URL as text. Default: the shared discovery HttpClient.</param>
-    public TnmCatalogue(Func<string, CancellationToken, Task<string>>? get = null) => _get = get ?? HttpGet.GetStringAsync;
-
-    /// <summary>The contiguous US (the 1 m DEM's NAVD88 coverage and the geoid table's extent).</summary>
-    public static bool MayCover(LatLonBox b) => b.LatMax >= 24.0 && b.LatMin <= 50.0 && b.LonMax >= -125.0 && b.LonMin <= -66.0;
-
-    public static string SearchUrl(int i, int j)
+    private static readonly Lazy<LidarTiles> Made = new(() =>
     {
-        double s = i * CellDegrees, w = j * CellDegrees;
-        return string.Create(CultureInfo.InvariantCulture,
-            $"{ApiRoot}?datasets={Uri.EscapeDataString(Dataset)}&bbox={w:0.###},{s:0.###},{w + CellDegrees:0.###},{s + CellDegrees:0.###}&max=1000&outputFormat=JSON");
-    }
+        using var raw = typeof(LidarTiles).Assembly.GetManifestResourceStream("lidar_tiles.txt.gz") ?? throw new InvalidDataException("lidar_tiles.txt.gz is missing from the build");
+        using var text = new StreamReader(new System.IO.Compression.GZipStream(raw, System.IO.Compression.CompressionMode.Decompress));
+        return new LidarTiles(text);
+    });
 
-    /// <summary>The tiles whose bbox meets the box, newest first.</summary>
-    public async Task<IReadOnlyList<Dem1mFile>> FilesAsync(LatLonBox b, CancellationToken ct)
-    {
-        if (!MayCover(b)) return [];
-        var tasks = new List<Task<IReadOnlyList<Dem1mFile>>>();
-        for (int i = (int)Math.Floor(b.LatMin / CellDegrees); i <= (int)Math.Floor(b.LatMax / CellDegrees); i++)
-            for (int j = (int)Math.Floor(b.LonMin / CellDegrees); j <= (int)Math.Floor(b.LonMax / CellDegrees); j++)
-                tasks.Add(CellAsync(i, j, ct));
-        var all = (await Task.WhenAll(tasks)).SelectMany(x => x)
-            .Where(f => f.Box.LatMax >= b.LatMin && f.Box.LatMin <= b.LatMax && f.Box.LonMax >= b.LonMin && f.Box.LonMin <= b.LonMax)
-            .GroupBy(f => f.Url).Select(g => g.First()).ToList();
-        return Supersede(all);
-    }
+    /// <summary>The list in the mod. The first call takes a moment: not on the game's main thread.</summary>
+    public static LidarTiles Shipped => Made.Value;
 
-    /// <summary>Newest first; an older file mostly inside a newer one is dropped.</summary>
-    public static IReadOnlyList<Dem1mFile> Supersede(IEnumerable<Dem1mFile> files)
+    /// <summary>One line a set: project, name style, UTM zone, year, then x,y of each square (tabs, then spaces).</summary>
+    public LidarTiles(TextReader text)
     {
-        var sorted = files.OrderByDescending(f => f.Date).ThenBy(f => f.Url, StringComparer.Ordinal).ToList();
-        var keep = new List<Dem1mFile>();
-        foreach (var f in sorted)
+        while (text.ReadLine() is { } line)
         {
-            double area = Area(f.Box);
-            if (keep.Any(k => k.Date > f.Date && area > 0 && Area(Intersect(k.Box, f.Box)) >= 0.98 * area)) continue;
-            keep.Add(f);
+            string[] f = line.Split('\t');
+            if (f.Length != 5) continue;
+            int zone = int.Parse(f[2], CultureInfo.InvariantCulture);
+            _sets.Add((f[0], f[1][0], zone, int.Parse(f[3], CultureInfo.InvariantCulture)));
+            foreach (string at in f[4].Split(' '))
+            {
+                int comma = at.IndexOf(',');
+                int key = Key(zone, int.Parse(at.AsSpan(0, comma), CultureInfo.InvariantCulture), int.Parse(at.AsSpan(comma + 1), CultureInfo.InvariantCulture));
+                if (!_squares.TryGetValue(key, out var here)) _squares[key] = here = [];
+                here.Add(_sets.Count - 1);
+                Count++;
+            }
         }
-        return keep;
     }
 
-    private static LatLonBox Intersect(LatLonBox a, LatLonBox b) =>
-        new(Math.Max(a.LatMin, b.LatMin), Math.Min(a.LatMax, b.LatMax), Math.Max(a.LonMin, b.LonMin), Math.Min(a.LonMax, b.LonMax));
+    public int Count { get; }
 
-    private static double Area(LatLonBox b) => Math.Max(0, b.LatMax - b.LatMin) * Math.Max(0, b.LonMax - b.LonMin);
+    private static int Key(int zone, int x, int y) => (zone * 1000 + x) * 1000 + y;
 
-    private Task<IReadOnlyList<Dem1mFile>> CellAsync(int i, int j, CancellationToken ct)
+    private static readonly UtmCrs[] Zones = [.. Enumerable.Range(1, 23).Select(z => (UtmCrs)Crs.FromEpsg(26900 + z))];
+    private static UtmCrs Utm(int zone) => Zones[zone - 1];
+
+    /// <summary>The contiguous US: NAVD88 and the geoid table end there.</summary>
+    private static bool InReach(LatLonBox b) => b.LatMax >= 24.0 && b.LatMin <= 50.0 && b.LonMax >= -125.0 && b.LonMin <= -66.0;
+
+    /// <summary>True when a tile's square meets the box. No network, no files.</summary>
+    public bool Any(LatLonBox b) => Squares(b).Any();
+
+    /// <summary>The tiles whose square meets the box, the newest survey first.</summary>
+    public IReadOnlyList<Dem1mFile> Files(LatLonBox b)
     {
-        var lazy = _cells.GetOrAdd((i, j), k => new Lazy<Task<IReadOnlyList<Dem1mFile>>>(() => QueryAsync(k.Item1, k.Item2)));
-        var t = lazy.Value;
-        if (t.IsFaulted || t.IsCanceled) _cells.TryRemove(new KeyValuePair<(int, int), Lazy<Task<IReadOnlyList<Dem1mFile>>>>((i, j), lazy));
-        return t.WaitAsync(ct);
-    }
-
-    private async Task<IReadOnlyList<Dem1mFile>> QueryAsync(int i, int j)
-    {
-        string url = SearchUrl(i, j);
-        string json;
-        try { json = await _get(url, CancellationToken.None); }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException)
+        var found = new List<Dem1mFile>();
+        foreach (var (zone, x, y) in Squares(b))
         {
-            throw new SourceUnavailableException(url, false, "TNM Access search failed: " + e.Message, e);
+            var utm = Utm(zone);
+            double w = x * SquareM - OverlapM, e = (x + 1) * SquareM + OverlapM, n = y * SquareM + OverlapM, s = (y - 1) * SquareM - OverlapM;
+            (double Lat, double Lon)[] c = [utm.Inverse(w, n), utm.Inverse(e, n), utm.Inverse(w, s), utm.Inverse(e, s), utm.Inverse((w + e) / 2, n), utm.Inverse((w + e) / 2, s)];
+            var box = new LatLonBox(c.Min(p => p.Lat), c.Max(p => p.Lat), c.Min(p => p.Lon), c.Max(p => p.Lon));
+            foreach (int i in _squares[Key(zone, x, y)])
+            {
+                var (project, style, _, year) = _sets[i];
+                string head = style switch { 'M' => $"USGS_1M_{zone}_", 'o' => "USGS_one_meter_", _ => "USGS_1m_" };
+                found.Add(new Dem1mFile($"{Root}{project}/TIFF/{head}x{x:00}y{y:00}_{project}.tif", box, project, year));
+            }
         }
-        try { return Parse(json); }
-        catch (JsonException e) { throw new SourceUnavailableException(url, false, "TNM Access answer is not JSON: " + e.Message, e); }
+        return [.. found.OrderByDescending(f => f.Year).ThenBy(f => f.Url, StringComparer.Ordinal)];
     }
 
-    /// <summary>The GeoTIFF items of a TNM Access products answer.</summary>
-    public static IReadOnlyList<Dem1mFile> Parse(string json)
+    /// <summary>A survey's zone may reach past its own 6 degrees, so the neighbours are looked at too.</summary>
+    private IEnumerable<(int Zone, int X, int Y)> Squares(LatLonBox b)
     {
-        using var doc = JsonDocument.Parse(json);
-        var list = new List<Dem1mFile>();
-        if (!doc.RootElement.TryGetProperty("items", out var items) || items.ValueKind != JsonValueKind.Array) return list;
-        foreach (var it in items.EnumerateArray())
+        if (!InReach(b)) yield break;
+        double south = Math.Max(b.LatMin, 23), north = Math.Min(b.LatMax, 51), west = Math.Max(b.LonMin, -126), east = Math.Min(b.LonMax, -65);
+        for (int zone = Math.Max(9, (int)Math.Floor((west + 180) / 6)); zone <= Math.Min(20, (int)Math.Floor((east + 180) / 6) + 2); zone++)
         {
-            if (!it.TryGetProperty("downloadURL", out var u) || u.GetString() is not { } url) continue;
-            if (!url.EndsWith(".tif", StringComparison.OrdinalIgnoreCase) || !url.StartsWith("https://prd-tnm.s3.amazonaws.com/", StringComparison.OrdinalIgnoreCase)) continue;
-            if (!it.TryGetProperty("boundingBox", out var bb)) continue;
-            var box = new LatLonBox(bb.GetProperty("minY").GetDouble(), bb.GetProperty("maxY").GetDouble(), bb.GetProperty("minX").GetDouble(), bb.GetProperty("maxX").GetDouble());
-            DateTime date = DateTime.MinValue;
-            if (it.TryGetProperty("publicationDate", out var pd) && pd.GetString() is { } ds)
-                DateTime.TryParse(ds, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out date);
-            string title = it.TryGetProperty("title", out var t) ? t.GetString() ?? "" : "";
-            list.Add(new Dem1mFile(url, box, date, title));
+            var utm = Utm(zone);
+            double w = double.MaxValue, e = double.MinValue, s = double.MaxValue, n = double.MinValue;
+            foreach (double lat in (double[])[south, (south + north) / 2, north])
+                foreach (double lon in (double[])[west, (west + east) / 2, east])
+                {
+                    // Far from its meridian the projection is no use, and no tile is there.
+                    var (x, y) = utm.Forward(lat, Math.Clamp(lon, utm.CentralMeridianDeg - 8, utm.CentralMeridianDeg + 8));
+                    (w, e, s, n) = (Math.Min(w, x), Math.Max(e, x), Math.Min(s, y), Math.Max(n, y));
+                }
+            for (int y = (int)Math.Floor((s - SlackM) / SquareM) + 1; y <= (int)Math.Floor((n + SlackM) / SquareM) + 1; y++)
+                for (int x = Math.Max(0, (int)Math.Floor((w - SlackM) / SquareM)); x <= (int)Math.Floor((e + SlackM) / SquareM); x++)
+                    if (_squares.ContainsKey(Key(zone, x, y))) yield return (zone, x, y);
         }
-        return list;
     }
 }
 
@@ -174,7 +162,7 @@ public sealed class TnmCatalogue
 /// ground position. A cell has data when any tile's coarsest overview of at most 32 m pixels has a valid height at
 /// the cell centre. Computed per 0.05 degree chunk with a margin wider than the feather, cached.
 /// </summary>
-public sealed class DemDataFeather(TnmCatalogue catalogue, Func<string, IRangeSource> open)
+public sealed class DemDataFeather(LidarTiles tiles, Func<string, IRangeSource> open)
 {
     public const int CellsPerDegree = 2400;
     public const int ChunkCells = 120;
@@ -245,7 +233,7 @@ public sealed class DemDataFeather(TnmCatalogue catalogue, Func<string, IRangeSo
         int row0 = ci * ChunkCells - Margin, col0 = cj * ChunkCells - Margin;
         double latS = (double)row0 / CellsPerDegree, latN = (double)(row0 + h) / CellsPerDegree;
         double lonW = (double)col0 / CellsPerDegree, lonE = (double)(col0 + w) / CellsPerDegree;
-        var files = await catalogue.FilesAsync(new LatLonBox(latS, latN, lonW, lonE), CancellationToken.None);
+        var files = tiles.Files(new LatLonBox(latS, latN, lonW, lonE));
         if (files.Count == 0) return [0f];
         var masks = await Task.WhenAll(files.Select(f => MaskAsync(f)));
         var data = new bool[w * h];
@@ -315,13 +303,18 @@ public sealed class DemDataFeather(TnmCatalogue catalogue, Func<string, IRangeSo
         int level = 0;
         for (int l = 1; l < cog.Levels.Count; l++)
             if (px * full.Width / cog.Levels[l].Width <= 32.0 + 1e-6) level = l;
-        var lv = cog.Levels[level];
-        using var scratch = new Scratch();
-        var raw = await cog.ReadWindowAsync(level, 0, 0, lv.Width, lv.Height, default, scratch);
-        var v = raw.As<float>();
-        var valid = new bool[lv.Width * lv.Height];
-        for (int i = 0; i < valid.Length; i++) valid[i] = Usgs3depPageBaker.IsHeight(v[i]);
-        return new TileMask(georef, tf, (double)lv.Width / full.Width, (double)lv.Height / full.Height, lv.Width, lv.Height, valid);
+        // The smallest overview of the older tiles is all nodata: then the next finer one says.
+        for (int tries = 0; ; tries++, level--)
+        {
+            var lv = cog.Levels[level];
+            using var scratch = new Scratch();
+            var raw = await cog.ReadWindowAsync(level, 0, 0, lv.Width, lv.Height, default, scratch);
+            var v = raw.As<float>();
+            var valid = new bool[lv.Width * lv.Height];
+            for (int i = 0; i < valid.Length; i++) valid[i] = Usgs3depPageBaker.IsHeight(v[i]);
+            if (valid.Contains(true) || level == 0 || tries == 1)
+                return new TileMask(georef, tf, (double)lv.Width / full.Width, (double)lv.Height / full.Height, lv.Width, lv.Height, valid);
+        }
     }
 }
 
@@ -332,14 +325,15 @@ public sealed class DemDataFeather(TnmCatalogue catalogue, Func<string, IRangeSo
 /// (older, 256 px), overviews /2../32, nodata -999999 (newer) or -3.4e38 (older). Page lat/lon (ITRF2014) go through
 /// the ITRF2014 to NAD83(2011) Helmert at the tile's publication date, as the aerials do.</para>
 /// <para><b>Sampling</b> as GLO-30: per tile, the on-demand overview rule with bilinear taps of (height x land, land,
-/// data), tiles summed (the 6 m overlaps of a project and the overlaps of two projects average).</para>
+/// data). The tiles of one survey are summed (their 6 m overlaps average); an older survey fills only what the newer ones
+/// leave open, and is not read where they leave nothing.</para>
 /// <para><b>Water.</b> Lidar DEMs flatten water to one exact value. A pixel whose four neighbours hold exactly its
 /// value and whose KSA height is below <see cref="SeaFlatMaxM"/> (the Starbase layer's flat_max_m) is sea-level
 /// water: the texel becomes water at <see cref="Glo30PageBaker.WaterMaxM"/> as in GLO-30. Flattened lakes above that
 /// stay land at their surface height (GLO-30 does the same).</para>
 /// <para><b>Heights</b> are NAVD88 + <see cref="NavdToKsa.OffsetM"/> per texel.</para>
 /// </summary>
-public sealed class Usgs3depPageBaker(TnmCatalogue catalogue, Func<string, IRangeSource> open)
+public sealed class Usgs3depPageBaker(LidarTiles tiles, Func<string, IRangeSource> open)
 {
     public const int MaxSub = 4;
     public const float SeaFlatMaxM = 0.6f;
@@ -347,8 +341,6 @@ public sealed class Usgs3depPageBaker(TnmCatalogue catalogue, Func<string, IRang
     public const int MaxTilesPerPage = 64;
 
     private readonly ConcurrentDictionary<string, Lazy<Task<CogFile?>>> _files = new();
-
-    public TnmCatalogue Catalogue { get; } = catalogue;
 
     public static bool IsHeight(float h) => float.IsFinite(h) && h > -1000f && h < 9000f;
 
@@ -364,18 +356,35 @@ public sealed class Usgs3depPageBaker(TnmCatalogue catalogue, Func<string, IRang
     public async Task<float[]?> AccumulateAsync(PageKey key, CancellationToken ct)
     {
         var box = PageFootprint.LatLonBounds(key);
-        var files = await Catalogue.FilesAsync(box, ct);
+        var files = tiles.Files(box);
         if (files.Count == 0 || files.Count > MaxTilesPerPage) return null;
         var page = PageMapping.ForPage(key);
         var c = CubeMap.DirectionToLatLon(CubeMap.FaceUvToCubePoint(key.Face, (key.X + 0.5) / key.PagesPerEdge, (key.Y + 0.5) / key.PagesPerEdge));
         double centreOffset = NavdToKsa.OffsetM(c.Item1, c.Item2);
-        var results = await Task.WhenAll(files.Select(f => TileAsync(page, f, centreOffset, ct)));
         float[]? acc = null;
-        foreach (var r in results)
+        foreach (var survey in files.GroupBy(f => f.Project))
         {
-            if (r == null) continue;
-            if (acc == null) { acc = r; continue; }
-            for (int i = 0; i < acc.Length; i++) acc[i] += r[i];
+            float[]? sum = null;
+            foreach (var r in await Task.WhenAll(survey.Select(f => TileAsync(page, f, centreOffset, ct))))
+            {
+                if (r == null) continue;
+                if (sum == null) { sum = r; continue; }
+                for (int i = 0; i < sum.Length; i++) sum[i] += r[i];
+            }
+            if (sum == null) continue;
+            if (acc == null) acc = sum;
+            else
+                for (int t = 0; t < acc.Length; t += 3)
+                {
+                    float left = 1f - Math.Min(1f, acc[t + 2]);
+                    if (left <= 0f) continue;
+                    acc[t] += left * sum[t];
+                    acc[t + 1] += left * sum[t + 1];
+                    acc[t + 2] += left * sum[t + 2];
+                }
+            bool full = true;
+            for (int t = 2; t < acc.Length && full; t += 3) full = acc[t] >= 0.999f;
+            if (full) break;
         }
         if (acc == null) return null;
         // NAVD88 to KSA per texel: hl += offset x land.
@@ -471,38 +480,50 @@ public sealed class Usgs3depLayer : IOnDemandLayer
     private const int OwnVersion = 1;
 
     private readonly IHeightCoverageRule _rule;
-    private readonly TnmCatalogue _catalogue;
+    private readonly LidarTiles? _tiles;
     private readonly ConditionalWeakTable<IBakeContext, Usgs3depPageBaker> _bakers = new();
     private readonly ConditionalWeakTable<IBakeContext, DemDataFeather> _feathers = new();
 
-    public Usgs3depLayer(TnmCatalogue? catalogue = null, IHeightCoverageRule? rule = null)
+    /// <param name="tiles">Null = the list in the mod.</param>
+    public Usgs3depLayer(LidarTiles? tiles = null, IHeightCoverageRule? rule = null)
     {
-        _catalogue = catalogue ?? new TnmCatalogue();
+        _tiles = tiles;
         _rule = rule ?? new WaterCoverageRule();
     }
+
+    private LidarTiles Tiles => _tiles ?? LidarTiles.Shipped;
 
     public string Name => LayerName;
     public string CacheGroup => Glo30Layer.Group;
     public int MinLevel => DefaultMinLevel;
     public int MaxLevel => DefaultMaxLevel;
     public int Priority => DefaultPriority;
-    public int BakeVersion => Recipe.Version(Recipe.Heights, OwnVersion * 100 + _rule.Version);
-    public int CodeVersion => Recipe.Heights;
+    public int BakeVersion => Recipe.Version(Recipe.Lidar, OwnVersion * 100 + _rule.Version);
+    public int CodeVersion => Recipe.Lidar;
 
-    public string Attribution => "USGS 3D Elevation Program (3DEP) 1 m DEMs, public domain, via The National Map";
+    public string Attribution => "USGS 3D Elevation Program (3DEP) 1 m DEMs, public domain";
 
-    public bool MayCover(PageKey key) => key.Level >= MinLevel && key.Level <= MaxLevel && TnmCatalogue.MayCover(PageFootprint.LatLonBounds(key));
+    /// <summary>The same few hundred pages are asked about several times a second, some of it on the game's main thread.</summary>
+    private readonly ConcurrentDictionary<ulong, bool> _may = new();
+
+    public bool MayCover(PageKey key)
+    {
+        if (key.Level < MinLevel || key.Level > MaxLevel) return false;
+        if (_may.TryGetValue(key.Value, out bool may)) return may;
+        if (_may.Count > 20_000) _may.Clear();
+        return _may[key.Value] = (key.Level == MinLevel || MayCover(key.Parent)) && Tiles.Any(PageFootprint.LatLonBounds(key));
+    }
 
     public async Task<BakedPage?> BakeAsync(PageKey key, IBakeContext context, CancellationToken ct)
     {
         if (!MayCover(key)) return null;
-        var baker = _bakers.GetValue(context, c => new Usgs3depPageBaker(_catalogue, c.Open));
+        var baker = _bakers.GetValue(context, c => new Usgs3depPageBaker(Tiles, c.Open));
         var acc = await baker.AccumulateAsync(key, ct);
         if (acc == null) return null;
         var water = await _rule.PageFactorAsync(key, context.Open, ct);
         if (water == null) return null;
         var factor = (float[])water.Clone();   // the rule may hand out a shared array
-        var feather = _feathers.GetValue(context, c => new DemDataFeather(_catalogue, c.Open));
+        var feather = _feathers.GetValue(context, c => new DemDataFeather(Tiles, c.Open));
         var (lat, lon) = GroundFields.LatLon(key, 1);
         var edge = await feather.SampleAsync(lat, lon, ct);
         for (int i = 0; i < factor.Length; i++) factor[i] *= edge[i];

@@ -16,6 +16,10 @@
     <InternalsVisibleTo Include="EarthStream.Bake.Tests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Heights\lidar_tiles.txt.gz" LogicalName="lidar_tiles.txt.gz" />
+  </ItemGroup>
+
   <!-- The fingerprints behind Recipe.cs: every source file that could decide what a bake looks like, without its comments and spacing. -->
   <UsingTask TaskName="WriteRecipe" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
     <ParameterGroup>

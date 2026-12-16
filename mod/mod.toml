@@ -312,6 +312,6 @@ onDemandHeights = true
 onDemandHeightsGuardM = 2000
 onDemandHeightsGuardAltitudeM = 1000
 # With onDemandHeights: USGS 3DEP 1 m lidar heights (bare earth, public domain) at L11..L15 over GLO-30 in the
-# contiguous US, where published, found through The National Map. Blends into GLO-30 over 250 m at the lidar's edge;
-# the Starbase hand-baked heights still win inside their coverage. Off by default.
-onDemandHeights3dep = false
+# contiguous US, where published, found through the list of tiles that ships with the mod. Blends into GLO-30 over 250 m at the lidar's edge;
+# the Starbase hand-baked heights still win inside their coverage.
+onDemandHeights3dep = true

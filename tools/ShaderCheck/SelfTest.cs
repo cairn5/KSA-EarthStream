@@ -436,14 +436,14 @@ internal static class SelfTest
         Check(warnings.Count == 2 && bad.DebugMode == DebugMode.Off && bad.DebugOpacity == 1f,
             "bad config values keep defaults and are reported (unknown mode, unknown key; opacity clamped)");
 
-        // Section 10.9: both new sources ship off; the keys parse; a bad source keeps WorldCover with a warning.
+        // Section 10.9: s2Source ships as WorldCover, the lidar ships on; the keys parse; a bad source keeps WorldCover with a warning.
         warnings.Clear();
-        EarthStreamConfig sources = EarthStreamConfig.Parse("[EarthStream]\ns2Source = \"earthindex\"\nonDemandHeights3dep = true\n", warnings);
+        EarthStreamConfig sources = EarthStreamConfig.Parse("[EarthStream]\ns2Source = \"earthindex\"\nonDemandHeights3dep = false\n", warnings);
         EarthStreamConfig badSource = EarthStreamConfig.Parse("[EarthStream]\ns2Source = \"landsat\"\n", warnings);
-        Check(config.S2Source == Sentinel2Source.WorldCover && !config.OnDemandHeights3dep
-              && sources.S2Source == Sentinel2Source.EarthIndex && sources.OnDemandHeights3dep
+        Check(config.S2Source == Sentinel2Source.WorldCover && config.OnDemandHeights3dep
+              && sources.S2Source == Sentinel2Source.EarthIndex && !sources.OnDemandHeights3dep
               && badSource.S2Source == Sentinel2Source.WorldCover && warnings.Count == 1,
-            $"10.9 source keys: mod.toml ships s2Source {config.S2Source}, onDemandHeights3dep {config.OnDemandHeights3dep}; \"earthindex\" and true parse; a bad source warns ({warnings.Count})");
+            $"10.9 source keys: mod.toml ships s2Source {config.S2Source}, onDemandHeights3dep {config.OnDemandHeights3dep}; \"earthindex\" and false parse; a bad source warns ({warnings.Count})");
 
         bool shipped = config.Variant == ShaderVariant.Streaming && config.Streaming
                        && config.PyramidPath == Path.Combine(@"D:\KSAData", "pyramid_blend3") && config.PoolPages == 1024;

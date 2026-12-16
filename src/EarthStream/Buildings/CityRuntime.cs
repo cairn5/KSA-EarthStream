@@ -82,6 +82,8 @@ internal static class CityRuntime
         public bool Far;                      // the plain version is enough at this distance
         public float? Light;                  // NASA's light here, 0..1
         public long NotBefore;
+        public bool Grounded;                 // the ground under it has come (once true, it stays)
+        public Task? Fetch;                   // its map tile, fetched while the ground is on its way
         public int Waited;                    // cars: turns without the ground photo
     }
 
@@ -361,6 +363,19 @@ internal static class CityRuntime
         }
     }
 
+    /// <summary>Buildings stand on the ground of the moment they are made: no new ones while it is still on its way under them.</summary>
+    private static bool GroundHasCome(Block b)
+    {
+        double size = b.Key.Quarter < 0 ? 0.45 : 0.22; // from the middle nearly to the corners, in tiles
+        var (x, y) = CityGrid.Position(b.Centre.Lat, b.Centre.Lon);
+        for (int i = 0; i < 5; i++)
+        {
+            LatLon at = i == 4 ? b.Centre : CityGrid.At(x + ((i & 1) == 0 ? -size : size), y + (i < 2 ? -size : size));
+            if (!Heights.OnDemandHeights.Settled(SurfaceFrame.DirCcf(at.Lat, at.Lon))) return false;
+        }
+        return true;
+    }
+
     private static long Later(TimeSpan t) => Stopwatch.GetTimestamp() + (long)(t.TotalSeconds * Stopwatch.Frequency);
 
     /// <summary>Takes finished meshes and starts new builds, nearest for their range first.</summary>
@@ -441,6 +456,26 @@ internal static class CityRuntime
             if (building >= MaxBuilds) break;
             if (!b.Wanted) continue;
             if ((b.Shown != null && !b.Stale) || b.Coming != null || b.Built != null || b.Task != null || b.Empty || b.NotBefore > now) continue;
+            if (!b.Grounded && !(b.Grounded = GroundHasCome(b)))
+            {
+                if (b.Fetch == null && _order.Count(o => o.Fetch is { IsCompleted: false }) < MaxBuilds)
+                {
+                    OnDemandCache cache = OnDemandRuntime.Cache!;
+                    Key key = b.Key;
+                    b.Fetch = BakeThreads.Shared.Front.Run(async () =>
+                    {
+                        try
+                        {
+                            await _tiles!.BuildingsAsync(key.X, key.Y, url => cache.OpenSource(MapTiles.CacheGroup, url), CancellationToken.None);
+                        }
+                        catch (Exception)
+                        {
+                            // The build that follows asks again, and says what is wrong.
+                        }
+                    });
+                }
+                continue;
+            }
             b.Task = PropKinds.Is(b.Key.Quarter) ? StartProps(body, b.Key, b.Centre, _pads, b.Far) : Start(body, b.Key, b.Centre, _pads, b.Far);
             building++;
         }

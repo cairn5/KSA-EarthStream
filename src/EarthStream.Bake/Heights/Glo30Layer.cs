@@ -98,7 +98,7 @@ public sealed class Glo30Layer : IOnDemandLayer
     private int OwnVersion => (BareEarth ? 3 : 1) + (SeaBed && WaterRule.DefaultStock != null ? 4 : 0);
 
     /// <summary>Both height layers, for <see cref="Cache.OnDemandCacheOptions.OtherLayers"/>.</summary>
-    public static IReadOnlyList<Cache.CacheLayer> CacheLayers => [new(LayerName, Group, Recipe.Heights), new(Usgs3depLayer.LayerName, Group, Recipe.Heights)];
+    public static IReadOnlyList<Cache.CacheLayer> CacheLayers => [new(LayerName, Group, Recipe.Heights), new(Usgs3depLayer.LayerName, Group, Recipe.Lidar)];
 
     private readonly IHeightCoverageRule _rule;
     private readonly ConditionalWeakTable<IBakeContext, Glo30PageBaker> _bakers = new();

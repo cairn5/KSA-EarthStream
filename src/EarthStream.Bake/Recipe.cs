@@ -15,12 +15,13 @@ public static partial class Recipe
     /// <para>16 Dec: photos of five European countries, where there were none (24 pages of six places in the US and New Zealand identical).</para>
     /// <para>16 Dec: borrowed work arrays (<see cref="Scratch"/>) and map tiles in flat arrays (66 pages of eight layers, 5 of them without data, and
     /// 20 city tiles of five cities identical; the US lidar heights, off by default, could not be fetched that day).</para>
+    /// <para>16 Dec: the US lidar has a number of its own, apart from the 30 m heights (8 pages of those, L5 to L11, identical).</para>
     /// </summary>
     private static readonly Dictionary<int, int> SameAs = new()
     {
         [1819016859] = 1005369299, [323175961] = 248882271, [2088263705] = 1576895132, [255161814] = 248882271,
         [2029899093] = 1005369299, [1901472980] = 248882271, [511361323] = 505411730, [1431767771] = 1586751499,
-        [1976114700] = 145632535, [1193487731] = 1576895132, [1861680787] = 1214208608, [1534892293] = 1479347873,
+        [1976114700] = 145632535, [1193487731] = 1576895132, [1861680787] = 1214208608, [1534892293] = 1479347873, [470243513] = 1214208608,
     };
 
     private static readonly string[] Page = ["Bake/Bake/", "Bake/Geo/", "Bake/Tiff/", "Core/CubeMap", "Core/PageGeometry", "Core/PageKey", "Core/PageLayout", "Core/Packs/PackFormat"];
@@ -33,7 +34,9 @@ public static partial class Recipe
     internal static readonly int StreetLights = Of([.. Page, .. Map, "Bake/Layers/RoadLayer", "Bake/Layers/StreetLightLayer"]);
     internal static readonly int TownLights = Of([.. Page, .. Map, "Bake/Layers/StreetLightLayer", "Bake/Layers/TownLightLayer"]);
     internal static readonly int Vegetation = Of([.. Page, .. Ground, "Bake/Layers/VegetationLayer", "Bake/Layers/Canopy"]);
-    internal static readonly int Heights = Of([.. Page, "Bake/Heights/", "Core/Heights/DryLandRule", "Core/Heights/HeightCodec", "Core/Heights/HeightSampling"]);
+    private static readonly string[] Height = [.. Page, "Bake/Heights/BareGround", "Bake/Heights/Glo30", "Core/Heights/DryLandRule", "Core/Heights/HeightCodec", "Core/Heights/HeightSampling"];
+    internal static readonly int Heights = Of(Height);
+    internal static readonly int Lidar = Of([.. Height, .. Ground, "Bake/Heights/"]);
     internal static readonly int Cities = Of([.. Map, "Bake/Maps/CityTiles", "Bake/Maps/CityFile", "Core/Buildings/Polygons", "Core/Buildings/CityBuilding", "Core/CubeMap"]);
 
     /// <summary>The version of something with settings of its own: <paramref name="variant"/> tells those apart.</summary>

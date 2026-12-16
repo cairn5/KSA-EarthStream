@@ -111,7 +111,7 @@ public static class KeptBakeTests
     {
         Assert.Throws<ArgumentException>(() => Recipe.Of("Bake/NoSuchFile"));
         Assert.Equal(Recipe.Of("Bake/Maps/PmTiles", "Core/CubeMap"), Recipe.Of("Core/CubeMap", "Bake/Maps/PmTiles"));
-        int[] all = [Recipe.Sentinel2, Recipe.Aerial, Recipe.Roads, Recipe.StreetLights, Recipe.TownLights, Recipe.Vegetation, Recipe.Heights, Recipe.Cities];
+        int[] all = [Recipe.Sentinel2, Recipe.Aerial, Recipe.Roads, Recipe.StreetLights, Recipe.TownLights, Recipe.Vegetation, Recipe.Heights, Recipe.Lidar, Recipe.Cities];
         Assert.Equal(all.Length, all.Distinct().Count());
         Assert.True(all.All(v => v >= 0 && Recipe.Version(v, 1) != Recipe.Version(v, 2) && Recipe.Version(v, 1) >= 0));
     }

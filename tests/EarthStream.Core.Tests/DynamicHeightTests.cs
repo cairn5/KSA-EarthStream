@@ -270,4 +270,54 @@ public static class DynamicHeightTests
             Assert.True(threw, $"'{bad}' is refused");
         }
     }
+
+    /// <summary>A tile made from the one before it is the tile made from nothing, whatever was published or moved in between.</summary>
+    [Test]
+    public static void ATileMadeFromTheLastOneIsTheSame()
+    {
+        static (double, double) Ground(PageKey key, int salt, Vec3d d) => (500 + 40 * key.Level + salt + 30 * Math.Sin(d.X * 9000) * Math.Cos(d.Y * 7000), (key.X + key.Y + salt) % 5 == 0 ? 0.4 : 1);
+        var coarse = new DynamicHeightLayer("ondemand_glo30", 5, 11, 50, k => HeightTestFixtures.Page(k, d => Ground(k, 0, d)));
+        var fine = new DynamicHeightLayer("ondemand_3dep", 11, 15, 60, k => HeightTestFixtures.Page(k, d => Ground(k, 3, d)));
+        var set = HeightLayerSet.Open([], [coarse, fine]);
+        var composer = new ClipmapComposer(set, new HeightPageStore(set));
+        var rng = new Random(5);
+        double u = 0.3, v = 0.4;
+        var last = new ComposedTile?[16];
+        var waiting = Enumerable.Range(0, 16).Select(_ => new List<PageKey>()).ToArray();
+        byte[] made = new byte[ClipmapLayout.TileBytes], full = new byte[ClipmapLayout.TileBytes];
+        int copied = 0;
+        for (int step = 0; step < 14; step++)
+        {
+            var published = new List<PageKey>();
+            foreach (var (layer, level) in new[] { (coarse, 9), (coarse, 11), (fine, 11), (fine, 12), (fine, 13), (fine, 14) })
+                for (int i = 0; i < 3; i++)
+                    published.AddRange(layer.Publish([PageKey.FromFaceUv(2, u + (rng.NextDouble() - 0.5) * 3 / (1 << level), v + (rng.NextDouble() - 0.5) * 3 / (1 << level), level)]));
+            foreach (int level in new[] { 11, 13, 14 })
+            {
+                waiting[level].AddRange(published);
+                int ox = ClipmapWindows.SnapOrigin(HeightLevelMath.TexelCoord(u, level)), oy = ClipmapWindows.SnapOrigin(HeightLevelMath.TexelCoord(v, level));
+                bool a = composer.ComposeTile(level, 2, ox, oy, made, false, last[level], waiting[level]);
+                bool b = composer.ComposeTile(level, 2, ox, oy, full, false);
+                Assert.True(made.AsSpan().SequenceEqual(full), $"step {step}, L{level}");
+                Assert.True(a || !b, "covered");
+                if (last[level] is { } before && Math.Abs(before.OriginX - ox) < 1024) copied++;
+                last[level] = new ComposedTile(ox, oy, a, [.. made]);
+                waiting[level].Clear();
+            }
+            u += (rng.NextDouble() - 0.3) * 1.5 / (1 << 13);
+            v += (rng.NextDouble() - 0.3) * 1.5 / (1 << 13);
+        }
+        Assert.True(copied > 20, $"{copied} tiles overlapped their last");
+    }
+
+    [Test]
+    public static void APageTouchesOnlyTheWindowsItLiesIn()
+    {
+        var page = new PageKey(2, 12, 1000, 1000); // L14: texels 960,000 to 960,960 each way
+        Assert.True(ClipmapWindows.Touches(page, 2, 14, 960_900, 960_900, 961_924, 961_924));
+        Assert.False(ClipmapWindows.Touches(page, 2, 14, 961_000, 960_000, 962_024, 961_024), "beside it");
+        Assert.False(ClipmapWindows.Touches(page, 2, 11, 0, 0, 1 << 20, 1 << 20), "a finer page is not in a coarser window");
+        Assert.False(ClipmapWindows.Touches(page, 3, 14, 960_000, 960_000, 961_024, 961_024), "another face");
+        Assert.True(ClipmapWindows.Touches(page, 3, 14, -100, 500, 924, 1524), "a window over the edge may show it");
+    }
 }

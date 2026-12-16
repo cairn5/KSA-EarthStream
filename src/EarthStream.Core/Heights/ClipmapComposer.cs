@@ -23,7 +23,10 @@ public sealed class ClipmapComposer
     /// (originX + i, originY + j) of <paramref name="level"/> on <paramref name="face"/>. <paramref name="pinnedOnly"/>
     /// reads pinned pages only and never does IO. False: no coverage anywhere in the window (do not upload).
     /// </summary>
-    public bool ComposeTile(int level, int face, int originX, int originY, Span<byte> dstRgba, bool pinnedOnly)
+    /// <param name="old">The tile as it was composed before, of this level and face: where the two overlap and no page of
+    /// <paramref name="changed"/> lies, it is copied. Reading and mixing the pages is what takes the time.</param>
+    /// <param name="changed">Pages published or taken back since <paramref name="old"/> was begun.</param>
+    public bool ComposeTile(int level, int face, int originX, int originY, Span<byte> dstRgba, bool pinnedOnly, ComposedTile? old = null, IReadOnlyCollection<PageKey>? changed = null)
     {
         const int size = ClipmapLayout.TileSize, payload = PageLayout.PayloadSize;
         if (dstRgba.Length < ClipmapLayout.TileBytes) throw new ArgumentException($"tile must be {ClipmapLayout.TileBytes} bytes", nameof(dstRgba));
@@ -42,6 +45,14 @@ public sealed class ClipmapComposer
         {
             int i0 = (int)Math.Max(0, px * payload - originX), i1 = (int)Math.Min(size, (px + 1) * payload - originX);
             int j0 = (int)Math.Max(0, py * payload - originY), j1 = (int)Math.Min(size, (py + 1) * payload - originY);
+            if (old != null && originX + i0 >= old.OriginX && originX + i1 <= old.OriginX + size && originY + j0 >= old.OriginY && originY + j1 <= old.OriginY + size
+                && changed?.Any(k => ClipmapWindows.Touches(k, face, level, originX + i0, originY + j0, originX + i1, originY + j1)) != true)
+            {
+                for (int j = j0; j < j1; j++)
+                    old.Rgba.AsSpan(((originY + j - old.OriginY) * size + originX + i0 - old.OriginX) * 4, (i1 - i0) * 4).CopyTo(dst[((j * size + i0) * 4)..]);
+                any |= old.Covered;
+                continue;
+            }
             bool inFace = px >= 0 && py >= 0 && px * payload < faceTexels && py * payload < faceTexels;
             if (inFace && _layers.HasDynamic)
             {
@@ -209,3 +220,6 @@ public sealed class ClipmapComposer
         return HeightCodec.CoverageCode(code) != 0;
     }
 }
+
+/// <summary>A composed tile kept to make the next one from.</summary>
+public sealed record ComposedTile(int OriginX, int OriginY, bool Covered, byte[] Rgba);

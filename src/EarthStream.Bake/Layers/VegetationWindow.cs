@@ -48,8 +48,9 @@ public static class VegetationWindow
     /// when given. Also returns the pages that were present. Thread-safe (the page cache is).
     /// </summary>
     /// <param name="bare">Missing pages for which this is true get "no plants here" rather than the game's own.</param>
+    /// <param name="hold">Pages for which this is true get "no plants here" although they are in the cache, and are not in the returned set.</param>
     public static (ClutterMask Mask, HashSet<PageKey> Present) Compose(PageCache cache, VegetationWindowPlan plan, byte[]? pixels = null, string layer = VegetationLayer.LayerName,
-        int? bakeVersion = null, Func<PageKey, bool>? bare = null, CancellationToken ct = default)
+        int? bakeVersion = null, Func<PageKey, bool>? bare = null, Func<PageKey, bool>? hold = null, CancellationToken ct = default)
     {
         int made = bakeVersion ?? VegetationLayer.Version;
         const int Payload = PageLayout.PayloadSize, Gutter = PageLayout.Gutter, Size = PageLayout.PageSize;
@@ -62,9 +63,11 @@ public static class VegetationWindow
         foreach (var key in plan.Keys())
         {
             ct.ThrowIfCancellationRequested();
-            if (cache.TryGet(layer, key, made, out var page) != PageCacheStatus.Hit)
+            bool held = hold?.Invoke(key) == true;
+            CachedPage page = default;
+            if (held || cache.TryGet(layer, key, made, out page) != PageCacheStatus.Hit)
             {
-                if (bare?.Invoke(key) != true) continue;
+                if (!held && bare?.Invoke(key) != true) continue;
                 int left = (key.X - plan.PageX0) * Payload, top = (key.Y - plan.PageY0) * Payload;
                 for (int j = 0; j < Payload; j++)
                 {
