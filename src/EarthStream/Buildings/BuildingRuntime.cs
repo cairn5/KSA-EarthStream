@@ -443,8 +443,7 @@ internal sealed class BuildingRuntime
         if (main && plate != PlateVisible)
         {
             PlateVisible = plate;
-            Heights.HeightRuntime.MarkHeaderDirty();
-            Log.Info($"Buildings: LC-39A deck visible and terrain cut enabled: {plate}.");
+            Log.Info($"Buildings: LC-39A deck visible: {plate}.");
         }
     }
 

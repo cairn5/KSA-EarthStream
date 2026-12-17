@@ -26,14 +26,16 @@ internal sealed class HeightGpu : IDisposable
 
     private const VkFormat AtlasFormat = VkFormat.R8G8B8A8UNorm;
     private const long HeaderStagingOffset = (long)TilesPerFrame * ClipmapLayout.TileBytes;
-    private const long StagingBytes = HeaderStagingOffset + ClipmapLayout.HeaderRowBytes;
+    private const long SurveyOffset = HeaderStagingOffset + ClipmapLayout.HeaderRowBytes;
+    private const long StagingBytes = SurveyOffset + CapeRelief.Width * CapeRelief.Width * 4;
+    private bool _surveyUploaded;
 
     private readonly GpuTextureSystem _textures;
     private readonly SimpleVkTexture _atlas;
     private readonly BufferEx?[] _staging;
     private readonly MappedMemory[] _stagingMemory;
     private readonly StagingRelease _stagingRelease;
-    private readonly VkBufferImageCopy[] _regions = new VkBufferImageCopy[TilesPerFrame + 1];
+    private readonly VkBufferImageCopy[] _regions = new VkBufferImageCopy[TilesPerFrame + 2];
     private bool _cleared;
     private bool _disposed;
 
@@ -142,6 +144,13 @@ internal sealed class HeightGpu : IDisposable
         {
             (int x, int y) = ClipmapLayout.TileOrigin(ClipmapLayout.HeaderTile);
             _regions[count++] = Region(HeaderStagingOffset, x, y, ClipmapLayout.TileSize, 1);
+            if (!_surveyUploaded && (HeaderStaging(frameIndex)[5] & ClipmapLayout.FlagCapeSurvey) != 0)
+            {
+                CapeRelief.WriteSurvey(_stagingMemory[frameIndex].AsSpan()[(int)SurveyOffset..], OnDemandHeights.CapeDatum);
+                _regions[count++] = Region(SurveyOffset, x, y + 1, CapeRelief.Width, CapeRelief.Width);
+                _surveyUploaded = true;
+                Log.Info("Heights: LC-39A 1 m bare-earth survey uploaded independently of camera windows.");
+            }
             HeadersUploaded++;
         }
         if (count > 0)

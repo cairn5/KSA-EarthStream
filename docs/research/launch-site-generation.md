@@ -10,9 +10,9 @@ Start with LC-39A. Reuse the same layer contracts at Starbase, keeping a separat
 
 ## Build the plate
 
-- **Geometry.** Maintain one set of breaklines for the level deck, trench lips, ramp, retaining walls and terrain cut. Fit slopes to accepted survey samples. Share the perimeter and elevation between the terrain seam and the custom mesh. Validate spawn, collision and rendered deck heights independently. Keep launch clearance, roads, shorelines and structural edges under explicit geometric control.
+- **Geometry.** Use measured bare-earth elevations for the mound, trench and ramp. Fit the model to those elevations. Keep bridge support separate from terrain. Validate spawn, collision and rendered deck heights independently. Keep launch clearance, roads, shorelines and structural edges under explicit geometric control.
 - **Layout**. Use the current OpenStreetMap pad boundary, nearby structures, rails and retaining wall alongside the surveyed geometry. Separate mapped edges from inferred lane and pavement detail. Keep both grids north-up. The 1,024 m square facility plate is centred 64 m south of the LC-39A marker to cover the integration hangar. The separate raised pad texture is centred 6.5 m west of the marker.
-- **Ground**. Generate a new albedo across the entire compound including its perimeter road, tank farms, drainage, eastern works and integration area. Use the July 2025 NAIP aerial for facility materials and the December 2026 map extract for layout. The separate close-up deck workflow uses Sentinel and NOAA. Omit buildings, vehicles and lighting baked into the source photographs. Keep the geometry and terrain cut independent of the generated image.
+- **Ground**. Generate a new albedo across the entire compound including its perimeter road, tank farms, drainage, eastern works and integration area. Use the July 2025 NAIP aerial for facility materials and the December 2026 map extract for layout. The separate close-up deck workflow uses Sentinel and NOAA. Omit buildings, vehicles and lighting baked into the source photographs. Keep surveyed heights independent of the generated image.
 - **Output**. Follow the [local generation instructions](../../tools/buildings/sitegen/README.md) for the full facility preview at 1 m per pixel. Reserve the 1024 by 1168 atlas slot for the raised pad alone. Preserve the current procedural bake during evaluation. Distribute derived assets only after checking source rights.
 
 ## Acceptance checks
@@ -28,3 +28,12 @@ The prior SD 1.5 masked smoke test is independent of the whole-plate workflow. [
 ## LC-39A elevation evidence
 
 The [USGS point cloud](https://www.sciencebase.gov/catalog/item/63402403d34e342aee073860) carries the 2018 Florida project name. GPS times on 106,797 cached returns within 60 Web Mercator units of the marker span 2019-01-06 20:12:38 to 20:12:58 UTC. Use stable slopes as a baseline. Verify later construction separately. Keep generated displacement cosmetic.
+
+
+## Survey rendering at LC-39A
+
+`tools/buildings/lc39a_relief.py` projects the local USGS 3DEP bare-earth DEM onto a north-up 1023 by 1023 metre-sampled grid centred 64 m south of the marker. Row 447, column 511 is the launch point. The grid stores NAVD88 centimetres. Apply the same datum offset in the physics sampler and the GPU upload.
+
+When the full survey is published, the GPU reads a stationary copy below the header row of tile 11. Terrain uses the measured elevations through 480 m from the grid centre on each axis and blends into normal height streaming by 511 m. Old saves can withhold pages through the usual ground guard. The 16 by 32 m bridge has a separate level vehicle support at 14.1 game metres while the Cape prefab is detached. Plate visibility has no effect on elevation.
+
+The bare-earth model predates recent construction. Compare new mesh geometry to the survey at the edges and approach. Correct mismatched structures in the model, without excavating the terrain.

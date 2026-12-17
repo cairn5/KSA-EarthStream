@@ -11,7 +11,7 @@ from scipy.ndimage import map_coordinates
 
 def extract(dem, output):
     lon, lat = -80.60412690984597, 28.60829876577433
-    north, east = np.mgrid[240:-241:-1, -240:241]
+    north, east = np.mgrid[447:-576:-1, -511:512]
     # KSA spherical tangent metres, north row first. Keep the original NAVD88 datum.
     phi = np.radians(lat)
     x, y = east/6371000, north/6371000

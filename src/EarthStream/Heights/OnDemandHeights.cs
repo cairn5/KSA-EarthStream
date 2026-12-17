@@ -64,7 +64,10 @@ internal static class OnDemandHeights
     private static Glo30Layer? _glo;
     /// <summary>Section 10.9: USGS 3DEP 1 m over GLO-30 in the US (onDemandHeights3dep); null when off.</summary>
     private static DynamicHeightLayer? _depLayer;
-    private static DynamicHeightLayer? _mound, _relief;
+    private static DynamicHeightLayer? _relief;
+    private static int _surveyPages;
+    internal static readonly double CapeDatum = NavdToKsa.OffsetM(28.608299, -80.604127);
+    internal static bool FullSurvey => _relief != null && _relief.PublishedCount == _surveyPages;
     internal static bool CapeActive => _relief != null && _relief.IsPublished(
         PageKey.FromDirection(PadGround.CapeDirection, _relief.MaxLevel));
     private static Usgs3depLayer? _dep;
@@ -91,7 +94,7 @@ internal static class OnDemandHeights
     public static DynamicHeightLayer? Layer => _layer;
 
     /// <summary>Every on-demand height layer for the set: GLO-30, and 3DEP when <c>onDemandHeights3dep</c> (empty when off).</summary>
-    public static IReadOnlyList<DynamicHeightLayer> Layers => _mound == null || _relief == null ? Streamed : [.. Streamed, _mound, _relief];
+    public static IReadOnlyList<DynamicHeightLayer> Layers => _relief == null ? Streamed : [.. Streamed, _relief];
     private static IReadOnlyList<DynamicHeightLayer> Streamed => _layer == null ? [] : _depLayer == null ? [_layer] : [_layer, _depLayer];
 
     private static IEnumerable<DynamicHeightLayer> Dynamics => Layers;
@@ -115,9 +118,8 @@ internal static class OnDemandHeights
         if (config.OnDemandHeights3dep)
         {
             _depLayer = new DynamicHeightLayer(Usgs3depLayer.LayerName, Usgs3depLayer.DefaultMinLevel, Usgs3depLayer.DefaultMaxLevel, Usgs3depLayer.DefaultPriority, _ => null);
-            // Keep the previous ground underneath for craft saved on the stock disc.
-            _relief = CapeRelief.Create(Usgs3depLayer.DefaultPriority + 1, NavdToKsa.OffsetM(28.608299, -80.604127));
-            _mound = PadGround.CapeMound(Usgs3depLayer.DefaultPriority - 1);
+            _relief = CapeRelief.Create(Usgs3depLayer.DefaultPriority + 1, CapeDatum);
+            _surveyPages = _relief.PublishedCount;
             _tiles = Task.Run(() => LidarTiles.Shipped);
             Log.Info($"Heights: USGS 3DEP 1 m on demand (contiguous US) L{_depLayer.MinLevel}..L{_depLayer.MaxLevel} priority {_depLayer.Priority}, over GLO-30, under the hand-baked layers.");
         }
@@ -258,13 +260,10 @@ internal static class OnDemandHeights
         if (dep != null && _depLayer != null)
         {
             int depVersion = dep.BakeVersion;
-            // A pre-relief save may still need the old levelled lidar. At attachment
-            // the Cape prefab may already be detached. The higher priority survey
-            // fully covers this legacy footprint during normal operation.
+            // Preserve surveyed grade at the Cape even on the lower priority 3DEP path.
             var pads = body.BodyTemplate.Locations.Where(l => l.ShowGroundMarker && l.GetStaticObject() != null)
-                .Select(l => PadGround.At(new Vec3d(l.ForwardCcf.X, l.ForwardCcf.Y, l.ForwardCcf.Z).Normalized(), l.GetStaticObject()!.FootprintRadius)).ToList();
-            if (PadPosePatch.Detached)
-                pads.Add(PadGround.At(PadGround.CapeDirection, 108.3));
+                .Select(l => PadGround.At(new Vec3d(l.ForwardCcf.X, l.ForwardCcf.Y, l.ForwardCcf.Z).Normalized(), l.GetStaticObject()!.FootprintRadius))
+                .Where(p => (p.Dir - PadGround.CapeDirection).Length * CubeMap.EarthRadiusMeters > 30).ToList();
             _depLayer.Loader = key =>
             {
                 if (pages.TryGet(Usgs3depLayer.LayerName, key, depVersion, out CachedPage page) != PageCacheStatus.Hit)
@@ -529,15 +528,15 @@ internal static class OnDemandHeights
             {
                 if (layer != d.Name || !Near(key, guards, guard))
                     continue;
-                if (d.IsPublished(key) || ((d == _mound || d == _relief || _cache != null) && d.Loader(key) != null))
+                if (d.IsPublished(key) || ((d == _relief || _cache != null) && d.Loader(key) != null))
                     want.Add(key.Value);
                 else
                     missing++;
             }
             kept += want.Count;
             List<PageKey> remove = d.PublishedKeys().Where(k => !want.Contains(k)).Select(PageKey.FromValue).Where(k => Near(k, guards, guard)).ToList();
-            // Older saves may stand on stock ground. Reintroduce the mound through the normal guard.
-            if (d == _mound || d == _relief)
+            // Older saves may stand on stock ground. Reintroduce the survey through the normal guard.
+            if (d == _relief)
                 foreach (PageKey key in remove)
                     Pending.Add((d.Name, key));
             changed.AddRange(d.Replace(remove, want.Select(PageKey.FromValue)));

@@ -568,8 +568,7 @@ internal static class HeightRuntime
         {
             Armed = true,
             DebugTint = DebugTint,
-            CapeDeck = OnDemandHeights.CapeActive,
-            CapePlate = OnDemandHeights.CapeActive && Buildings.BuildingRuntime.PlateVisible,
+            CapeSurvey = OnDemandHeights.FullSurvey,
             MinLevel = layers.MinLevel,
             MaxLevel = layers.MaxLevel,
             WindowFace = _plan?.WindowFace ?? 0,
@@ -777,7 +776,7 @@ internal static class HeightRuntime
                 {
                     _lastCapeLevel = level;
                     loaded.Field.TrySample(PadGround.CapeDirection, out float height, out float coverage);
-                    Log.Info($"Heights: LC-39A CPU {height:F2} m coverage {coverage:F3}, finest GPU window {level}, "
+                    Log.Info($"Heights: LC-39A bare earth {height:F2} m coverage {coverage:F3}, finest GPU window {level}, "
                              + $"survey {OnDemandHeights.CapeActive}, plate {Buildings.BuildingRuntime.PlateVisible}.");
                 }
             }
@@ -972,6 +971,7 @@ internal static class HeightRuntime
         Buildings.BuildingRuntime.GroundChanged(pages);
         lock (WindowGate)
         {
+            _headerDirty = true;
             _publishEpoch++;
             foreach (PageKey key in pages)
                 Changed.Enqueue((_publishEpoch, key));

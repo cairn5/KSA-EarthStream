@@ -45,7 +45,7 @@ def texture(img, slot):
 
 def model(slot, far=False):
     grid = Path(__file__).resolve().parents[3] / "src/EarthStream.Core/Heights/CapeNavd88.bin.gz"
-    dem = np.frombuffer(gzip.decompress(grid.read_bytes()), '<i2').reshape(481, 481).astype(float)/100
+    dem = np.frombuffer(gzip.decompress(grid.read_bytes()), '<i2').reshape(1023, 1023)[207:688, 271:752].astype(float)/100
     mesh = MeshBuilder()
 
     def quad(points, facing, trim=None):

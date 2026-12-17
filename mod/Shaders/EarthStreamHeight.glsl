@@ -235,27 +235,30 @@ bool EsHeightApply(ProceduralModifierRenderData mod, ModifierCommonData commonDa
     float C, H;
     EshSample(planetModifierTextures[mod.intParam1], planetBiomeSampler, h, level, uvHi, uvLo, true, C, H);
 
-#if defined (TERRAIN)
-    // The CPU can have the embedded survey before a camera jump's first GPU tile.
-    // Do not let missing coverage expose stock ground through the level deck.
-    if ((h.flags & 8u) != 0u && h.face == 3)
+    // Fixed local 3DEP grid in the unused part of tile 11. The bridge is a
+    // separate mesh. No view, building visibility or LOD changes this terrain.
+    if ((h.flags & 16u) != 0u && h.face == 3)
     {
-        vec3 delta = (commonData.dir.direction - vec3(0.14332370, -0.86613548, 0.47881902)) * radius;
-        vec2 en = vec2(dot(delta, vec3(0.98658392, 0.16325490, 0.0)),
-                       dot(delta, vec3(-0.07816955, 0.47239515, 0.87791363)));
-        bool plate = (h.flags & 4u) != 0u;
-        vec2 inset = plate ? vec2(71.5,88.0) - abs(en + vec2(6.5,0.0))
-                           : vec2(20.0,16.0) - abs(en);
-        float blend = smoothstep(0.0,4.0,min(inset.x,inset.y));
-        if (blend > 0.0)
+        vec3 delta = (commonData.dir.direction - vec3(0.143323703, -0.866135475, 0.478819021)) * 6371000.0;
+        vec2 grid = vec2(dot(delta,vec3(0.98658392,0.16325490,0.0)),
+                         -dot(delta,vec3(-0.07816955,0.47239515,0.87791363))-64.0);
+        float edge = max(abs(grid.x),abs(grid.y));
+        if (edge < 511.0)
         {
-            // Compose coverage and premultiplied height, including the zero-coverage case.
-            float newCoverage = mix(C,1.0,blend);
-            H = mix(C*H,plate ? 0.6 : 14.1,blend)/newCoverage;
-            C = newCoverage;
+            vec2 at = grid + 511.0;
+            ivec2 cell = EshTileOrigin(ESH_HEADER_TILE) + ivec2(0,1) + min(ivec2(at),ivec2(1021));
+            vec2 f = fract(at);
+            float nw = EshDecode(EshBytes(planetModifierTextures[mod.intParam1],planetBiomeSampler,cell)).x;
+            float ne = EshDecode(EshBytes(planetModifierTextures[mod.intParam1],planetBiomeSampler,cell+ivec2(1,0))).x;
+            float sw = EshDecode(EshBytes(planetModifierTextures[mod.intParam1],planetBiomeSampler,cell+ivec2(0,1))).x;
+            float se = EshDecode(EshBytes(planetModifierTextures[mod.intParam1],planetBiomeSampler,cell+ivec2(1,1))).x;
+            float survey = mix(mix(nw,ne,f.x),mix(sw,se,f.x),f.y);
+            float weight = 1.0-smoothstep(480.0,511.0,edge);
+            float coverage = mix(C,1.0,weight);
+            H = mix(C*H,survey,weight)/max(coverage,1e-8);
+            C = coverage;
         }
     }
-#endif
     if (C <= 0.0)
         return false;
 #if defined (TERRAIN)

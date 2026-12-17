@@ -75,7 +75,20 @@ internal sealed class HeightModifier : ModifierReference
         try
         {
             double3 d = modData.Direction;
-            if (!field.TrySample(new Vec3d(d.X, d.Y, d.Z), out float h, out float c) || !(c > 0f) || !float.IsFinite(h))
+            var direction = new Vec3d(d.X, d.Y, d.Z);
+            if (CapeRelief.OnBridge(direction) && OnDemandHeights.CapeActive && PadPosePatch.Detached)
+            {
+                heightKm = (float)CapeRelief.DeckHeight;
+                gradient *= 0f;
+                return;
+            }
+            if (OnDemandHeights.FullSurvey && CapeRelief.TryInterior(direction, out double survey))
+            {
+                heightKm = (float)(survey + OnDemandHeights.CapeDatum);
+                gradient *= 0f;
+                return;
+            }
+            if (!field.TrySample(direction, out float h, out float c) || !(c > 0f) || !float.IsFinite(h))
                 return;
             c = MathF.Min(c, 1f);
             // At full coverage the stock height drops out altogether, so a NaN from an earlier modifier ends here.
