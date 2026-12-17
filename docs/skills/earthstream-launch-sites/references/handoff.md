@@ -2,7 +2,7 @@
 
 ## Starbase, floodlights and the water tower (17 December 2026, late)
 
-**Start here.** Starbase's launch site is made the way LC-39A was, with [the same steps](new-site.md). Flown on the test profile by day and night. Nothing of it is on the main profile yet.
+**Start here.** Starbase's launch site is made the way LC-39A was, with [the same steps](new-site.md). Flown on the test profile by day and night. **The main profile has it since 20:02 (90d270b)**, at Oliver's yes; no flight there yet.
 
 ### What is there
 
@@ -22,9 +22,13 @@ Night `D:/KSAData/screens/20261217-194440-smoke`, day `20261217-194740-smoke`. A
 
 Not seen: a rocket of 120 m in the lights (the beam reaches it by its angles), the site from orbit, KSAStarship's own tower and mount on the new pad, an old save with a craft on the stock pad (it would load up to 2 m above the ground), the factory 3 km inland, which is as it was.
 
-### To install
+### The install
 
-The DLL, `sitegen/*` (`site.esmat`, `plants.esmk`, `pads.json`), `buildings/lc39a`, `buildings/starbase_merged2` and `pyramid_h1/starbase_heights` belong together. All are staged in `D:/KSAData/work/sites-next`. Back up the live ones first. Oliver's yes is needed.
+The DLL, `sitegen/lc39a`, `sitegen/starbase`, `buildings/lc39a`, `buildings/starbase_merged2` and `pyramid_h1/starbase_heights` belong together, and went in together. The live copies under `D:/KSAData` were compared file by file with `D:/KSAData/work/sites-next`. No bake version changed, so the page cache stays.
+
+To go back, with the game closed: put `~/KSA-ModBackups/EarthStream-before-90d270b-20261217/EarthStream` back as the mod folder, put the four folders in `D:/KSAData/backups/before-90d270b-20261217` back in their places, and take `D:/KSAData/sitegen/starbase` away.
+
+The main profile has a newer KSAStarship (c9f8f03) than the test profile flew with, and its `pyramid_h1` also has the old local photo layers, which the test profile's did not.
 
 ## LC-39A finished, and a bake for any site (17 December 2026, night)
 
@@ -41,7 +45,7 @@ Asked by Oliver: no launch towers, no building site, pipes without steps, water 
 - **Resolution:** 12.5 cm a texel (25 before) in BC7, for the same 171 MB on the GPU.
 - **General:** `sitegen/sites/<name>.json` for the tools; the game draws the nearest `sitegen/*/site.esmat`.
 
-The new assets are staged in `D:/KSAData/work/sites-next` (its `raw` is a junction to `D:/KSAData/raw`: never delete through it). The live `D:/KSAData/sitegen/lc39a` and `D:/KSAData/buildings/lc39a` are untouched. This build needs the new `site.esmat` (version 3); without it LC-39A shows the streamed photo. **Install the DLL, the plate, the plants and the buildings together, after Oliver's yes.**
+The new assets are staged in `D:/KSAData/work/sites-next` (its `raw` is a junction to `D:/KSAData/raw`: never delete through it). They are live since 90d270b (above). This build needs the new `site.esmat` (version 3); without it LC-39A shows the streamed photo. **Install the DLL, the plate, the plants and the buildings together, after Oliver's yes.**
 
 ### The flights (18:16 to 18:57, test profile)
 
