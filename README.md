@@ -5,7 +5,7 @@ Real Earth for Kitten Space Agency: aerial photos, real terrain, buildings and n
 <table>
 <tr>
 <td><img src="docs/images/lc39a.jpg" alt="LC-39A from the air"></td>
-<td><img src="docs/images/city.jpg" alt="A city and its coast"></td>
+<td><img src="docs/images/cities.jpg" alt="Miami, New York, Paris, Houston and the Grand Canyon"></td>
 </tr>
 <tr>
 <td><img src="docs/images/launch.jpg" alt="A Starship launching over a coast"></td>
@@ -57,4 +57,4 @@ The full credits are shown in the "EarthStream on-demand" window in game.
 
 ## Licence
 
-No licence file is in the repository yet.
+MIT. See [LICENSE](LICENSE).
