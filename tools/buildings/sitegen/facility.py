@@ -12,7 +12,9 @@ import sys
 
 import numpy as np
 from PIL import Image
+import shapely
 from scipy import ndimage as ndi
+from shapely.geometry import LineString
 from shapely.ops import unary_union
 
 if __package__:
@@ -26,16 +28,56 @@ ROADS = {'footway': 2, 'track': 4, 'unclassified': 9}
 FEATHER_M = 14
 
 
-def surfaces(site):
+LINK_M, LINK_WIDTH = 120, 6
+
+
+def links(roads, pads, finished):
+    """Short roads where the finished works' own are not mapped: from every dead end and every pad to the nearest road, until
+    all of it hangs together. `roads` are (line, width)."""
+    from shapely.geometry import Point
+    from shapely.ops import nearest_points
+    ways = [line.buffer(width/2) for line, width in roads]
+    made = []
+
+    def join(start, others):
+        others = unary_union(others)
+        if others.is_empty or not 0 < start.distance(others) <= LINK_M:
+            return
+        a, b = nearest_points(start, others)
+        # A little into both, so that no seam is left.
+        dx, dy = (b.x-a.x)/a.distance(b), (b.y-a.y)/a.distance(b)
+        made.append(LineString([(a.x-3*dx, a.y-3*dy), (b.x+3*dx, b.y+3*dy)]).buffer(LINK_WIDTH/2))
+
+    for i, (line, _) in enumerate(roads):
+        for end in (Point(line.coords[0]), Point(line.coords[-1])):
+            rest = ways[:i]+ways[i+1:]
+            if finished.buffer(5).contains(end) and line.coords[0] != line.coords[-1] and end.distance(unary_union(rest+pads)) > 1:
+                join(end, rest+pads)
+    # What still stands alone goes to the nearest part of the main network, nearest first.
+    parts = list(shapely.get_parts(unary_union(ways+pads+made)))
+    main = max(parts, key=lambda p: p.area)
+    alone = [p for p in parts if p is not main and p.intersects(finished)]
+    while alone:
+        part = min(alone, key=lambda p: p.distance(main))
+        alone.remove(part)
+        join(part, [main])
+        main = unary_union([main, part, *made[-1:]])
+    return made
+
+
+def surfaces(site, pitch=1.0):
     """The mapped surface of every pixel. A finished area is grass with paving only round what stands in it."""
-    ids = np.full((site.size, site.size), UNMAPPED, np.uint8)
+    def mask(shape):
+        return site.mask(shape, pitch)
+
+    ids = np.full((round(site.size/pitch),)*2, UNMAPPED, np.uint8)
     works = site.config.get('finishedWays', {})
     compound = unary_union([site.polygon(way) for way in site.config['compoundWays']])
     finished = site.ways('finishedWays').buffer(works.get('marginM', 0)).intersection(compound)
     removed = set(site.config.get('removedWays', {}).get('ways', []))
-    inside = site.mask(finished)
+    inside = mask(finished)
     layers = [[] for _ in range(6)]
-    stands, pipes = [], []
+    stands, roads = [], []
     for way, (tags, points) in site.map.items():
         poly = site.polygon(way)
         near = not finished.is_empty and len(points) and unary_union([site.line(way, 1)]).intersects(finished) if len(points) > 1 else False
@@ -45,6 +87,7 @@ def surfaces(site):
             layers[2].append((poly, CONCRETE))
         if 'highway' in tags and len(points) > 1:
             layers[3].append((site.line(way, ROADS.get(tags['highway'], 6)), ASPHALT))
+            roads.append((LineString(points), ROADS.get(tags['highway'], 6)))
         if ('railway' in tags or tags.get('barrier') == 'retaining_wall') and len(points) > 1:
             layers[4].append((site.line(way, 1), ASPHALT))
         if tags.get('aeroway') == 'flame_trench' and len(points) > 1:
@@ -55,21 +98,22 @@ def surfaces(site):
             layers[5].append((poly, CONCRETE))
             if near:
                 stands.append(poly.buffer(7))
-        if near and tags.get('man_made') == 'pipeline' and tags.get('location') != 'underground':
-            pipes.append(site.line(way, 5))
     # Tanks in a row share one pad.
     pads = unary_union(stands).buffer(7).buffer(-7) if stands else None
-    for shape, kind in layers[0]:
-        ids[site.mask(shape)] = kind
+    for kind in {k for _, k in layers[0]}:
+        ids[mask(unary_union([s for s, k in layers[0] if k == kind]))] = kind
     grass = ids == GREEN
     ids[inside] = GREEN
     if pads is not None:
-        ids[site.mask(pads) & inside & ~grass] = CONCRETE
-    ids[site.mask(unary_union(pipes)) & inside & (ids == GREEN)] = CONCRETE
+        ids[mask(pads) & inside & ~grass] = CONCRETE
+    if not finished.is_empty:
+        stood = [p for p in shapely.get_parts(pads) if p.intersects(finished)] if pads is not None else []
+        ids[mask(unary_union(links(roads, stood, finished))) & inside & (ids == GREEN)] = ASPHALT
     for layer in layers[2:]:
-        for shape, kind in layer:
-            ids[site.mask(shape)] = kind
-    ids[site.mask(site.ways('basins'))] = WATER
+        # One surface to a layer.
+        for kind in {k for _, k in layer}:
+            ids[mask(unary_union([s for s, k in layer if k == kind]))] = kind
+    ids[mask(site.ways('basins'))] = WATER
     return ids, inside
 
 

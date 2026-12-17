@@ -1,6 +1,6 @@
-"""Pack one site's material set for the game: two RGBA8 layers with complete mip chains, north up, and where they lie.
+"""Pack one site's material set for the game: two BC7 layers with complete mip chains, north up, and where they lie.
 
-sitegen/<site>/site.esmat, little-endian: 'ESMT', version 2, side, layers (u32), latitude and longitude of the marker (f64), the
+sitegen/<site>/site.esmat, little-endian: 'ESMT', version 3, side, layers (u32), latitude and longitude of the marker (f64), the
 plate's west, south, east and north in metres from it (f32), zeros up to 64 bytes; the payload; its SHA-256. Layer 0 is sRGB
 colour and linear roughness. Layer 1 is the normal's x and y, the cosmetic height centred on 128, and the coverage.
 """
@@ -13,14 +13,16 @@ import numpy as np
 from PIL import Image
 
 if __package__:
+    from .bc7 import encode
     from .launchsite import Site, arguments
 else:
+    from bc7 import encode
     from launchsite import Site, arguments
 
-VERSION, HEADER = 2, 64
+VERSION, HEADER = 3, 64
 
 
-def pack(folder, target, marker, bounds, side=4096):
+def pack(folder, target, marker, bounds, side=8192):
     def read(name):
         with Image.open(folder/(name+'.png')) as im:
             if im.size != (side, side):
@@ -47,7 +49,7 @@ def pack(folder, target, marker, bounds, side=4096):
             # RGBX avoids alpha-weighted filtering of independent channels.
             image = Image.fromarray(layer, 'RGBX')
             while True:
-                data = image.tobytes()
+                data = encode(np.asarray(image))
                 digest.update(data)
                 f.write(data)
                 if image.width == 1:

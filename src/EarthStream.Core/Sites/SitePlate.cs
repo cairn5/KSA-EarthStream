@@ -1,14 +1,14 @@
 namespace EarthStream.Core.Sites;
 
 /// <summary>
-/// A launch site's ground plate (tools/buildings/sitegen/pack.py): <c>&lt;data root&gt;\sitegen\&lt;site&gt;\site.esmat</c>, two RGBA8 layers
+/// A launch site's ground plate (tools/buildings/sitegen/pack.py): <c>&lt;data root&gt;\sitegen\&lt;site&gt;\site.esmat</c>, two BC7 layers
 /// with full mip chains, north up, and the place they cover. Only the header is kept here.
 /// </summary>
 public sealed record SitePlate(string Name, string Path, int Side, double Latitude, double Longitude, float West, float South, float East, float North)
 {
     public const string FileName = "site.esmat";
     public const string PlantsFileName = "plants.esmk";
-    public const int Version = 2, Layers = 2, HeaderBytes = 64, DigestBytes = 32;
+    public const int Version = 3, Layers = 2, HeaderBytes = 64, DigestBytes = 32, BlockBytes = 16;
 
     /// <summary>The marker the plate's metres are counted from, and the axes there.</summary>
     public Vec3d Up { get; } = CubeMap.LatLonToDirection(Latitude, Longitude);
@@ -16,8 +16,18 @@ public sealed record SitePlate(string Name, string Path, int Side, double Latitu
     public Vec3d NorthAxis => Vec3d.Cross(Up, EastAxis);
     public float Size => East - West;
     public int Mips => System.Numerics.BitOperations.Log2((uint)Side) + 1;
+    /// <summary>4 x 4 texel blocks along one side of a mip.</summary>
+    public int Blocks(int mip) => Math.Max(1, (Side >> mip) / 4);
     /// <summary>Bytes of both layers with their mips.</summary>
-    public long PayloadBytes => Layers * (((long)Side * Side * 4 - 1) / 3 * 4);
+    public long PayloadBytes
+    {
+        get
+        {
+            long blocks = 0;
+            for (int mip = 0; mip < Mips; mip++) blocks += (long)Blocks(mip) * Blocks(mip);
+            return Layers * BlockBytes * blocks;
+        }
+    }
 
     public static string Root(string dataRoot) => System.IO.Path.Combine(dataRoot, "sitegen");
 

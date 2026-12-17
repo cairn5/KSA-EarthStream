@@ -75,7 +75,7 @@ internal sealed class FacilityGpu(SitePlate plate) : IDisposable
             {
                 _textures = Program.Instance.TextureSystem;
                 _image = new SimpleVkTexture("EarthStream_Site_" + plate.Name, renderer.Allocator, Size, Size, 1,
-                    VkFormat.R8G8B8A8UNorm, Levels, 2, cubeMap: false,
+                    VkFormat.Bc7UNormBlock, Levels, 2, cubeMap: false,
                     VkImageUsageFlags.TransferDstBit | VkImageUsageFlags.SampledBit);
                 _handle = _textures.BindTexture(_image.VkImageView, VkImageLayout.General);
             }
@@ -85,10 +85,11 @@ internal sealed class FacilityGpu(SitePlate plate) : IDisposable
             int used = 0;
             while (_layer < 2)
             {
-                int width = Size >> _level;
-                int rows = Math.Min(width - _row, (Slice - used) / (4 * width));
+                // Rows of 4 x 4 blocks. The last two mips are smaller than their one block.
+                int width = Size >> _level, blocks = plate.Blocks(_level), stride = blocks * SitePlate.BlockBytes;
+                int rows = Math.Min(blocks - _row, (Slice - used) / stride);
                 if (rows == 0) break;
-                int length = rows * width * 4;
+                int length = rows * stride;
                 bytes.AsSpan(_offset, length).CopyTo(stage.Memory.AsSpan()[used..]);
                 cmd.CopyBufferToImage(stage.Buffer.VkBuffer, _image.VkImage, VkImageLayout.General,
                     [new VkBufferImageCopy
@@ -96,12 +97,12 @@ internal sealed class FacilityGpu(SitePlate plate) : IDisposable
                         BufferOffset = ByteSize.Of(used),
                         ImageSubresource = new VkImageSubresourceLayers { AspectMask = VkImageAspectFlags.ColorBit,
                             MipLevel = _level, BaseArrayLayer = _layer, LayerCount = 1 },
-                        ImageOffset = new VkOffset3D(0, _row, 0), ImageExtent = new VkExtent3D(width, rows, 1),
+                        ImageOffset = new VkOffset3D(0, 4 * _row, 0), ImageExtent = new VkExtent3D(width, Math.Min(width, 4 * rows), 1),
                     }]);
                 used += length;
                 _offset += length;
                 _row += rows;
-                if (_row == width)
+                if (_row == blocks)
                 {
                     _row = 0;
                     if (++_level == Levels) { _layer++; _level = 0; }

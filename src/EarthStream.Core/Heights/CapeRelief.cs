@@ -9,14 +9,14 @@ public static class CapeRelief
 {
     public const int Half = 511, Width = 2 * Half + 1, SouthOffset = 64;
     public const double DeckHeight = 14.1;
-    private static readonly byte[] Grid = LoadSurvey();
+    private static readonly byte[] Grid = Load("CapeNavd88");
     private static readonly Vec3d Up = PadGround.CapeDirection;
     private static readonly Vec3d East = Vec3d.Cross(new Vec3d(0, 0, 1), Up).Normalized();
     private static readonly Vec3d North = Vec3d.Cross(Up, East);
 
-    private static byte[] LoadSurvey()
+    private static byte[] Load(string name)
     {
-        using var source = typeof(CapeRelief).Assembly.GetManifestResourceStream("CapeNavd88")
+        using var source = typeof(CapeRelief).Assembly.GetManifestResourceStream(name)
             ?? throw new InvalidDataException("Missing LC-39A survey");
         using var stream = new GZipStream(source, CompressionMode.Decompress);
         byte[] grid = new byte[Width * Width * 2];
@@ -24,7 +24,8 @@ public static class CapeRelief
         return grid;
     }
 
-    private static double Metres(int i) => BinaryPrimitives.ReadInt16LittleEndian(Grid.AsSpan(i * 2, 2)) * .01;
+    private static double Metres(int i) => Metres(Grid, i);
+    private static double Metres(byte[] grid, int i) => BinaryPrimitives.ReadInt16LittleEndian(grid.AsSpan(i * 2, 2)) * .01;
 
     public static double Survey(double east, double north)
     {
@@ -38,11 +39,14 @@ public static class CapeRelief
              + (Metres(i+Width)*(1-dx) + Metres(i+Width+1)*dx)*dy;
     }
 
-    // One header tile, below its metadata row. No dependence on movable clip windows.
+    /// <summary>The survey as the terrain mesh shows it, for one header tile below its metadata row; no dependence on movable clip windows.
+    /// Under the model of the mound (tools/buildings/esbuildings/cape_plate.py) it lies lower, so that the two never show through each
+    /// other. Everything that stands or collides uses <see cref="Survey"/>, which is the measured ground.</summary>
     public static void WriteSurvey(Span<byte> rgba, double datumOffset)
     {
+        byte[] drawn = Load("CapeDrawn");
         for (int i = 0; i < Width*Width; i++)
-            HeightCodec.Write(rgba.Slice(i*4,4), HeightCodec.Encode(Metres(i)+datumOffset,1));
+            HeightCodec.Write(rgba.Slice(i*4,4), HeightCodec.Encode(Metres(drawn, i)+datumOffset,1));
     }
 
     private static double InteriorMargin(Vec3d direction)

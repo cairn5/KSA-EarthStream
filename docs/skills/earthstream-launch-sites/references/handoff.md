@@ -9,12 +9,21 @@
 - **Pipes:** one smooth climb each along the bare earth.
 - **Water:** six mapped ponds are cut to 1.5 m below sea level in the embedded survey, so the game's water fills them. Nothing else in the survey moved.
 - **Plants:** heights from the 2018 to 2019 lidar replace the streamed plant map within a kilometre of the plate. The streamed map reads almost nothing in the Cape's woods.
-- **Colour:** the plate takes the streamed photo's colours class by class and ends softly at the compound. The raised deck takes the plate's.
+- **Mound, ramps and trench:** one hand-made model of flat faces that follows the lidar, after Oliver saw the trench "messy" and lidar's own edges "jagged". It is 1 cm off the survey in the median and under 30 cm for 94 % of it, walls left out. At the two west corners and the west shoulder it is up to about a metre off.
+- **Roads:** pads and dead ends in the finished works are joined up. The links are ours, not the map's.
+- **Colour:** the plate takes the streamed photo's colours class by class and ends softly at the compound. The mound takes the plate's.
+- **Resolution:** 12.5 cm a texel (25 before) in BC7, for the same 171 MB on the GPU.
 - **General:** `sitegen/sites/<name>.json` for the tools; the game draws the nearest `sitegen/*/site.esmat`.
 
-The new assets are staged in `D:/KSAData/work/sites-next` (its `raw` is a junction to `D:/KSAData/raw`: never delete through it). The live `D:/KSAData/sitegen/lc39a` and `D:/KSAData/buildings/lc39a` are untouched. Builds from aa6e74b on need the new `site.esmat`; without it LC-39A shows the streamed photo. **Install the DLL, the plate, the plants and the buildings together, after Oliver's yes.**
+The new assets are staged in `D:/KSAData/work/sites-next` (its `raw` is a junction to `D:/KSAData/raw`: never delete through it). The live `D:/KSAData/sitegen/lc39a` and `D:/KSAData/buildings/lc39a` are untouched. This build needs the new `site.esmat` (version 3); without it LC-39A shows the streamed photo. **Install the DLL, the plate, the plants and the buildings together, after Oliver's yes.**
 
-<!-- flight -->
+### The flights (18:16 to 18:57, test profile)
+
+Pictures: `D:/KSAData/screens/20261217-182119-smoke` (pipes, ponds, woods, whole site) and the last `20261217-18*-smoke` (mound and trench). The capsule stood still at 14.10 m every time and the log has no error from EarthStream. Oliver watched them and said "this will do for now on 39a".
+
+`deploy-test.ps1` takes `-ModDir .\mod` from the folder PowerShell was started in, not from the script's own or after `Set-Location`. Started elsewhere it installs another checkout's build without a word: give full paths, and compare the installed DLLs with the built ones.
+
+Not looked at: the site by night, from orbit, with a whole rocket, or beyond the mask of plants.
 
 ## Bundled launch-site ground: built and flown on the test profile (17 December 2026, evening)
 

@@ -17,7 +17,8 @@ public static class SiteTests
         w.Write(lon);
         foreach (float f in (float[])[west, south, east, north]) w.Write(f);
         w.Write(new byte[SitePlate.HeaderBytes - (int)stream.Length]);
-        w.Write(new byte[SitePlate.Layers * ((side * side * 4 - 1) / 3) * 4 + SitePlate.DigestBytes]);
+        // Blocks of 4 x 4 texels: 1 + 1 + 1 for a side of 4, 4 + 1 + 1 + 1 for 8.
+        w.Write(new byte[SitePlate.Layers * 16 * (side == 4 ? 3 : 7) + SitePlate.DigestBytes]);
         return stream.ToArray();
     }
 

@@ -49,6 +49,7 @@ def test_works_are_drawn_finished(site):
     assert at(site, ids, -70, -10) == GREEN                 # the works are grass
     assert at(site, ids, -36, -55) == CONCRETE              # but for a pad round what stands there
     assert at(site, ids, 5, -55) == GREEN                   # and nothing where a tower was left out
+    assert any(at(site, ids, e, -20) == ASPHALT for e in range(-60, -30))               # a road from the pad to the mapped one
     assert at(site, ids, 80, -40) == WATER
     assert at(site, ids, 20, 50) == ASPHALT
     assert at(site, ids, 80, 80) == UNMAPPED
@@ -71,6 +72,17 @@ def test_surfaces_take_the_streamed_colours():
     out, palette = materials.match(made, ids, np.ones(ids.shape, bool), streamed, np.zeros(ids.shape, bool), cover)
     assert np.allclose(out[100, 40], (90, 104, 94), atol=2) and np.allclose(out[100, 160], (200, 196, 180), atol=2)
     assert np.allclose(palette[CONCRETE], (200, 196, 180))
+
+
+def test_enlarged_edges_stay_true():
+    """A slanting border keeps both colours, with nothing in between."""
+    from PIL import Image
+    y, x = (np.mgrid[0:160, 0:160]+.5)/4
+    fine = np.where(x+.3*y < 22, CONCRETE, UNMAPPED).astype(np.uint8)
+    coarse = fine[2::4, 2::4]
+    rgb = np.where((coarse == CONCRETE)[..., None], (204., 200., 185.), (88., 103., 90.))
+    big = materials.sharpen(rgb, coarse, fine, lambda a, how=Image.Resampling.BICUBIC: np.asarray(Image.fromarray(a).resize((160, 160), how)))
+    assert np.abs(big-np.where((fine == CONCRETE)[..., None], (204, 200, 185), (88, 103, 90))).max() <= 2
 
 
 def test_only_mapped_water_stays():

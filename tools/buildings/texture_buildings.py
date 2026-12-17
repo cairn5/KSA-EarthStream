@@ -293,7 +293,7 @@ def run(args) -> int:
     with_plate = cape and bool(args.review)
 
     def layout(mpp: float):
-        slots = [A.Slot(cape_plate.ID, 1024, 1168)] if with_plate else []
+        slots = [A.Slot(cape_plate.ID, *cape_plate.SLOT)] if with_plate else []
         for key, c in crops.items():
             native = info[key]["mosaic"].native_m
             c.mpp = max(mpp, max(c.size_m) / args.max_crop_px, 0.75 * native)

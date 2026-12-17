@@ -74,7 +74,11 @@ public static class PadGroundTests
         for (int x=0; x<CapeRelief.Width; x++)
         {
             var sample = HeightCodec.Read(gpu.AsSpan((y*CapeRelief.Width+x)*4,4));
-            Assert.Near(CapeRelief.Survey(x-511,447-y)+.125, HeightCodec.DecodeHeight(sample), .003);
+            // Drawn as measured, but for the ground under the model of the mound: lower there, never higher.
+            double under = CapeRelief.Survey(x-511,447-y)+.125 - HeightCodec.DecodeHeight(sample);
+            bool mound = x-511 is > -171 and < 77 && 447-y is > -390 and < 170;
+            Assert.True(under > -.003 && (mound || under < .003));
+            if (x == 511+30 && y == 447) Assert.True(under is > .6 and < 1.2);
         }
         foreach (var (e,n) in new[] { (0,0),(0,35),(0,-35),(-90,0),(80,0),(0,-490),(300,0),(-460,10) })
         {

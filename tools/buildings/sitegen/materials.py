@@ -5,16 +5,16 @@ import json
 
 import numpy as np
 from PIL import Image
-from scipy.ndimage import distance_transform_edt, gaussian_filter, zoom
+from scipy.ndimage import binary_erosion, distance_transform_edt, gaussian_filter, zoom
 
 if __package__:
-    from .facility import GREEN, UNMAPPED, WATER, colour_class
+    from .facility import GREEN, UNMAPPED, WATER, colour_class, surfaces
     from .launchsite import Site, arguments
 else:
-    from facility import GREEN, UNMAPPED, WATER, colour_class
+    from facility import GREEN, UNMAPPED, WATER, colour_class, surfaces
     from launchsite import Site, arguments
 
-SCALE = 4
+SCALE = 8                                # pixels a metre
 LIMIT = .05
 # Water, vegetation, gravel, concrete, asphalt. The relief limits are artistic.
 AMPLITUDE = np.array([0, .044, .022, .004, .007], np.float32)
@@ -79,10 +79,23 @@ def only_mapped_water(rgb, mapped):
     return rgb*(1-weight)+fill*weight
 
 
+def sharpen(rgb, mapped, fine, enlarge):
+    """The enlarged picture with every mapped surface in its own colours up to its true edge: a metre's pixel mixes two of them."""
+    big = enlarge(rgb.clip(0, 255).astype(np.uint8)).copy()
+    for kind in (*range(1, len(BASE)), UNMAPPED):
+        core = binary_erosion(mapped == kind, iterations=1, border_value=1)
+        if not core.any():
+            continue
+        rows, cols = distance_transform_edt(~core, return_distances=False, return_indices=True)
+        edge = (fine == kind) & ~enlarge(binary_erosion(core, border_value=1).astype(np.uint8), Image.Resampling.NEAREST).astype(bool)
+        big[edge] = enlarge(rgb[rows, cols].clip(0, 255).astype(np.uint8))[edge]
+    return big
+
+
 def normals(z, pitch):
     south, east = np.gradient(z, pitch)
     inv = 1 / np.sqrt(1 + east*east + south*south)
-    return np.stack((-east*inv, south*inv, inv), axis=-1)
+    return np.stack((-east*inv, south*inv, inv), axis=-1).astype(np.float32)
 
 
 def bake(rgb, ai, ids, mapped, seed, palette=BASE):
@@ -93,6 +106,10 @@ def bake(rgb, ai, ids, mapped, seed, palette=BASE):
     rng = np.random.default_rng(seed)
     grain = rng.standard_normal(ids.shape, dtype=np.float32)
     detail = gaussian_filter(grain, 1.2)*1.8 + grain*.38
+    # Tufts, stains and patches between the grain and what a picture of one metre a pixel shows.
+    for size, share in ((.3, .5), (.8, .6)):
+        patch = gaussian_filter(rng.standard_normal(ids.shape, dtype=np.float32), size*SCALE)
+        detail += patch*(share/patch.std())
     z = AMPLITUDE[ids] * np.tanh(detail + residual*.065)
     rough = np.clip(ROUGH[ids] + .04*detail + .002*residual, .05, .98)
     rough[ids == 0] = ROUGH[0]
@@ -130,6 +147,7 @@ def main():
     dest.mkdir(exist_ok=True)
     side = site.size*SCALE
     inputs = {}
+    fine, _ = surfaces(site, 1/SCALE)
 
     def read(name, mode):
         path = folder/f'{name}.png'
@@ -151,11 +169,12 @@ def main():
     rgb = only_mapped_water(read(f'facility-{seed}', 'RGB').astype(np.float32), mapped)
     ids, known = classes(mapped, rgb)
     rgb, palette = match(rgb, ids, known, read('streamed', 'RGB'), read('changed', 'L') > 0, cover)
-    big_ids = enlarge(ids, Image.Resampling.NEAREST)
-    big_known = enlarge(known.astype(np.uint8), Image.Resampling.NEAREST) > 0
+    big_known = fine != UNMAPPED
+    big_ids = np.where(big_known, fine, enlarge(ids, Image.Resampling.NEAREST))
+    big_rgb = sharpen(rgb, mapped, fine, enlarge)
     # The border belongs to the streamed photo's broad tones, not to one colour a surface.
     big_known = big_known & ((big_ids == WATER) | (enlarge((distance_transform_edt(cover > 0) > BORDER_M).astype(np.uint8), Image.Resampling.NEAREST) > 0))
-    albedo, rough, height = bake(enlarge(rgb.astype(np.uint8)).astype(np.float32), enlarge(read(f'relief-{seed}', 'L')).astype(np.float32),
+    albedo, rough, height = bake(big_rgb.astype(np.float32), enlarge(read(f'relief-{seed}', 'L')).astype(np.float32),
                                  big_ids, big_known, seed, palette)
     n = normals(height, 1/SCALE)
     n[big_ids == 0] = (0, 0, 1)  # Prevent bank slopes bleeding into water normals.

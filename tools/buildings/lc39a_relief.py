@@ -49,6 +49,13 @@ def extract(dem, output, site=None):
     output.write_bytes(gzip.compress(np.rint(h*100).astype("<i2").tobytes(), mtime=0))
 
 
+def draw(output):
+    """The same grid as the game draws it, lower under the model of the mound."""
+    from esbuildings import cape_plate
+    h = cape_plate.drawn(cape_plate.survey())
+    output.write_bytes(gzip.compress(np.rint(h*100).astype("<i2").tobytes(), mtime=0))
+
+
 if __name__ == "__main__":
     here = Path(__file__).resolve()
     sys.path.insert(0, str(here.parent / "sitegen"))
@@ -57,3 +64,4 @@ if __name__ == "__main__":
     parser.add_argument("--root", type=Path, default=ROOT, help="data root: the map is sitegen/lc39a/map.json")
     extract(ROOT / "raw/lc39a/dem/ground.tif", here.parents[2] / "src/EarthStream.Core/Heights/CapeNavd88.bin.gz",
             Site("lc39a", parser.parse_args().root))
+    draw(here.parents[2] / "src/EarthStream.Core/Heights/CapeDrawn.bin.gz")

@@ -39,17 +39,19 @@ $root = 'D:/KSAData/work/sites-next'   # a staging root. The game reads D:/KSADa
 & $geo "$tool/pack.py" $site --root $root
 ```
 
-`facility.py` makes the guide (the photo with works filled in and shadows taken out, and the map's surfaces), the coverage and the streamed photo to match. Generation takes about 40 s a picture on an RTX 3070 Ti. Look at `pbr-<seed>/blend.png`, the plate on the streamed photo, before going on, and try another `--seed` when the model has invented something. For LC-39A then run `tools/buildings/merge_buildings.py --site lc39a` and `prepare_site.py lc39a`: the raised deck takes its colours from this plate's albedo.
+`facility.py` makes the guide (the photo with works filled in and shadows taken out, and the map's surfaces), the coverage and the streamed photo to match. Generation takes about 40 s a picture on an RTX 3070 Ti. Look at `pbr-<seed>/blend.png`, the plate on the streamed photo, before going on, and try another `--seed` when the model has invented something. For LC-39A then run `tools/buildings/merge_buildings.py --site lc39a --out <root>/buildings/lc39a` and `prepare_site.py lc39a --root <root>`: the mound takes its colours from this plate's albedo.
 
 ## Rules
 
 - Surfaces come from the map (`classes.png`), never from the generated picture. Only filtered variation of the AI relief goes into the cosmetic height: 44 mm for vegetation, 22 mm gravel, 7 mm asphalt, 4 mm concrete, zero for water. Never add it to terrain or collision.
+- The generated picture has one metre a pixel. Surfaces are drawn over it from the map at the plate's own resolution, so their edges are sharp, and finer grain is added.
+- In finished works every pad and every dead end gets a short road to the nearest one. The map has no such roads: they are ours.
 - Water is only where the map has it. Anything else dark and blue in the generated picture is greyed.
 - Colour is sRGB, everything else linear. OpenGL normals (+Y north), perceptual roughness, no metalness.
 
 ## The plate file
 
-Little-endian: `ESMT`, version 2, side, layers (u32), latitude and longitude of the marker (f64), west, south, east and north in metres (f32), zeros to 64 bytes, then two RGBA8 layers with mips down to 1x1, then the SHA-256 of the layers. Layer 0 is colour and roughness. Layer 1 is normal x and y, height centred on 128, and coverage. `src/EarthStream.Core/Sites/SitePlate.cs` reads it. Builds up to 19d232a read `facility.esmat` instead, which this no longer writes.
+Little-endian: `ESMT`, version 3, side (8192: 12.5 cm a texel over 1024 m), layers (u32), latitude and longitude of the marker (f64), west, south, east and north in metres (f32), zeros to 64 bytes, then two BC7 layers (`bc7.py`) with mips down to 1x1, then the SHA-256 of the layers. Layer 0 is colour and roughness. Layer 1 is normal x and y, height centred on 128, and coverage. `src/EarthStream.Core/Sites/SitePlate.cs` reads it. Builds up to 19d232a read `facility.esmat` instead, which this no longer writes.
 
 ## Setup
 
