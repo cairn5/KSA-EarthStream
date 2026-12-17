@@ -2,7 +2,7 @@
 
 ## Bundled launch-site ground: built and flown on the test profile (17 December 2026, evening)
 
-**Start here.** The ground of the Cape and Starbase now ships with the mod in `mod/Ground` (46 MB) and is in use from the arming frame, without a network. It flew on the test profile and the cliff at LC-39A is gone (see "The flight"). **It is not on the main profile**, which still has 09f2098. That install needs a fresh yes.
+**Start here.** The ground of the Cape and Starbase now ships with the mod in `mod/Ground` (46 MB) and is in use from the arming frame, without a network. It flew on the test profile and the cliff at LC-39A is gone (see "The flight"). **The main profile has it since 17:18 (19d232a)**, at Oliver's yes; he has not reported a flight on it yet. Backup: `~/KSA-ModBackups/EarthStream-before-19d232a-20261217/EarthStream`. The page version numbers of both builds are the same.
 
 ### What was asked, and what is there
 
@@ -65,7 +65,7 @@ Pictures and log: `D:/KSAData/screens/20261217-171039-smoke`. Flown with the dri
 
 Oliver reports LC-39A appears sunken and the surrounding Cape looks raised and hilly. The latest screenshot shows a continuous steep wall near the edge of the facility. Treat below sea level as a visual report until absolute elevations are checked. Determine which side is wrong. Do not adjust the entire survey vertically or force terrain below the model.
 
-The main profile under `~/Documents/My Games/Kitten Space Agency` was verified at **09f2098**. Check `mods/EarthStream/.deployed-from.txt`, mod.toml, DLL and shader hashes and the newest logs before assuming it is still installed. Prior backup is `~/KSA-ModBackups/EarthStream-before-09f2098-20261217/EarthStream`. The separate `~/KSA-TexProfile` had a different ci-release build and uses cache_test. Check the profile and branch before interpreting captures. No deployment or flight permission carries over.
+*Before the install above:* the main profile under `~/Documents/My Games/Kitten Space Agency` was verified at **09f2098**. Check `mods/EarthStream/.deployed-from.txt`, mod.toml, DLL and shader hashes and the newest logs before assuming it is still installed. Prior backup is `~/KSA-ModBackups/EarthStream-before-09f2098-20261217/EarthStream`. The separate `~/KSA-TexProfile` had a different ci-release build and uses cache_test. Check the profile and branch before interpreting captures. No deployment or flight permission carries over.
 
 ## What changed
 
