@@ -403,7 +403,9 @@ public static class PrefetchTests
         {
             using (var held = CacheRootLock.Acquire(root)) // what the game (or another prefetch run) holds
             {
-                var (code, _, err) = Run(["area", "--lat", "46.25", "--lon", "6.15", "--radius-km", "2", "--max-level", "6", "--cache-root", root]);
+                // A layer of its own, so that the test does not need the installed game's height map.
+                var hooks = new Cli.Hooks { Layers = () => [new FakeLayer("ondemand_s2", "worldcover")] };
+                var (code, _, err) = Run(["area", "--lat", "46.25", "--lon", "6.15", "--radius-km", "2", "--max-level", "6", "--cache-root", root], hooks: hooks);
                 Assert.Equal(Cli.ExitLocked, code);
                 Assert.True(err.Contains("in use by another process"), err);
                 Assert.True(err.Contains("game"), err);
