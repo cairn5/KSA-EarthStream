@@ -129,6 +129,25 @@ class Collected:
     msh: object = None
 
 
+LC39A_RAW = Path(r"D:\KSAData\raw\lc39a")
+
+
+def site_defaults(ap, args, output_name):
+    """Give both builders the same inputs without mixing their output formats."""
+    if args.site == "lc39a":
+        if args.out == ap.get_default("out"):
+            args.out = args.out.parent / output_name
+        raw = LC39A_RAW.parent
+        for arg, path in dict(osm=raw / "osm/lc39a.json", msh_dir=raw / "lc39a/msh",
+                              dem_dir=raw / "lc39a/dem", exclusions=Path(__file__).with_name("lc39a.json"),
+                              prefix="lc39a").items():
+            if getattr(args, arg) == ap.get_default(arg):
+                setattr(args, arg, path)
+        for folder in (args.dem_dir, args.msh_dir):
+            if not any(folder.glob("*.tif")):
+                ap.error(f"Missing LC-39A raster in {folder}")
+
+
 def collect(args) -> Collected:
     """Footprints, skips, exclusions, building:part replacement, lidar statistics and classification."""
     excl = ExclusionList.load(args.exclusions)
@@ -140,6 +159,9 @@ def collect(args) -> Collected:
     dem_set = RasterSet.from_glob(args.dem_dir, "*.tif", "usgs_1m_dem")
 
     footprints, osm_stats = osm.footprints()
+    if args.site == "lc39a":
+        from esbuildings.industrial import pipe_footprints
+        footprints.extend(pipe_footprints(osm, site))
     report = {"builderVersion": BUILDER_VERSION, "built": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
               "inputs": {"osm": str(args.osm), "mshTiles": len(msh_set.tiles), "demTiles": len(dem_set.tiles),
                          "exclusions": str(args.exclusions)},
@@ -169,6 +191,18 @@ def collect(args) -> Collected:
     for fp in kept:
         spec = classify(fp, site, msh, dem, industrial,
                         msh_is_height_above_ground=msh_mode["mode"] == "height_above_ground")
+        if args.site == "lc39a":
+            if fp.key in ("way/153125071", "way/153125073"):
+                spec.kind, spec.roof = "sphere", "round"
+            elif fp.tags.get("tower:type") == "launch_tower":
+                spec.kind = "tower"
+            elif fp.tags.get("man_made") == "pipeline":
+                spec.kind = "rack"
+            elif spec.building == "hangar":
+                spec.kind = "hangar"
+                if fp.key == "way/475501780":
+                    # Brevard roof transect: 24.3 m ridge, 22.9 m at the east eave.
+                    spec.roof, spec.roof_height = "gabled", 1.4
         if dem is not None and spec.ground_navd88 is None and not args.keep_outside_dem:
             # No bare earth under it: outside the lidar survey (at Starbase, across the border).
             report["outsideDem"].append({"key": spec.key, "name": spec.name,
@@ -194,6 +228,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, format="%(levelname)s %(message)s")
     t0 = time.time()
+    site_defaults(ap, args, "lc39a_lod1")
     c = collect(args)
     lm, site, grid, footprints, specs, report, dropped = (
         c.landmark, c.site, c.grid, c.footprints, c.specs, c.report, c.replaced_by_parts)

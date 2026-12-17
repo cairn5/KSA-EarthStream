@@ -676,7 +676,7 @@ internal static class CityRuntime
                 {
                     // The own site set's area has its towers from that set or from other mods.
                     IReadOnlyList<CityBuilding> same = sites.Landmarks.Count == 0 ? [] : await _tiles!.BuildingsAsync(key.X, key.Y, Open, CancellationToken.None);
-                    var here = sites.Landmarks.Select(l => l.With(same)).Where(l => l.Far == (key.Quarter == PropKinds.FarLandmarks) && !BuildingRuntime.Covers(l.At) && !NearPad(pads, l.At, 10, meanRadius)).ToList();
+                    var here = sites.Landmarks.Select(l => l.With(same)).Where(l => l.Far == (key.Quarter == PropKinds.FarLandmarks) && !BuildingRuntime.Covers(l.At, landmark: true) && !NearPad(pads, l.At, 10, meanRadius)).ToList();
                     done.SetResult(here.Count == 0 ? nothing : PropBlocks.Landmarks(here, centre, meanRadius, Ground, lowest, far));
                     return;
                 }

@@ -58,6 +58,69 @@ public static class PackTests
     }
 
     [Test]
+    public static void SiteCorrectionsRespectCoverageAndLeaveCachedBytesAlone()
+    {
+        using var original = new TempDir();
+        using var patch = new TempDir();
+        PackWriter.WriteLayer(original.Path, Info(), [
+            PackWriter.FromColour(A, 0, 0, 0, 135),
+            PackWriter.FromColour(B, 50, 60, 70, 0)]);
+        PackWriter.WriteLayer(patch.Path, Info(), [
+            PackWriter.FromColour(A, 255, 255, 255, 128),
+            PackWriter.FromColour(B, 255, 255, 255, 255),
+            PackWriter.FromColour(C, 255, 255, 255, 255)]);
+        using var layer = PackLayer.Open(original.Path);
+        bool active = true;
+        using var source = new SitePhotoSource(layer, message => Assert.Fail(message));
+        source.Add(patch.Path, () => active);
+        var buf = new byte[PageLayout.PageBytes];
+        Assert.Equal(PageLoadStatus.Loaded, source.Load(A, buf));
+        Assert.Near(188, buf[0], 1);
+        Assert.Equal((byte)135, buf[3]);
+        Assert.Equal(PageLoadStatus.Loaded, source.Load(B, buf));
+        Assert.Equal((byte)50, buf[0]);
+        Assert.Equal((byte)0, buf[3]);
+        Assert.False(source.HasPage(C));
+        Assert.Equal(PageLoadStatus.Missing, source.Load(C, buf));
+        active = false;
+        Assert.Equal(PageLoadStatus.Loaded, source.Load(A, buf));
+        Assert.Equal((byte)0, buf[0]);
+    }
+
+    [Test]
+    public static void PreparedSitePacksDecodeWithGamePageReader()
+    {
+        foreach (string site in new[] { "lc39a", "starbase_merged2" })
+        {
+            string root = Path.Combine(@"D:\KSAData\buildings", site);
+            if (!Directory.Exists(Path.Combine(root, "prepared"))) continue;
+            string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                File.ReadAllBytes(Path.Combine(root, "manifest.json"))));
+            string path = Path.Combine(root, "prepared", site == "lc39a" ? "v3" : "v2", hash);
+            if (!Directory.Exists(path)) continue;
+            var messages = new List<string>();
+            var set = Buildings.BuildingSet.Load(Path.Combine(path, "manifest.json"), messages);
+            Assert.True(set != null && messages.Count == 0);
+            using var layer = PackLayer.Open(Path.Combine(path, "ground"));
+            var rgba = new byte[PageLayout.PageBytes];
+            int count = 0;
+            for (int level = 13; level <= 18; level++)
+            {
+                var file = layer.GetPack(3, level) ?? throw new AssertionException($"missing L{level}");
+                foreach (ulong value in file.Keys)
+                {
+                    var key = PageKey.FromValue(value);
+                    Assert.Equal(PageLoadStatus.Loaded, layer.Load(key, rgba));
+                    if (level > 13) Assert.True(layer.HasPage(key.Parent), $"no parent of {key}");
+                    count++;
+                }
+            }
+            Console.WriteLine($"      {site}: {count} corrected pages checked");
+            Assert.True(count > 0);
+        }
+    }
+
+    [Test]
     public static void WriteThenReadLayer()
     {
         using var tmp = new TempDir();

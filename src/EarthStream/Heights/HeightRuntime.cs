@@ -226,6 +226,8 @@ internal static class HeightRuntime
         MeshHoldPatch.Install(_harmony);
         if (OnDemandHeights.Layer != null)
             SavedGroundPatches.Install(_harmony);
+        if (OnDemandHeights.Layer != null && config.OnDemandHeights3dep)
+            PadPosePatch.Install(_harmony);
         Installed = true;
         State = HeightState.Staged;
         Status = $"staged (waiting for {config.Body}'s terrain)";
@@ -276,6 +278,7 @@ internal static class HeightRuntime
             Log.Warning($"Heights: unpatching failed: {ex.Message}");
         }
         _harmony = null;
+        PadPosePatch.Restore();
         OnDemandHeights.Shutdown();
         try
         {
@@ -565,6 +568,7 @@ internal static class HeightRuntime
         {
             Armed = true,
             DebugTint = DebugTint,
+            CapePlate = Buildings.BuildingRuntime.PlateVisible,
             MinLevel = layers.MinLevel,
             MaxLevel = layers.MaxLevel,
             WindowFace = _plan?.WindowFace ?? 0,
@@ -668,6 +672,7 @@ internal static class HeightRuntime
             EvaluatesAtArming = Interlocked.Read(ref _preArmEvaluates);
             loaded.Field.Active = true;
             _armed = true;
+            PadPosePatch.Refresh();
             State = HeightState.Armed;
             Status = "armed";
         }
@@ -942,6 +947,8 @@ internal static class HeightRuntime
     /// <summary>On-demand pages were published or taken back: the windows they lie in are composed again, where they lie.</summary>
     internal static void PagesChanged(IReadOnlyList<PageKey> pages)
     {
+        PadPosePatch.GroundChanged(pages);
+        Buildings.BuildingRuntime.GroundChanged(pages);
         lock (WindowGate)
         {
             _publishEpoch++;

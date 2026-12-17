@@ -219,10 +219,17 @@ def main(argv=None):
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, format="%(levelname)s %(message)s")
     t0 = time.time()
 
+    cape = args.site == "lc39a"
+    bb.site_defaults(ap, args, "lc39a")
+    if cape and not args.no_materials and not all((bb.LC39A_RAW / "noaa" / name).is_file()
+                                                  for name in ("pad.tif", "east.tif")):
+        ap.error("Missing Milton imagery, run lc39a_surface.py first")
+    material = "EarthStream_Buildings_LC39A" if cape else MATERIAL
+    namespace = "LC39A" if cape else "SB"
     c = bb.collect(args)
     site, grid, lm = c.site, c.grid, c.landmark
     specs = {s.key: s for s in c.specs}
-    metas, covered = load_lod2(args.lod2)
+    metas, covered = ({}, {}) if cape else load_lod2(args.lod2)
     replaced = {d["key"] for d in c.report["replacedByParts"]}
     outside = {d["key"] for d in c.report["outsideDem"]}
     union = set(specs) | set(metas)
@@ -268,9 +275,9 @@ def main(argv=None):
         meshes = []
         for b in sorted(group, key=lambda b: b.key):
             for lod, (p, n, uv, t) in sorted(b.lods.items()):
-                meshes.append((M.mesh_name(b.key, lod), p, n, uv, t))
+                meshes.append((M.mesh_name(b.key, lod, f"EarthStream_{namespace}_"), p, n, uv, t))
         fname = f"tiles/{tid}.glb"
-        size = write_glb_meshes(out / fname, meshes, MATERIAL, extras={"tile": tid, "set": args.site})
+        size = write_glb_meshes(out / fname, meshes, material, extras={"tile": tid, "set": args.site})
         back = {m[0]: m for m in read_glb_meshes(out / fname)}
         te, tn = site.project_en(tile_anchor.lat_deg, tile_anchor.lon_deg)
         tile_radius = 0.0
@@ -281,7 +288,7 @@ def main(argv=None):
             tile_radius = max(tile_radius, float(np.hypot(be - te, bn - tn)) + radius)
             mesh_entries = []
             for lod in sorted(b.lods):
-                name = M.mesh_name(b.key, lod)
+                name = M.mesh_name(b.key, lod, f"EarthStream_{namespace}_")
                 if name in names_seen:
                     problems.append(f"duplicate mesh name {name}")
                 names_seen.add(name)
@@ -307,7 +314,7 @@ def main(argv=None):
                     v["problems"].append("lowest vertex is not at the plinth")
                 validation.append(v)
                 tri_totals[f"L{lod}"] += int(len(rt))
-                mesh_entries.append({"lod": lod, "mesh": name, "key": M.template_key(b.key, lod),
+                mesh_entries.append({"lod": lod, "mesh": name, "key": M.template_key(b.key, lod, namespace),
                                      "vertices": int(len(rp)), "triangles": int(len(rt)), "shadow": lod == 0})
             outline = b.outline_en
             samples_en = M.sample_points_en(outline) if outline is not None else np.zeros((1, 2))
@@ -345,12 +352,12 @@ def main(argv=None):
         "frame": "+X up, +Y east, +Z north about each building's anchor (KSA Asmb frame, as GetAxesCcf); x = 0 at "
                  "the building's own ground; vertices include the sphere's drop below the anchor's tangent plane",
         "plinthM": args.plinth,
-        "material": MATERIAL,
+        "material": material,
         "uvLayout": "trim bands as tools/buildings manifest v1 (walls, tank skin, concrete, roof strips)",
         "lod": {"lod0MaxM": 1500, "hysteresis": 0.1, "minPixels": 2.0, "maxDistanceM": 40000},
         "baseRule": "datum A: sample the game terrain at terrainSamples; spread <= 2 m: base = min; else "
                     "base = min(median, min + plinthM - 1.5)",
-        "exclusions": {"source": "tools/buildings/exclusions.json", "activeZones": active_zones,
+        "exclusions": {"source": args.exclusions.name, "activeZones": active_zones,
                        "ids": sorted(c.excl.ids), "removedHere": sorted(excluded)},
         "attribution": ["(c) OpenStreetMap contributors, ODbL 1.0 (footprints, heights)",
                         "USGS 3DEP lidar (public domain) (roof shapes, heights, ground)",
@@ -358,6 +365,12 @@ def main(argv=None):
         "tiles": manifest_tiles,
         "buildings": manifest_buildings,
     }
+    if cape:
+        manifest["keepLandmarks"] = True
+        for entry in manifest_buildings:
+            if specs[entry["osm"]].kind == "rack":
+                entry["supplement"] = True
+        manifest["attribution"][1:] = ["USGS 3DEP Brevard lidar and DEM", "NOAA NGS Hurricane Milton ERI, 13 Oct 2024"]
     (out / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
 
     with open(out / "buildings.csv", "w", newline="", encoding="utf-8") as f:
@@ -384,8 +397,10 @@ def main(argv=None):
                         f"{M.MAX_BACKFACING_SHARE:.1%})")
     report = {
         "mergeVersion": MERGE_VERSION, "built": manifest["built"],
-        "inputs": {"lod1Specs": len(specs), "lod2Metas": len(metas), "lod2Dir": str(args.lod2),
+        "inputs": {"lod1Specs": len(specs), "lod2Metas": len(metas), "lod2Dir": None if cape else str(args.lod2),
                    "lod1Covered": len(covered), "replacedByParts": len(replaced), "outsideDem": len(outside)},
+        "heightSources": dict(collections.Counter(spec.height_source for spec in specs.values()
+                                                 if spec.kind != "rack")),
         "counts": dict(counts), "union": len(union), "buildingsWritten": len(built_keys),
         "lod2Fallbacks": dict(collections.Counter(ch.reason.split(";")[0] for ch in choices.values()
                                                   if ch.category == M.CAT_LOD1 and ch.reason.startswith("lod2"))),
@@ -411,7 +426,10 @@ def main(argv=None):
     if not args.no_materials:
         # M7b: site atlas and atlas UVs (tools/buildings/texture_buildings.py); a failure leaves the plain set.
         import texture_buildings
-        return texture_buildings.main(["--set", str(out)])
+        options = ["--set", str(out), "--osm", str(args.osm)]
+        if cape:
+            options += ["--noaa", str(bb.LC39A_RAW / "noaa"), "--naip", str(bb.LC39A_RAW / "naip")]
+        return texture_buildings.main(options)
     return 0
 
 

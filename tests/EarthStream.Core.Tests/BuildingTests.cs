@@ -116,6 +116,41 @@ public static class BuildingTests
         Assert.Equal(set.MeshNames.Count(), set.MeshNames.Distinct().Count());
     }
 
+    [Test]
+    public static void SiteLandmarkPolicyDefaultsToExclusive()
+    {
+        var messages = new List<string>();
+        Assert.True(!BuildingSet.Parse(Minimal, messages)!.KeepLandmarks);
+        string shared = Minimal.Replace("\"version\": 2", "\"version\": 2, \"keepLandmarks\": true");
+        Assert.True(BuildingSet.Parse(shared, messages)!.KeepLandmarks);
+    }
+
+    [Test]
+    public static void CapePackCoexistsWithStarbase()
+    {
+        const string root = @"D:\KSAData\buildings";
+        string path = Path.Combine(root, "lc39a", "manifest.json");
+        if (!File.Exists(path))
+            return;
+        var messages = new List<string>();
+        var cape = BuildingSet.Load(path, messages) ?? throw new AssertionException(string.Join("; ", messages));
+        Assert.Equal(0, messages.Count, string.Join("; ", messages.Take(3)));
+        Assert.True(cape.KeepLandmarks);
+        Assert.True(cape.Buildings.Any(b => b.Supplement));
+        Assert.True(cape.Buildings.Any(b => !b.Supplement));
+        Assert.True(cape.Buildings.Any(b => b.Osm == "way/1445875980" && b.HeightM > 130));
+        Assert.True(cape.Buildings.All(b => b.MeshFor(0) != null && b.TerrainSamples.Count > 0));
+        Assert.True(cape.Tiles.All(t => File.Exists(Path.Combine(root, "lc39a", t.File))));
+        string texas = Path.Combine(root, "starbase_merged2", "manifest.json");
+        if (!File.Exists(texas))
+            return;
+        var starbase = BuildingSet.Load(texas, messages)!;
+        Assert.True(cape.Material != starbase.Material);
+        Assert.True(!cape.MeshNames.Intersect(starbase.MeshNames).Any());
+        var keys = cape.Buildings.Concat(starbase.Buildings).SelectMany(b => b.Meshes).Select(m => m.Key).ToList();
+        Assert.Equal(keys.Count, keys.Distinct().Count());
+    }
+
     // ---- base rule ---------------------------------------------------------------------------------------------
 
     [Test]
@@ -210,6 +245,11 @@ public static class BuildingTests
     {
         var s = new BuildingLodSettings();
         double ppr = 1080 / (60 * Math.PI / 180);
+        // A slight zoom or small camera movement cannot make a culled item reappear immediately.
+        Assert.Equal(BuildingLod.Culled, BuildingLod.Select(39_000, 104, ppr, BuildingLod.Culled, true, s));
+        double edge = 2*5*ppr / (s.MinPixels*1.03);
+        Assert.Equal(1, BuildingLod.Select(edge, 5, ppr, 1, true, s));
+        Assert.Equal(BuildingLod.Culled, BuildingLod.Select(edge, 5, ppr, BuildingLod.Culled, true, s));
         Assert.Equal(0, BuildingLod.Select(1400, 20, ppr, BuildingLod.Culled, true, s));
         Assert.Equal(1, BuildingLod.Select(1600, 20, ppr, 1, true, s));
         Assert.Equal(0, BuildingLod.Select(1600, 20, ppr, 0, true, s));    // hysteresis keeps LOD0 to 1650 m

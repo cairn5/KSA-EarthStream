@@ -1,4 +1,10 @@
-# tools/buildings: offline building generation (Starbase)
+# Offline building generation
+
+For the Cape, see [LC-39A inputs, bake and previews](../../docs/research/14-lc39a.md).
+
+For both merged sites, see [ground cleanup, roof alignment and comparisons](../../docs/research/site-photo-cleanup.md).
+
+## Starbase
 
 Turns OSM footprints plus USGS lidar heights into merged, tiled building meshes the mod can place as
 PartModel instances (research 01 §2.5, milestone M7). Everything runs offline in the data venv and writes

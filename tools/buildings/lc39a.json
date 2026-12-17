@@ -1,0 +1,19 @@
+{
+  "landmark": {
+    "key": "LC-39A",
+    "lat": 28.60832,
+    "lon": -80.60412
+  },
+  "osm": [
+    {
+      "type": "way",
+      "id": 568771622,
+      "reason": "Launch surface stays under game control"
+    },
+    {
+      "type": "relation",
+      "id": 22914454,
+      "reason": "Launch surface stays under game control"
+    }
+  ]
+}

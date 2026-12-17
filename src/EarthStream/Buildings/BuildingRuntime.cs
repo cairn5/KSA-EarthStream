@@ -11,7 +11,7 @@ using GltfLoader = Brutal.GltfApi.GltfLoader;
 namespace EarthStream.Buildings;
 
 /// <summary>
-/// Visual-only buildings (research 06, milestone M7): the merged Starbase set from tools/buildings/merge_buildings.py,
+/// Visual-only buildings (research 06, milestone M7): merged site sets from tools/buildings/merge_buildings.py,
 /// drawn through the game's own mesh path, standing on the game's own terrain (datum A).
 /// </summary>
 /// <remarks>
@@ -28,7 +28,7 @@ namespace EarthStream.Buildings;
 /// Fail-soft: any exception in a hook switches buildings off for the session; the imagery and the rest of the game
 /// carry on. Nothing is written to saves; there is no collider and no landmark (plan D8).
 /// </remarks>
-internal static class BuildingRuntime
+internal sealed class BuildingRuntime
 {
     private const string HarmonyId = "earthstream.buildings";
     private const double SiteGateM = 60_000;        // nothing is drawn beyond this distance from the site origin
@@ -40,32 +40,62 @@ internal static class BuildingRuntime
 
     private static Harmony? _harmony;
     private static EarthStreamConfig _config = new();
-    private static BuildingSet? _set;
-    private static BuildingLodSettings _lod = new();
-    private static Entry[] _entries = [];
-    private static TileGroup[] _tiles = [];
-    private static volatile bool _failed;
-    private static bool _loaded;
-    private static int _waitFrames;
-    private static int _sampleBuilding;
-    private static bool _placementDone;
-    private static List<(double E, double N, double R, string Name)>? _pads;
+    private static BuildingRuntime[] _sites = [];
+    public static IReadOnlyList<BuildingRuntime> Sites => _sites;
+    public static bool Installed => _sites.Length > 0;
+    public static string Status { get; private set; } = "not installed";
+    private readonly BuildingMaterials _materials = new();
+    private readonly string _dir;
+    private readonly bool _prepared;
+    internal void AddPhotoLayer(EarthStream.Core.Packs.SitePhotoSource source)
+    {
+        if (_prepared)
+            source.Add(Path.Combine(_dir, "ground"), () => !_failed);
+    }
+
+    public string Name => _set.Set;
+    private readonly BuildingSet _set;
+    private BuildingLodSettings _lod = new();
+    private Entry[] _entries = [];
+    private TileGroup[] _tiles = [];
+    private volatile bool _failed;
+    private bool _loaded;
+    private int _waitFrames;
+    private int _sampleBuilding;
+    private bool _placementDone, _refreshing;
+    private HashSet<PageKey> _footprintPages = [];
+    private int _groundChanged;
+
+    internal static void GroundChanged(IReadOnlyList<PageKey> pages)
+    {
+        foreach (var site in _sites)
+        {
+            var affected = Volatile.Read(ref site._footprintPages);
+            foreach (var page in pages)
+                if (affected.Contains(page))
+                {
+                    Interlocked.Exchange(ref site._groundChanged, 1);
+                    break;
+                }
+        }
+    }
+    private List<(double E, double N, double R, string Name)>? _pads;
 
     /// <summary>User switch (config buildings, window checkbox). Turning it off only stops adding instances.</summary>
     public static bool Enabled { get; set; }
 
-    public static string Status { get; private set; } = "not installed";
-    public static bool Installed { get; private set; }
-    public static int MeshesLoaded { get; private set; }
-    public static int Placed { get; private set; }
-    public static int Skipped { get; private set; }
-    public static double LandmarkHeight { get; private set; } = double.NaN;
-    public static int[] SpreadHistogram { get; private set; } = new int[BasePlacement.SpreadBinLabels.Length];
-    public static IReadOnlyList<string> SkippedList => SkippedReasons;
-    public static IReadOnlyList<string> Attribution => _set?.Attribution ?? [];
-    public static FrameCounts Last { get; private set; }
+    public string SiteStatus { get; private set; } = "not installed";
 
-    private static readonly List<string> SkippedReasons = [];
+    public int MeshesLoaded { get; private set; }
+    public int Placed { get; private set; }
+    public int Skipped { get; private set; }
+    public double LandmarkHeight { get; private set; } = double.NaN;
+    public int[] SpreadHistogram { get; private set; } = new int[BasePlacement.SpreadBinLabels.Length];
+    public IReadOnlyList<string> SkippedList => SkippedReasons;
+    public IReadOnlyList<string> Attribution => _set.Attribution;
+    public FrameCounts Last { get; private set; }
+
+    private readonly List<string> SkippedReasons = [];
 
     public readonly record struct FrameCounts(int Lod0, int Lod1, int Culled, int TilesDrawn, int TilesCulled, double Milliseconds);
 
@@ -102,26 +132,6 @@ internal static class BuildingRuntime
             Status = config.SafeMode ? "off (safe mode)" : "off (buildings = false)";
             return;
         }
-        string dir = config.BuildingsSetPath;
-        string manifest = Path.Combine(dir, "manifest.json");
-        if (!File.Exists(manifest))
-        {
-            Status = $"off: no {manifest}";
-            Log.Warning($"Buildings: {Status}. Run tools\\buildings\\merge_buildings.py to make the set.");
-            return;
-        }
-        var messages = new List<string>();
-        BuildingSet? set = BuildingSet.Load(manifest, messages);
-        foreach (string m in messages.Take(20))
-            Log.Warning("Buildings manifest: " + m);
-        if (messages.Count > 20)
-            Log.Warning($"Buildings manifest: {messages.Count - 20} more messages not shown.");
-        if (set == null)
-        {
-            Status = "off: the manifest did not load (see the log)";
-            return;
-        }
-
         MethodInfo? bind = AccessTools.DeclaredMethod(typeof(ModLibrary), nameof(ModLibrary.Bind));
         MethodInfo? update = AccessTools.DeclaredMethod(typeof(Celestial), nameof(Celestial.UpdateRenderData), [typeof(IViewport), typeof(int)]);
         if (bind == null || bind.GetParameters().Length != 1 || update == null)
@@ -137,21 +147,77 @@ internal static class BuildingRuntime
             return;
         }
 
+        var sites = new List<BuildingRuntime>();
+        foreach (string dir in config.AdditionalBuildingSets.Select(path => Path.Combine(config.DataRoot, path))
+                     .Prepend(config.BuildingsSetPath).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            string manifest = Path.Combine(dir, "manifest.json");
+            if (!File.Exists(manifest)) continue;
+            if (config.SitePhotoCleanup && config.BuildingsMaterials && Directory.Exists(Path.Combine(dir, "prepared")))
+            {
+                try
+                {
+                    using var stream = File.OpenRead(manifest);
+                    string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
+                    string prepared = Path.Combine(dir, "prepared", "v3", hash);
+                    if (!File.Exists(Path.Combine(prepared, "ground", "layer.json")))
+                        prepared = Path.Combine(dir, "prepared", "v2", hash);
+                    if (!File.Exists(Path.Combine(prepared, "ground", "layer.json")))
+                        prepared = Path.Combine(dir, "prepared", "v1", hash);
+                    if (File.Exists(Path.Combine(prepared, "ground", "layer.json")) &&
+                        File.Exists(Path.Combine(prepared, "materials", "materials.json")) && AddSite(prepared, true))
+                        continue;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    Log.Warning($"Buildings: ignoring prepared imagery for {dir}: {ex.Message}");
+                }
+            }
+            AddSite(dir, false);
+        }
+
+        bool AddSite(string directory, bool prepared)
+        {
+            var messages = new List<string>();
+            BuildingSet? set = BuildingSet.Load(Path.Combine(directory, "manifest.json"), messages);
+            foreach (string m in messages.Take(20))
+                Log.Warning($"Buildings {directory}: {m}");
+            if (set == null || set.Buildings.Count == 0 || sites.Any(site => site._set.Material == set.Material)
+                || set.Tiles.Any(t => !File.Exists(Path.Combine(directory, t.File))))
+            {
+                Log.Warning($"Buildings: incomplete or duplicate site in {directory}, skipping.");
+                return false;
+            }
+            sites.Add(new BuildingRuntime(config, directory, set, prepared));
+            return true;
+        }
+        if (sites.Count == 0)
+        {
+            Status = "off: no usable site packs";
+            return;
+        }
+        _sites = sites.ToArray();
+        _harmony = new Harmony(HarmonyId);
+        _harmony.Patch(bind, prefix: new HarmonyMethod(typeof(BuildingRuntime), nameof(BindPrefix)));
+        _harmony.Patch(update, postfix: new HarmonyMethod(typeof(BuildingRuntime), nameof(UpdateRenderDataPostfix)));
+        Status = string.Join(", ", sites.Select(s => s.Name));
+    }
+
+    private BuildingRuntime(EarthStreamConfig config, string dir, BuildingSet set, bool prepared)
+    {
+        _prepared = prepared;
+        _dir = dir;
         _set = set;
         const double margin = 0.002; // about 200 m
-        if (set.Buildings.Count > 0)
-            _area = new Area(set.Buildings.Min(b => b.Anchor.Lat) - margin, set.Buildings.Max(b => b.Anchor.Lat) + margin,
-                set.Buildings.Min(b => b.Anchor.Lon) - margin, set.Buildings.Max(b => b.Anchor.Lon) + margin);
+        var replacements = set.Buildings.Where(b => !b.Supplement).ToArray();
+        if (replacements.Length > 0)
+            _area = new Area(replacements.Min(b => b.Anchor.Lat) - margin, replacements.Max(b => b.Anchor.Lat) + margin,
+                replacements.Min(b => b.Anchor.Lon) - margin, replacements.Max(b => b.Anchor.Lon) + margin);
         _lod = new BuildingLodSettings(
             config.BuildingsLod0M > 0 ? config.BuildingsLod0M : set.Lod.Lod0MaxM,
             set.Lod.Hysteresis,
             config.BuildingsMinPixels > 0 ? config.BuildingsMinPixels : set.Lod.MinPixels,
             config.BuildingsMaxKm > 0 ? config.BuildingsMaxKm * 1000 : set.Lod.MaxDistanceM);
-        _harmony = new Harmony(HarmonyId);
-        _harmony.Patch(bind, prefix: new HarmonyMethod(typeof(BuildingRuntime), nameof(BindPrefix)));
-        _harmony.Patch(update, postfix: new HarmonyMethod(typeof(BuildingRuntime), nameof(UpdateRenderDataPostfix)));
-        Installed = true;
-        Status = $"waiting for the game's mesh bind ({set.Buildings.Count} buildings in '{set.Set}')";
         Log.Info($"Buildings: {set.Buildings.Count} buildings, {set.Tiles.Count} tiles from {dir}; renderer {config.BuildingsRenderer}, "
                  + $"LOD0 to {_lod.Lod0MaxM:F0} m, cull under {_lod.MinPixels:F1} px or beyond {_lod.MaxDistanceM / 1000:F0} km.");
     }
@@ -160,11 +226,21 @@ internal static class BuildingRuntime
     /// Whether a place lies in this set's area (the box of its buildings): there the set is the truth, with its own
     /// exclusions, and the on-demand buildings stay away. Any thread.
     /// </summary>
-    public static bool Covers(LatLon at) =>
-        !_failed && _area is { } a && at.Lat >= a.South && at.Lat <= a.North && at.Lon >= a.West && at.Lon <= a.East;
+    public static bool Covers(LatLon at, bool landmark = false)
+    {
+        foreach (var site in _sites)
+            if (site.Contains(at, landmark))
+                return true;
+        return false;
+    }
+
+    private bool Contains(LatLon at, bool landmark) =>
+        (!landmark || !_set.KeepLandmarks) &&
+        !_failed && _area != null && at.Lat >= _area.South && at.Lat <= _area.North &&
+        at.Lon >= _area.West && at.Lon <= _area.East;
 
     private sealed record Area(double South, double North, double West, double East);
-    private static Area? _area;
+    private readonly Area? _area;
 
     public static void Shutdown()
     {
@@ -177,20 +253,27 @@ internal static class BuildingRuntime
             Log.Warning($"Buildings: unpatching failed: {ex.Message}");
         }
         _harmony = null;
+        _sites = [];
     }
 
-    private static void Fail(string where, Exception ex)
+    private void Fail(string where, Exception ex)
     {
         _failed = true;
-        Status = $"off after an error in {where} ({ex.GetType().Name}); see the log";
-        Log.Error($"Buildings: {where} threw; buildings are off for this session, everything else carries on. {ex}");
+        SiteStatus = $"off after an error in {where} ({ex.GetType().Name}); see the log";
+        Log.Error($"Buildings: {where} threw; {Name} is off for this session, everything else carries on. {ex}");
     }
 
     // ---- loading (ModLibrary.Bind prefix) ----------------------------------------------------------------------
 
     private static void BindPrefix()
     {
-        if (_failed || _loaded || _set == null)
+        foreach (var site in _sites)
+            site.Bind();
+    }
+
+    private void Bind()
+    {
+        if (_failed || _loaded)
             return;
         try
         {
@@ -202,23 +285,23 @@ internal static class BuildingRuntime
         }
     }
 
-    private static void LoadMeshes(BuildingSet set)
+    private void LoadMeshes(BuildingSet set)
     {
         _loaded = true;
         if (DeviceMeshInterleaved.Shared.IsBuilt)
         {
             // A game update moved Bind or the buffer build: adding meshes now would overrun the shared buffer.
             _failed = true;
-            Status = "off: the shared mesh buffer was already built at Bind";
-            Log.Error($"Buildings: {Status}; no meshes loaded.");
+            SiteStatus = "off: the shared mesh buffer was already built at Bind";
+            Log.Error($"Buildings: {SiteStatus}; no meshes loaded.");
             return;
         }
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        string dir = _config.BuildingsSetPath;
+        string dir = _dir;
         PbrMaterialReference plain = MakeMaterial(set.Material);
         PbrMaterialReference material = plain;
         if (_config.BuildingsMaterials)
-            material = BuildingMaterials.TryMake(dir, set.Material, plain) ?? plain;
+            material = _materials.TryMake(dir, set.Material, plain) ?? plain;
         else
             Log.Info("Buildings: materials: default (M7a): buildingsMaterials = false.");
         var byTile = set.Buildings.GroupBy(b => b.Tile).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
@@ -287,10 +370,22 @@ internal static class BuildingRuntime
             entries.AddRange(tileEntries);
             tiles.Add(new TileGroup { Tile = tile, Entries = tileEntries.ToArray() });
         }
+        if (entries.Count != set.Buildings.Count)
+            throw new InvalidDataException($"Incomplete mesh set in {dir}");
+        // Only pages containing footprint samples can change a building's base.
+        var footprintPages = new HashSet<PageKey>();
+        foreach (var entry in entries)
+            foreach (var sample in entry.Info.TerrainSamples)
+            {
+                var key = PageKey.FromDirection(SurfaceFrame.DirCcf(sample.Lat, sample.Lon), Core.Heights.ClipmapLayout.MaxLevel);
+                for (; key.Level >= Core.Heights.ClipmapLayout.MinLevel; key = key.Parent)
+                    footprintPages.Add(key);
+            }
+        Volatile.Write(ref _footprintPages, footprintPages);
         _entries = entries.ToArray();
         _tiles = tiles.ToArray();
         MeshesLoaded = meshes;
-        Status = $"{meshes} meshes loaded for {entries.Count} buildings; waiting for terrain";
+        SiteStatus = $"{meshes} meshes loaded for {entries.Count} buildings; waiting for terrain";
         Log.Info($"Buildings: {meshes} meshes for {entries.Count} buildings in {tiles.Count} tiles loaded before Bind in "
                  + $"{watch.ElapsedMilliseconds} ms (material {material.Id}: {material.DiffuseReference?.Value?.Id}, "
                  + $"{material.NormalReference?.Value?.Id}, {material.PBRMap?.Value?.Id}).");
@@ -331,9 +426,30 @@ internal static class BuildingRuntime
 
     // ---- per frame (Celestial.UpdateRenderData postfix) --------------------------------------------------------
 
+    internal static bool PlateVisible { get; private set; }
+    private bool _submittedPlate;
+
     private static void UpdateRenderDataPostfix(Celestial __instance, IViewport viewport, int frameIndex)
     {
         using var probe = FrameProbe.Time(FrameProbe.Section.Buildings);
+        bool main = viewport.Type == ViewportType.Main && __instance.Id == _config.Body;
+        bool plate = false;
+        foreach (var site in _sites)
+        {
+            if (main) site._submittedPlate = false;
+            site.Render(__instance, viewport, frameIndex);
+            plate |= site._submittedPlate;
+        }
+        if (main && plate != PlateVisible)
+        {
+            PlateVisible = plate;
+            Heights.HeightRuntime.MarkHeaderDirty();
+            Log.Info($"Buildings: LC-39A deck visible and terrain cut enabled: {plate}.");
+        }
+    }
+
+    private void Render(Celestial __instance, IViewport viewport, int frameIndex)
+    {
         if (_failed || !Enabled || _entries.Length == 0 || FailSoft.Disabled)
             return;
         try
@@ -348,7 +464,7 @@ internal static class BuildingRuntime
         }
     }
 
-    private static void Frame(Celestial body, IViewport viewport, int frameIndex)
+    private void Frame(Celestial body, IViewport viewport, int frameIndex)
     {
         if (!viewport.HasAny(ViewportOptionFlags.RenderTerrain) || viewport.Mode == CameraMode.Map)
             return;
@@ -363,12 +479,25 @@ internal static class BuildingRuntime
         double3 camCcfD = body.GetPositionCce(camera.PositionEcl).Transform(body.GetCce2Ccf());
         var cameraCcf = new Vec3d(camCcfD.X, camCcfD.Y, camCcfD.Z);
         double radius = body.MeanRadius;
-        Vec3d siteCcf = SurfaceFrame.DirCcf(_set!.Origin.Lat, _set.Origin.Lon) * radius;
+        Vec3d siteCcf = SurfaceFrame.DirCcf(_set.Origin.Lat, _set.Origin.Lon) * radius;
         double siteDistance = (cameraCcf - siteCcf).Length;
 
-        // With heights on, the ground is only final once they are armed or have given up (research 09 §6).
-        if (!_placementDone && main && siteDistance < SampleGateM && Heights.HeightRuntime.Settled)
-            SampleTerrain(body);
+        // The terrain can change again when a finer page arrives.
+        if (main && siteDistance < SampleGateM && Heights.HeightRuntime.Settled)
+        {
+            // Continue drawing each old transform until its replacement is ready. Finish
+            // the current pass before processing changes that arrived during sampling.
+            if (_placementDone && Interlocked.Exchange(ref _groundChanged, 0) != 0)
+            {
+                _placementDone = false;
+                _refreshing = true;
+                _sampleBuilding = 0;
+                _pads = FindPads(body);
+                SkippedReasons.Clear();
+                foreach (Entry entry in _entries) entry.NextSample = 0;
+            }
+            if (!_placementDone) SampleTerrain(body);
+        }
         if (Placed == 0 || siteDistance > SiteGateM + 5_000)
         {
             if (main)
@@ -376,7 +505,7 @@ internal static class BuildingRuntime
             return;
         }
 
-        BuildingMaterials.VerifyBound();
+        _materials.VerifyBound();
         var watch = System.Diagnostics.Stopwatch.StartNew();
         doubleQuat ccf2Cce = body.GetCcf2Cce();
         double pixelsPerRadian = Math.Max(1, viewport.Height) / Math.Max(1e-3, (double)camera.GetFieldOfView());
@@ -406,6 +535,8 @@ internal static class BuildingRuntime
             {
                 if (!e.Placed || e.Skip)
                     continue;
+                bool plate = e.Info.Osm == "site/lc39a-deck";
+                if (plate && !(Heights.HeightRuntime.Armed && Heights.OnDemandHeights.CapeActive && Heights.PadPosePatch.Detached)) continue;
                 double distance = (cameraCcf - e.CentreCcf).Length;
                 int lod = BuildingLod.Select(distance, e.Info.RadiusM, pixelsPerRadian, e.PreviousLod, e.T1 != null, _lod);
                 if (main)
@@ -431,6 +562,7 @@ internal static class BuildingRuntime
                     p?.AddInstance(new PartModel.PerInstanceData { ModelMatrix = model, StateBitFlag = 0, EmissiveColor = 0, Wetness = 0f },
                         viewport, frameIndex);
                 }
+                if (main && plate) _submittedPlate = true;
             }
         }
         if (main)
@@ -457,13 +589,13 @@ internal static class BuildingRuntime
 
     // ---- datum A: the base of every building on the game terrain (research 06 §4) ------------------------------
 
-    private static void SampleTerrain(Celestial body)
+    private void SampleTerrain(Celestial body)
     {
         if (!body.HasTerrainHeightmap)
             return;
         if (double.IsNaN(LandmarkHeight) || LandmarkHeight == 0)
         {
-            double h = body.GetTerrainHeightFromDirCcf(ToD(SurfaceFrame.DirCcf(_set!.Origin.Lat, _set.Origin.Lon)), accurate: true);
+            double h = body.GetTerrainHeightFromDirCcf(ToD(SurfaceFrame.DirCcf(_set.Origin.Lat, _set.Origin.Lon)), accurate: true);
             if (!double.IsFinite(h) || h == 0.0)
             {
                 if (++_waitFrames == ReadyWarnFrames)
@@ -481,7 +613,7 @@ internal static class BuildingRuntime
             else
                 Log.Info($"Buildings: terrain ready, site origin at {h:F2} m above the mean radius; sampling footprints.");
             _pads = FindPads(body);
-            Status = "sampling the terrain under the footprints";
+            SiteStatus = "sampling the terrain under the footprints";
         }
 
         int budget = SamplesPerFrame;
@@ -498,6 +630,9 @@ internal static class BuildingRuntime
             }
             if (e.NextSample < samples.Count)
                 break;
+            if (e.Placed) Placed--;
+            if (e.Skip) Skipped--;
+            e.Placed = e.Skip = false;
             PlaceOne(e, body.MeanRadius);
             _sampleBuilding++;
         }
@@ -505,10 +640,10 @@ internal static class BuildingRuntime
             FinishPlacement(body.MeanRadius);
     }
 
-    private static void PlaceOne(Entry e, double meanRadius)
+    private void PlaceOne(Entry e, double meanRadius)
     {
         // Real tidal flats lie at 0.3-0.5 m: under the stock datum's sea cut-off, above the real one.
-        e.Base = BasePlacement.Compute(e.Heights, _set!.PlinthM,
+        e.Base = BasePlacement.Compute(e.Heights, _set.PlinthM,
             Heights.HeightRuntime.Armed ? BasePlacement.MinBaseHeightsM : BasePlacement.MinBaseM);
         if (e.Base.Status != BaseStatus.Ok)
         {
@@ -535,27 +670,27 @@ internal static class BuildingRuntime
         Placed++;
     }
 
-    private static Vec3d PadCcf(double padE, double padN, double r)
+    private Vec3d PadCcf(double padE, double padN, double r)
     {
         // Pads are stored as east/north on the site origin's tangent plane; lift back onto the sphere of radius r.
-        SurfaceFrame site = SurfaceFrame.At(_set!.Origin, r, 0);
+        SurfaceFrame site = SurfaceFrame.At(_set.Origin, r, 0);
         Vec3d p = site.OriginCcf + site.East * padE + site.North * padN;
         return p.Normalized() * r;
     }
 
-    private static void Skip(Entry e, string why)
+    private void Skip(Entry e, string why)
     {
         e.Skip = true;
         Skipped++;
         SkippedReasons.Add($"{e.Info.Osm} {e.Info.Name}: {why}");
     }
 
-    private static List<(double, double, double, string)> FindPads(Celestial body)
+    private List<(double, double, double, string)> FindPads(Celestial body)
     {
         var pads = new List<(double, double, double, string)>();
         try
         {
-            SurfaceFrame site = SurfaceFrame.At(_set!.Origin, body.MeanRadius, 0);
+            SurfaceFrame site = SurfaceFrame.At(_set.Origin, body.MeanRadius, 0);
             foreach (LocationReference loc in body.BodyTemplate.Locations)
             {
                 if (!loc.ShowGroundMarker || loc.GetStaticObject() is not { } so)
@@ -578,7 +713,7 @@ internal static class BuildingRuntime
         return pads;
     }
 
-    private static void FinishPlacement(double meanRadius)
+    private void FinishPlacement(double meanRadius)
     {
         _placementDone = true;
         foreach (TileGroup t in _tiles)
@@ -592,7 +727,13 @@ internal static class BuildingRuntime
         }
         var spreads = _entries.Where(e => e.Placed).Select(e => e.Base.Spread).ToList();
         SpreadHistogram = BasePlacement.SpreadHistogram(spreads);
-        Status = $"drawing {Placed} buildings ({Skipped} skipped); material: {BuildingMaterials.Status}";
+        SiteStatus = $"drawing {Placed} buildings ({Skipped} skipped); material: {_materials.Status}";
+        if (_refreshing)
+        {
+            _refreshing = false;
+            Log.Info($"Buildings: refreshed {Name} after terrain changed, {Placed} placed and {Skipped} skipped.");
+            return;
+        }
         Log.Info($"Buildings: placed {Placed} of {_entries.Length} ({Skipped} skipped); base spread "
                  + string.Join(", ", BasePlacement.SpreadBinLabels.Select((l, i) => $"{l}: {SpreadHistogram[i]}")) + ".");
         foreach (string s in SkippedReasons.Take(20))
@@ -602,7 +743,7 @@ internal static class BuildingRuntime
                 $"Buildings: spread {e.Base.Spread:F1} m (min {e.Base.Min:F1}, median {e.Base.Median:F1}, max {e.Base.Max:F1}, base {e.Base.Base:F1}) {e.Info.Osm} {e.Info.Name}"));
         if (_entries.Length > 0)
         {
-            Entry first = _entries.Where(e => e.Placed).OrderBy(e => (e.CentreCcf - SurfaceFrame.DirCcf(_set!.Origin.Lat, _set.Origin.Lon) * meanRadius).Length).FirstOrDefault()!;
+            Entry first = _entries.Where(e => e.Placed).OrderBy(e => (e.CentreCcf - SurfaceFrame.DirCcf(_set.Origin.Lat, _set.Origin.Lon) * meanRadius).Length).FirstOrDefault()!;
             if (first != null)
                 Log.Info(string.Create(CultureInfo.InvariantCulture,
                     $"Buildings: nearest to the site origin: {first.Info.Osm} {first.Info.Name}, base {first.Base.Base:F2} m."));

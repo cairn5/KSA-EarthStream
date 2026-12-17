@@ -56,6 +56,7 @@ internal static class VtRuntime
     private static LayerCatalog? _catalog;
     private static StreamingEngine? _engine;
     private static CoverageFillSource? _source;
+    private static SitePhotoSource? _photos;
     private static VtGpu? _gpu;
 
     /// <summary>What the UpdateUvOffsets postfix copies into each viewport's block this frame.</summary>
@@ -379,11 +380,13 @@ internal static class VtRuntime
                  + string.Join(", ", kept.Select(l => $"{l.Info.Name} ({l.Info.Priority})").Concat(extra.Select(e => $"{e.Name} ({e.Priority}, on demand)"))) + ".");
         CoverageFillSource source = _catalog.CreateAlbedoSource(baseMax, extra, l => !kept.Contains(l))
             ?? throw new InvalidOperationException("no albedo layer is left (local or on demand)");
+        var photos = new SitePhotoSource(source, m => Log.Warning("Site imagery: " + m));
         StreamingEngine? engine = null;
         VtGpu gpu;
         try
         {
-            engine = new StreamingEngine(source, settings, m => Log.Warning("Residency: " + m));
+            foreach (var site in Buildings.BuildingRuntime.Sites) site.AddPhotoLayer(photos);
+            engine = new StreamingEngine(photos, settings, m => Log.Warning("Residency: " + m));
             engine.Start();
             gpu = new VtGpu(device, renderer.TextureSystem, slots, settings.UploadsPerFrame);
         }
@@ -391,9 +394,11 @@ internal static class VtRuntime
         {
             // VtGpu cleans up after its own constructor; the engine's IO threads are ours to stop.
             engine?.Dispose();
+            photos.Dispose();
             throw;
         }
 
+        _photos = photos;
         _source = source;
         _engine = engine;
         _gpu = gpu;
@@ -438,6 +443,7 @@ internal static class VtRuntime
 
         LayerCatalog? catalog;
         StreamingEngine? engine;
+        SitePhotoSource? photos;
         VtGpu? gpu;
         lock (Gate)
         {
@@ -451,6 +457,8 @@ internal static class VtRuntime
             _catalog = null;
             _engine = null;
             _gpu = null;
+            photos = _photos;
+            _photos = null;
             _source = null;
         }
 
@@ -458,6 +466,7 @@ internal static class VtRuntime
         Exception? first = null;
         // Engine first: its IO workers read the packs the catalog owns.
         Try(() => engine?.Dispose());
+        Try(() => photos?.Dispose());
         Try(() => catalog?.Dispose());
         if (gpu != null)
         {

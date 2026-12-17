@@ -10,6 +10,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Heights/CapeNavd88.bin.gz" LogicalName="CapeNavd88" WithCulture="false" />
     <InternalsVisibleTo Include="EarthStream.Core.Tests" />
   </ItemGroup>
 </Project>

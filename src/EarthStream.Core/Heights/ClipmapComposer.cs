@@ -142,6 +142,9 @@ public sealed class ClipmapComposer
         int n = 0;
         foreach (var l in _layers.All)
         {
+            // A dynamic layer starting above this level contributes no samples here.
+            // In particular, the L13 Cape patch must not force global L11/12 per-texel lookups.
+            if (l.Dynamic != null && l.MinLevel > level) continue;
             if (l.MinLevel > level) return false;
             if (n == pages.Length) break;
             int finest = l.Dynamic is { } dyn ? dyn.FinestPublishedAncestor(pageKey, level)

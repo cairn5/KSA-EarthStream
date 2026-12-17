@@ -1,0 +1,26 @@
+﻿# Launch complex generation for the 2025–26 site layouts
+
+Start with LC-39A. Reuse the same layer contracts at Starbase, keeping a separate observation history for each facility. All generation runs offline. The game consumes the existing height, ground-page and mesh formats.
+
+## Pick a dated state
+
+1. Choose a single target day within 2025–26 per site based on the best available dated aerial coverage. Record the source acquisition date, licence, resolution, footprint, estimated registration error and checksum for every input. Check each change against a dated overhead or oblique view. An OSM extract date alone cannot establish completion.
+2. Reproject bare earth, image tiles and footprints to one east/north grid centred on the game marker. Register using stable pavement corners and road junctions. Keep roof lean corrections separate from ground alignment. Reject or flag registrations over one source pixel.
+3. Classify each object as observed, inferred, removed or unresolved on the target date. Keep 2024 Milton and NAIP imagery as older evidence. Use earlier lidar for stable slopes only. If no 2025–26 images cover an area, label its reconstruction as inferred and retain the input dates in the review report. Never present generated detail as evidence of construction.
+
+## Build the plate
+
+- **Geometry.** Maintain one set of breaklines for the level deck, trench lips, ramp, retaining walls and terrain cut. Fit slopes to accepted survey samples. Share the perimeter and elevation between the terrain seam and the custom mesh. Validate spawn, collision and rendered deck heights independently. Keep launch clearance, roads, shorelines and structural edges under explicit geometric control.
+- **Layout**. Use the current OpenStreetMap pad boundary, nearby structures, rails and retaining wall alongside the surveyed geometry. Separate mapped edges from inferred lane and pavement detail. Use one north-up frame for every candidate, with the rectangular texture centred 6.5 m west of the LC-39A launch marker.
+- **Ground**. Generate a new albedo across the whole apron. Reference a clear 2026 Sentinel-2 pass for regional colour and the finer 2024 NOAA aerial for concrete wear. Omit buildings, vehicles and lighting baked into the source photographs. Keep the geometry and terrain cut independent of the generated image.
+- **Output**. Follow the [local generation instructions](../../tools/buildings/sitegen/README.md) for the 1024 by 1168 atlas slot. Preserve the current procedural bake during evaluation. Distribute derived assets only after checking source rights.
+
+## Acceptance checks
+
+Overlay the guide on the result, measure the position of the launch point, and check the bridge edges at both mouths. Reject invented hardware, false markings, directional shadows, smeared material boundaries and implausible wear. Inspect both trench entrances, the flat deck, the low approach and the same view after crossing a terrain LOD boundary. Check building bases again when streamed terrain replaces the initial ground.
+
+## Local models
+
+The workstation has two independent full-image options. SDXL with ControlNet and IP-Adapter Plus separates layout strength from reference strength. FLUX.2 klein 4B receives the same guide and two references in one request. Both use CPU offloading on the 8 GiB GPU. Pinned model revisions and checksums live in `tools/buildings/sitegen`. The weights stay on the data drive.
+
+The prior SD 1.5 masked smoke test is independent of the whole-plate workflow. [Qwen Image Edit 2511](https://huggingface.co/Qwen/Qwen-Image-Edit-2511) remains a candidate for a future comparison. Its full weights would require substantially more memory traffic on this workstation.

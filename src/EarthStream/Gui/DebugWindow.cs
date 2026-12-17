@@ -178,17 +178,24 @@ internal static class DebugWindow
         bool on = BuildingRuntime.Enabled;
         if (ImGui.Checkbox("Draw buildings", ref on))
             BuildingRuntime.Enabled = on;
-        BuildingRuntime.FrameCounts f = BuildingRuntime.Last;
+        foreach (var site in BuildingRuntime.Sites)
+            DrawSite(site);
+    }
+
+    private static void DrawSite(BuildingRuntime site)
+    {
+        ImGui.Text($"{site.Name}: {site.SiteStatus}");
+        BuildingRuntime.FrameCounts f = site.Last;
         ImGui.Text(string.Create(CultureInfo.InvariantCulture,
-            $"meshes {BuildingRuntime.MeshesLoaded}  placed {BuildingRuntime.Placed}  skipped {BuildingRuntime.Skipped}  "
-            + $"site ground {BuildingRuntime.LandmarkHeight:F1} m"));
+            $"meshes {site.MeshesLoaded}  placed {site.Placed}  skipped {site.Skipped}  "
+            + $"site ground {site.LandmarkHeight:F1} m"));
         ImGui.Text(string.Create(CultureInfo.InvariantCulture,
             $"this frame: LOD0 {f.Lod0}  LOD1 {f.Lod1}  culled {f.Culled}  tiles {f.TilesDrawn} drawn, {f.TilesCulled} culled  {f.Milliseconds:F2} ms"));
-        int[] h = BuildingRuntime.SpreadHistogram;
+        int[] h = site.SpreadHistogram;
         ImGui.Text("base spread: " + string.Join("  ", Core.Buildings.BasePlacement.SpreadBinLabels.Select((l, i) => $"{l} {h[i]}")));
-        foreach (string s in BuildingRuntime.SkippedList.Take(5))
+        foreach (string s in site.SkippedList.Take(5))
             ImGui.Text("  skipped " + s);
-        foreach (string a in BuildingRuntime.Attribution.Take(1))
+        foreach (string a in site.Attribution.Take(1))
             ImGui.Text(a); // ODbL: OpenStreetMap credit while buildings are drawn
     }
 

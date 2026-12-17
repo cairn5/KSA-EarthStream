@@ -119,6 +119,9 @@ public sealed record EarthStreamConfig
     /// <summary>Building set folder (manifest.json + tiles\), relative to <see cref="DataRoot"/> unless rooted.</summary>
     public string BuildingsSet { get; init; } = @"buildings\starbase_merged2";
 
+    public IReadOnlyList<string> AdditionalBuildingSets { get; init; } = [];
+    public bool SitePhotoCleanup { get; init; } = true;
+
     public string BuildingsSetPath => Path.IsPathRooted(BuildingsSet) ? BuildingsSet : Path.Combine(DataRoot, BuildingsSet);
 
     /// <summary>Which game renderer draws the buildings: PartModel (cascaded shadows) or StaticObjectModel (pad lighting).</summary>
@@ -560,6 +563,12 @@ public sealed record EarthStreamConfig
                 }
                 case "buildings":
                     config = config with { Buildings = ReadBool(key, value, config.Buildings, warnings) };
+                    break;
+                case "sitePhotoCleanup":
+                    config = config with { SitePhotoCleanup = ReadBool(key, value, config.SitePhotoCleanup, warnings) };
+                    break;
+                case "additionalBuildingSets":
+                    config = config with { AdditionalBuildingSets = ReadIdList(key, value, config.AdditionalBuildingSets, warnings) };
                     break;
                 case "buildingsSet":
                     config = config with { BuildingsSet = ReadString(key, value, config.BuildingsSet, warnings) };
