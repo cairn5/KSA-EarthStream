@@ -41,3 +41,16 @@ The control image is north-up, centred 6.5 m west of the launch marker. It cover
 [SDXL](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0) starts from noise. [ControlNet](https://huggingface.co/xinsir/controlnet-canny-sdxl-1.0) receives only edges. [IP-Adapter Plus](https://huggingface.co/h94/IP-Adapter) encodes the concrete and satellite references separately, weighted 85% and 15%. The [FP16 VAE](https://huggingface.co/madebyollin/sdxl-vae-fp16-fix) decodes the result. Adjust `--control`, `--style` or `--steps` for SDXL. [FLUX.2 klein 4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B) instead uses three image references with text instructions. Both support `--seed`.
 
 Review the placement of marks at the bridge, wall ends, rail curves and building bases. Reject invented objects or baked-in shadows. A generated marking is not evidence of a real feature. Output goes to `D:/KSAData/sitegen/lc39a/<model>-<seed>.png`. Neither pipeline deploys anything or modifies the previous texture.
+
+## Facility materials
+
+After generating facility seed 45, keep the same site inputs and run these commands from the repository root.
+
+```powershell
+& $gen tools/buildings/sitegen/generate.py relief --seed 45
+& $geo tools/buildings/sitegen/materials.py --seed 45
+```
+
+The output directory is `lc39a/pbr-45` under the data root. The 4096 square maps share the north-up facility bounds. FLUX generates the colour and relief references at 1 m per pixel. The bake rasterizes the mapped classes at 25 cm per pixel and adds seeded detail. Only filtered local variation in the AI relief contributes to displacement. The peak cosmetic offsets are 44 mm for vegetation, 22 mm for gravel, 7 mm for asphalt, 4 mm for hardstands and zero for water. These are artistic choices. All outputs are offline assets. Never add this height channel to terrain or collision.
+
+Load albedo as sRGB. Load other maps as linear data. Use OpenGL tangent normals (+Y north), perceptual roughness and zero metalness. Decode unsigned 16-bit displacement using the formula in material.json after conversion to float. The preview uses an overhead camera and angled light with GGX highlights. Review for residual shadows and invented objects before runtime use.

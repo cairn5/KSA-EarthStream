@@ -49,7 +49,7 @@ def sdxl(root, guide, concrete, satellite, seed, steps, weight, style):
             generator=torch.Generator('cpu').manual_seed(seed)).images[0]
 
 
-def klein(root, guide, concrete, satellite, seed, facility=False):
+def klein(root, guide, concrete, satellite, seed, facility=False, relief=False):
     import torch
     from diffusers import Flux2KleinPipeline
     pipe = Flux2KleinPipeline.from_pretrained(root/'klein4b', torch_dtype=torch.bfloat16,
@@ -76,6 +76,12 @@ def klein(root, guide, concrete, satellite, seed, facility=False):
                   'the plaza. Only teal areas contain water. Preserve all roads and intersections. Empty flat foundations, '
                   'overcast daylight, no structures, aircraft, roofs, ground markings, vehicles, shadows or text.')
         refs = [satellite, guide]
+    if relief:
+        prompt = ('Produce one monochrome grayscale PBR micro displacement map of the entire ground in image 1. '
+                  'Image 2 supplies exact boundaries. Match the plan exactly. Flat middle gray concrete with '
+                  'thin dark joints. Small pebbly gray noise for sand and gravel, subtle tracks. Rough fine '
+                  'speckled grey grass, uniform mid grey water. Only small variations around neutral grey. '
+                  'Orthographic ground surface texture, no buildings, shadows, lighting, text or borders.')
     return pipe(prompt=prompt, image=refs,
                 width=guide.width, height=guide.height, guidance_scale=1.0, num_inference_steps=4,
                 generator=torch.Generator('cpu').manual_seed(seed)).images[0]
@@ -83,7 +89,7 @@ def klein(root, guide, concrete, satellite, seed, facility=False):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('model', choices=['sdxl', 'klein', 'facility'])
+    p.add_argument('model', choices=['sdxl', 'klein', 'facility', 'relief'])
     p.add_argument('--root', type=Path, default=Path('D:/KSAData/sitegen'))
     p.add_argument('--seed', type=int, default=39)
     p.add_argument('--steps', type=int, default=28)
@@ -98,8 +104,11 @@ def main():
     from PIL import Image
     import numpy as np
     folder = root/'lc39a'
-    facility = args.model == 'facility'
+    relief = args.model == 'relief'
+    facility = args.model == 'facility' or relief
     names = ('facility-plan', 'facility-naip') if facility else ('layout', 'apron', 'satellite')
+    if relief:
+        names = ('facility-plan', f'facility-{args.seed}')
     inputs = [Image.open(folder/(x+'.png')).convert('RGB') for x in names]
     if facility:
         inputs.insert(1, None)  # No separate concrete sample for the facility.
@@ -108,7 +117,7 @@ def main():
     if args.model == 'sdxl':
         im = sdxl(root, *inputs, args.seed, args.steps, args.control, args.style)
     else:
-        im = klein(root, *inputs, args.seed, facility)
+        im = klein(root, *inputs, args.seed, facility, relief)
     if im.size != inputs[0].size or np.asarray(im).std() < 3:
         raise ValueError(f'Unexpected model output {im.size}')
     if not facility:

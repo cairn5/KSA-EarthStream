@@ -24,12 +24,13 @@ SIZE = 1024
 BOUNDS = (-512, -576, 512, 448)
 
 
-def point(east, north):
-    return round(east - BOUNDS[0]), round(BOUNDS[3] - north)
+def point(east, north, scale=1):
+    return round((east - BOUNDS[0])*scale), round((BOUNDS[3] - north)*scale)
 
 
 def plan(extract, satellite):
-    nodes = {n['id']: point(*en(n)) for n in extract['elements'] if n['type'] == 'node'}
+    scale = satellite.width / SIZE
+    nodes = {n['id']: point(*en(n), scale) for n in extract['elements'] if n['type'] == 'node'}
     ways = {w['id']: w for w in extract['elements'] if w['type'] == 'way'}
     # Limit clipped bright concrete and deep scrub shadows in the colour reference.
     base = satellite.convert('RGB').point(lambda v: 36 + .68*v)
@@ -61,7 +62,7 @@ def plan(extract, satellite):
     for layer in layers:
         for pts, color, width in layer:
             if width:
-                draw.line(pts, fill=color, width=width, joint='curve')
+                draw.line(pts, fill=color, width=round(width*scale), joint='curve')
             elif pts[0] == pts[-1] and len(pts) >= 4:
                 draw.polygon(pts, fill=color)
     return base
