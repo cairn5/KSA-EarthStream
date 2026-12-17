@@ -68,14 +68,14 @@ def klein(root, guide, concrete, satellite, seed, facility=False):
     refs = [plan, concrete, satellite.resize((256,256))]
     if facility:
         prompt = ('Photorealistic vertical aerial photo of vacant Florida spaceport grounds, exactly matching '
-                  'the first map. Image 2 provides satellite colours, image 3 concrete wear. All teal polygons '
+                  'the second map. Match the first aerial photograph for scale, colour, texture and surface wear. All teal polygons '
                   'are dark still water including the triangular western reservoir and narrow northern canals. '
                   'All tan polygons are dry compacted earth, light grey gravel and vehicle tracks. All green '
                   'polygons are grass or scrub. Match every paved footprint. The southern concrete crawler ramp '
-                  'ends at a square concrete plaza at centre. A dry triangular blast deflector of weathered grey concrete extends north from '
+                  'ends at a square concrete plaza at centre. Weathered flat concrete paving extends north from '
                   'the plaza. Only teal areas contain water. Preserve all roads and intersections. Empty flat foundations, '
                   'overcast daylight, no structures, aircraft, roofs, ground markings, vehicles, shadows or text.')
-        refs = [guide, satellite.resize((512,512)), concrete]
+        refs = [satellite, guide]
     return pipe(prompt=prompt, image=refs,
                 width=guide.width, height=guide.height, guidance_scale=1.0, num_inference_steps=4,
                 generator=torch.Generator('cpu').manual_seed(seed)).images[0]
@@ -99,8 +99,10 @@ def main():
     import numpy as np
     folder = root/'lc39a'
     facility = args.model == 'facility'
-    names = ('facility-plan', 'apron', 'facility-satellite') if facility else ('layout', 'apron', 'satellite')
+    names = ('facility-plan', 'facility-naip') if facility else ('layout', 'apron', 'satellite')
     inputs = [Image.open(folder/(x+'.png')).convert('RGB') for x in names]
+    if facility:
+        inputs.insert(1, None)  # No separate concrete sample for the facility.
     print(torch.cuda.get_device_name(), args.model, flush=True)
     start = time.monotonic()
     if args.model == 'sdxl':

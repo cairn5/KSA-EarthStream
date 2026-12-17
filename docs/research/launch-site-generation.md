@@ -12,7 +12,7 @@ Start with LC-39A. Reuse the same layer contracts at Starbase, keeping a separat
 
 - **Geometry.** Maintain one set of breaklines for the level deck, trench lips, ramp, retaining walls and terrain cut. Fit slopes to accepted survey samples. Share the perimeter and elevation between the terrain seam and the custom mesh. Validate spawn, collision and rendered deck heights independently. Keep launch clearance, roads, shorelines and structural edges under explicit geometric control.
 - **Layout**. Use the current OpenStreetMap pad boundary, nearby structures, rails and retaining wall alongside the surveyed geometry. Separate mapped edges from inferred lane and pavement detail. Keep both grids north-up. The 1,024 m square facility plate is centred 64 m south of the LC-39A marker to cover the integration hangar. The separate raised pad texture is centred 6.5 m west of the marker.
-- **Ground**. Generate a new albedo across the entire compound including its perimeter road, tank farms, drainage, eastern works and integration area. Reference a clear 2026 Sentinel-2 pass for regional colour and the finer 2024 NOAA aerial for concrete wear. Omit buildings, vehicles and lighting baked into the source photographs. Keep the geometry and terrain cut independent of the generated image.
+- **Ground**. Generate a new albedo across the entire compound including its perimeter road, tank farms, drainage, eastern works and integration area. Use the July 2025 NAIP aerial for facility materials and the December 2026 map extract for layout. The separate close-up deck workflow uses Sentinel and NOAA. Omit buildings, vehicles and lighting baked into the source photographs. Keep the geometry and terrain cut independent of the generated image.
 - **Output**. Follow the [local generation instructions](../../tools/buildings/sitegen/README.md) for the full facility preview at 1 m per pixel. Reserve the 1024 by 1168 atlas slot for the raised pad alone. Preserve the current procedural bake during evaluation. Distribute derived assets only after checking source rights.
 
 ## Acceptance checks
@@ -21,6 +21,10 @@ Overlay the guide on the result, measure the position of the launch point, and c
 
 ## Local models
 
-The workstation has two independent full-image options. SDXL with ControlNet and IP-Adapter Plus separates layout strength from reference strength. FLUX.2 klein 4B receives the same guide and two references in one request. Both use CPU offloading on the 8 GiB GPU. Pinned model revisions and checksums live in `tools/buildings/sitegen`. The weights stay on the data drive.
+The workstation has two independent full-image options. SDXL with ControlNet and IP-Adapter Plus separates layout strength from reference strength. FLUX.2 klein 4B receives the NAIP photo and surface plan together for the facility. Both use CPU offloading on the 8 GiB GPU. Pinned model revisions and checksums live in `tools/buildings/sitegen`. The weights stay on the data drive.
 
 The prior SD 1.5 masked smoke test is independent of the whole-plate workflow. [Qwen Image Edit 2511](https://huggingface.co/Qwen/Qwen-Image-Edit-2511) remains a candidate for a future comparison. Its full weights would require substantially more memory traffic on this workstation.
+
+## LC-39A elevation evidence
+
+The [USGS point cloud](https://www.sciencebase.gov/catalog/item/63402403d34e342aee073860) carries the 2018 Florida project name. GPS times on 106,797 cached returns within 60 Web Mercator units of the marker span 2019-01-06 20:12:38 to 20:12:58 UTC. Use stable slopes as a baseline. Verify later construction separately. Keep generated displacement cosmetic.

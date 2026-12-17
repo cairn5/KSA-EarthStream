@@ -16,7 +16,7 @@ $env:PIP_CACHE_DIR = "$root\tmp\pip"
 & $gen tools/buildings/sitegen/fetch_models.py
 & $geo tools/buildings/sitegen/guides.py
 & $geo tools/buildings/sitegen/facility.py
-& $gen tools/buildings/sitegen/generate.py facility --seed 44
+& $gen tools/buildings/sitegen/generate.py facility --seed 45
 # Optional close-up apron candidates for the separate raised pad
 & $gen tools/buildings/sitegen/generate.py sdxl
 & $gen tools/buildings/sitegen/generate.py klein
@@ -26,7 +26,7 @@ For a fresh environment install the geospatial packages from `tools/buildings/re
 
 ## Facility plate
 
-The facility command generates the whole 1024 m square at 1 m per pixel in one FLUX pass. Use the same saved extract as the pad guide. The launch marker lies at (512, 448) from top left. The rectangle covers the [compound](https://www.openstreetmap.org/way/1316188252) and extends south through the integration hangar. See `facility.json` for local bounds and source dates. The input combines reprojected Sentinel colour and mapped surface classes. Roof footprints are treated as foundation pads. Inspect for invented structures and position errors before use. This is an offline preview with no terrain blending or runtime installation.
+The facility command generates the whole 1024 m square at 1 m per pixel in one FLUX pass. Use the same saved extract as the pad guide. The launch marker lies at (512, 448) from top left. The rectangle covers the [compound](https://www.openstreetmap.org/way/1316188252) and extends south through the integration hangar. See `facility.json` for local bounds and source dates. The primary reference is [USDA NAIP, 30 July 2025](https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/fl_m_2808028_nw_17_030_20250730), originally 30 cm per pixel. The service supplies a 2048 pixel crop, reprojected to the 1024 pixel generation grid. The second input overlays mapped surface classes on this grid. The separate pad workflow uses Sentinel and NOAA. Roof footprints are treated as foundation pads. Inspect for invented structures and position errors before use. This is an offline preview with no terrain blending or runtime installation.
 
 ## Raised pad coordinates and provenance
 
