@@ -21,6 +21,16 @@ public class ScenarioLoaderTests
     }
 
     [Fact]
+    public void HeroShotsAreLargeAndWaitForTheGround()
+    {
+        IReadOnlyList<Scenario> all = ScenarioLoader.LoadAll(File.ReadAllText(RepoFile(Path.Combine("scripts", "scenarios-hero.json"))));
+        Assert.All(all, s => Assert.Equal(2, s.Timing.ScreenshotScale));
+        Assert.All(all.SelectMany(s => s.Poses), p => Assert.True(p.WaitOnDemandIdleSeconds > 0));
+        // hero-shots.ps1 collects every picture in one folder, by pose name.
+        Assert.Equal(all.Sum(s => s.Poses.Count), all.SelectMany(s => s.Poses).Select(p => p.Name).Distinct().Count());
+    }
+
+    [Fact]
     public void OnDemandScenariosWaitForBakingAndDeleteThroughTheHook()
     {
         IReadOnlyList<Scenario> all = ScenarioLoader.LoadAll(ShippedJson);

@@ -1,0 +1,331 @@
+{
+  "version": 1,
+  "description": "Hero shots for the repository's pages, run by scripts/hero-shots.ps1. Twice the window's size, long warm-up so the finer pages the larger picture asks for have arrived. Pose keys as in scenarios.json; 'orbit' puts the camera that many metres back from the point.",
+  "defaults": {
+    "body": "Earth",
+    "altitudeReference": "terrain",
+    "timing": {
+      "bootFrames": 240,
+      "holdFrames": 30,
+      "settleFrames": 240,
+      "warmFrames": 500,
+      "screenshotScale": 2,
+      "screenshotFlags": "",
+      "bootTimeoutSeconds": 300,
+      "stepTimeoutSeconds": 240,
+      "fileTimeoutSeconds": 60,
+      "warpTimeoutSeconds": 120
+    }
+  },
+  "scenarios": [
+    {
+      "name": "hero-miami",
+      "description": "Downtown and Brickell over the bay, and South Beach. Afternoon, so the light comes from behind a camera that looks east.",
+      "sun": {
+        "elevationDeg": 27,
+        "phase": "afternoon",
+        "lat": 25.77,
+        "lon": -80.19,
+        "ifUnreachable": "noon",
+        "overshootToleranceDeg": 3
+      },
+      "logOnDemand": true,
+      "poses": [
+        {
+          "name": "miami-downtown",
+          "lat": 25.758,
+          "lon": -80.222,
+          "alt": 900,
+          "heading": 62,
+          "pitch": -19,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "miami-brickell-bay",
+          "lat": 25.764,
+          "lon": -80.19,
+          "alt": 60,
+          "heading": 325,
+          "pitch": -13,
+          "orbit": 3000,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "miami-beach",
+          "lat": 25.779,
+          "lon": -80.136,
+          "alt": 30,
+          "heading": 55,
+          "pitch": -17,
+          "orbit": 3800,
+          "waitOnDemandIdleSeconds": 240
+        }
+      ]
+    },
+    {
+      "name": "hero-london",
+      "description": "The City, the Thames and Canary Wharf from the south. The December sun peaks near 15 degrees.",
+      "sun": {
+        "elevationDeg": 13,
+        "phase": "afternoon",
+        "lat": 51.505,
+        "lon": -0.08,
+        "ifUnreachable": "noon",
+        "overshootToleranceDeg": 3
+      },
+      "logOnDemand": true,
+      "poses": [
+        {
+          "name": "london-city-thames",
+          "lat": 51.5085,
+          "lon": -0.081,
+          "alt": 60,
+          "heading": 58,
+          "pitch": -15,
+          "orbit": 2600,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "london-westminster",
+          "lat": 51.502,
+          "lon": -0.119,
+          "alt": 40,
+          "heading": 40,
+          "pitch": -17,
+          "orbit": 2000,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "london-canary-wharf",
+          "lat": 51.504,
+          "lon": -0.019,
+          "alt": 70,
+          "heading": 325,
+          "pitch": -14,
+          "orbit": 2500,
+          "waitOnDemandIdleSeconds": 240
+        }
+      ]
+    },
+    {
+      "name": "hero-houston",
+      "description": "Downtown Houston, then NASA's Johnson Space Center with Clear Lake.",
+      "sun": {
+        "elevationDeg": 27,
+        "phase": "afternoon",
+        "lat": 29.66,
+        "lon": -95.23,
+        "ifUnreachable": "noon",
+        "overshootToleranceDeg": 3
+      },
+      "logOnDemand": true,
+      "poses": [
+        {
+          "name": "houston-downtown",
+          "lat": 29.7585,
+          "lon": -95.3665,
+          "alt": 90,
+          "heading": 45,
+          "pitch": -14,
+          "orbit": 2400,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "houston-downtown-wide",
+          "lat": 29.758,
+          "lon": -95.367,
+          "alt": 60,
+          "heading": 345,
+          "pitch": -20,
+          "orbit": 4500,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "houston-nasa-campus",
+          "lat": 29.559,
+          "lon": -95.09,
+          "alt": 10,
+          "heading": 35,
+          "pitch": -20,
+          "orbit": 1700,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "houston-nasa-clear-lake",
+          "lat": 29.558,
+          "lon": -95.085,
+          "alt": 10,
+          "heading": 125,
+          "pitch": -20,
+          "orbit": 2400,
+          "waitOnDemandIdleSeconds": 240
+        }
+      ]
+    },
+    {
+      "name": "hero-canyon-morning",
+      "description": "Grand Canyon from above the south and east rims, 1.3 to 1.8 km up: the whole shape of the land, no close detail.",
+      "sun": {
+        "elevationDeg": 22,
+        "phase": "morning",
+        "lat": 36.06,
+        "lon": -112.0,
+        "ifUnreachable": "noon",
+        "overshootToleranceDeg": 3
+      },
+      "logOnDemand": true,
+      "poses": [
+        {
+          "name": "canyon-east-rim",
+          "lat": 36.02,
+          "lon": -111.8,
+          "alt": 1500,
+          "heading": 300,
+          "pitch": -13,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "canyon-south-rim",
+          "lat": 36.025,
+          "lon": -112.06,
+          "alt": 1700,
+          "heading": 15,
+          "pitch": -16,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "canyon-river-bend",
+          "lat": 36.025,
+          "lon": -111.86,
+          "alt": 1300,
+          "heading": 335,
+          "pitch": -15,
+          "waitOnDemandIdleSeconds": 240
+        }
+      ]
+    },
+    {
+      "name": "hero-canyon-afternoon",
+      "description": "The same rims with the sun low from the side, for deeper relief.",
+      "sun": {
+        "elevationDeg": 17,
+        "phase": "afternoon",
+        "lat": 36.06,
+        "lon": -112.0,
+        "ifUnreachable": "noon",
+        "overshootToleranceDeg": 3
+      },
+      "logOnDemand": true,
+      "poses": [
+        {
+          "name": "canyon-east-rim-late",
+          "lat": 36.02,
+          "lon": -111.8,
+          "alt": 1500,
+          "heading": 300,
+          "pitch": -13,
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "canyon-south-rim-late",
+          "lat": 36.025,
+          "lon": -112.02,
+          "alt": 1700,
+          "heading": 330,
+          "pitch": -15,
+          "waitOnDemandIdleSeconds": 240
+        }
+      ]
+    },
+    {
+      "name": "hero-cape",
+      "description": "Cape Canaveral from the upper atmosphere, 40 to 70 km up, with the horizon.",
+      "sun": {
+        "elevationDeg": 32,
+        "phase": "morning",
+        "lat": 28.5,
+        "lon": -80.6,
+        "ifUnreachable": "noon",
+        "overshootToleranceDeg": 3
+      },
+      "logOnDemand": true,
+      "poses": [
+        {
+          "name": "cape-70km-north",
+          "lat": 27.8,
+          "lon": -80.35,
+          "alt": 70000,
+          "heading": 345,
+          "pitch": -28,
+          "altitudeReference": "datum",
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "cape-60km-across-florida",
+          "lat": 28.25,
+          "lon": -79.95,
+          "alt": 60000,
+          "heading": 290,
+          "pitch": -28,
+          "altitudeReference": "datum",
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "cape-40km",
+          "lat": 27.98,
+          "lon": -80.18,
+          "alt": 40000,
+          "heading": 328,
+          "pitch": -26,
+          "altitudeReference": "datum",
+          "waitOnDemandIdleSeconds": 240
+        }
+      ]
+    },
+    {
+      "name": "hero-boca",
+      "description": "Boca Chica, the mouth of the Rio Grande and South Padre Island from 12 to 30 km up.",
+      "sun": {
+        "elevationDeg": 32,
+        "phase": "morning",
+        "lat": 26.0,
+        "lon": -97.15,
+        "ifUnreachable": "noon",
+        "overshootToleranceDeg": 3
+      },
+      "logOnDemand": true,
+      "poses": [
+        {
+          "name": "boca-15km-coast",
+          "lat": 25.9,
+          "lon": -96.88,
+          "alt": 15000,
+          "heading": 291,
+          "pitch": -22,
+          "altitudeReference": "datum",
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "boca-12km-padre",
+          "lat": 25.88,
+          "lon": -97.12,
+          "alt": 12000,
+          "heading": 350,
+          "pitch": -31,
+          "altitudeReference": "datum",
+          "waitOnDemandIdleSeconds": 240
+        },
+        {
+          "name": "boca-30km",
+          "lat": 25.78,
+          "lon": -96.98,
+          "alt": 30000,
+          "heading": 325,
+          "pitch": -35,
+          "altitudeReference": "datum",
+          "waitOnDemandIdleSeconds": 240
+        }
+      ]
+    }
+  ]
+}

@@ -175,6 +175,19 @@ seconds since load. A step that waits more than 10 s logs a heartbeat with the g
 state, open popups, camera altitude, controlled vehicle, sim time, pause and warp. Pass `-KeepOpen`
 to leave the game running after the last shot.
 
+### Hero shots (`scenarios-hero.json`)
+
+Pictures for the repository's pages, at twice the window's size: Miami, London, Houston and NASA's Johnson Space Center, the
+Grand Canyon (morning and afternoon light), Cape Canaveral from 40 to 70 km and Boca Chica from 12 to 30 km. One scenario, and one
+game start, for each place and light. `hero-shots.ps1` deploys to the test profile, runs them all and collects the pictures in
+`D:\KSAData\screens\<time>-hero-shots\`.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\hero-shots.ps1 -List                          # what there is; starts nothing
+powershell -ExecutionPolicy Bypass -File scripts\hero-shots.ps1
+powershell -ExecutionPolicy Bypass -File scripts\hero-shots.ps1 -SkipDeploy -Only hero-cape     # take one place again
+```
+
 ## Offline self-test
 
 ```powershell
