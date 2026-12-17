@@ -28,8 +28,8 @@ Real Earth for Kitten Space Agency: aerial photos, real terrain, buildings and n
 ## Requirements
 
 - Kitten Space Agency v2026.12.7.6067 (the version it is tested on; other versions log a warning and fall back to stock where a hook does not fit).
-- [StarMap](https://github.com/StarMapLoader/StarMap) mod loader. Harmony is built in (Lib.Harmony 2.4.2), so there is nothing else to install.
-- A graphics card with about 1 GB of spare video memory, and a network connection for the first visit to any place.
+- StarMap mod loader. Harmony is built in (Lib.Harmony 2.4.2), so there is nothing else to install.
+- A network connection for the first visit to any place.
 - About 20 GB of disk for the cache by default.
 
 ## Install
