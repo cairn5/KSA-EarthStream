@@ -25,14 +25,48 @@ internal static class PadPosePatch
         harmony.Patch(target, prefix: new HarmonyMethod(typeof(PadPosePatch), nameof(BeforeCollider)));
     }
 
-    public static void Armed() => Interlocked.Increment(ref _epoch);
+    // ResolveStaticObject caches the shared prefab on each landmark. Detach only the
+    // Cape instance so the render, collision and spawn-height paths all see the same terrain.
+    private static readonly System.Reflection.FieldInfo? ObjectField = AccessTools.DeclaredField(typeof(LocationReference), "_staticObject");
+    private static LocationReference? _cape;
+    private static object? _stock;
+    internal static bool Detached => _cape != null;
+
+    public static void Restore()
+    {
+        if (_cape != null && _stock != null && _cape.GetStaticObject() == null)
+            ObjectField!.SetValue(_cape, _stock);
+        _cape = null;
+        _stock = null;
+    }
+
+    public static void Refresh()
+    {
+        if (HeightRuntime.Armed && OnDemandHeights.CapeActive && HeightRuntime.Body is { } body)
+        {
+            if (_cape == null && ObjectField != null)
+                foreach (var loc in body.BodyTemplate.Locations)
+                {
+                    if (loc.Key != "CCSFS LC-39A" || loc.GetStaticObject() is not { } prefab) continue;
+                    var dir = new Vec3d(loc.ForwardCcf.X, loc.ForwardCcf.Y, loc.ForwardCcf.Z);
+                    if ((dir - PadGround.CapeDirection).Length * CubeMap.EarthRadiusMeters > 2) continue;
+                    ObjectField.SetValue(loc, null);
+                    (_cape, _stock) = (loc, prefab);
+                    Log.Info("Heights: LC-39A stock object detached. Terrain deck and surveyed trench active.");
+                    break;
+                }
+            if (_cape == null) Log.Warning("Heights: LC-39A stock pad could not be detached.");
+        }
+        else Restore();
+        Interlocked.Increment(ref _epoch);
+    }
 
     public static void GroundChanged(IReadOnlyList<PageKey> pages)
     {
         foreach (var key in pages)
             if (PageKey.FromDirection(PadGround.CapeDirection, key.Level) == key)
             {
-                Interlocked.Increment(ref _epoch);
+                Refresh();
                 return;
             }
     }

@@ -67,7 +67,7 @@ EarthStream is a mod for Kitten Space Agency. It replaces the look and the shape
 1. **A longer flight by Oliver on this build.** Not flown yet: a landing on lidar ground, fades at night, old saves where lidar now is.
 2. **KSAStarship's ground branch.** Needs Oliver's notes: spawn height, tower, masts and apron (still at the old slab's corners), catches. Then merge.
 3. **Ground ready before the craft at a launch site.** Lidar has to be loaded before the craft spawns, or the 30 m ground stays until it leaves. Nothing loads it ahead yet.
-4. **Step 5, LC-39A first.** Check the [prepared imagery at both sites](research/site-photo-cleanup.md), placement and timing in flight. Verify that the stock pad and collider sit on the [14.1 m mound](research/14-lc39a.md#pad-elevation-before-streaming).
+4. **Step 5, LC-39A first.** Check the [prepared imagery at both sites](research/site-photo-cleanup.md), placement and timing in flight. The [LC-39A plate](research/14-lc39a.md#lc-39a-visual-model) replaces the stock disc. Verify vessel spawn and clearance on the level deck.
 5. **First visits.** A dense city is slow to come and stutters (less since the swinging-camera work, [step 3 notes](HANDOFF-step3.md)). Coarse ground in the far north is slow too.
 6. **Night lights, 2025 data.** Needs Oliver's NASA Earthdata account, then hosting.
 7. **Hosting on source.coop:** map tiles, night lights, perhaps England's photos. Needs Oliver's account and approval there. Today every player would read straight from the public sources, and some are services with their own terms.

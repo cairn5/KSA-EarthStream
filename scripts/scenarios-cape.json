@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "scenarios": [
+    {
+      "name": "cape-relief",
+      "description": "Check pad, trench, service tower and repeat LOD transitions.",
+      "sun": {
+        "elevationDeg": 25,
+        "phase": "morning",
+        "lat": 28.6083,
+        "lon": -80.6041,
+        "ifUnreachable": "noon",
+        "overshootToleranceDeg": 2
+      },
+      "timing": {
+        "settleFrames": 90
+      },
+      "logOnDemand": true,
+      "poses": [
+        {
+          "name": "survey",
+          "lat": 28.6104,
+          "lon": -80.6024,
+          "alt": 215,
+          "heading": 216,
+          "pitch": -38,
+          "waitOnDemandIdleSeconds": 22
+        },
+        {
+          "name": "trench-north",
+          "lat": 28.60946,
+          "lon": -80.60412,
+          "alt": 43,
+          "heading": 180,
+          "pitch": -17,
+          "waitOnDemandIdleSeconds": 6
+        },
+        {
+          "name": "deck",
+          "lat": 28.6083,
+          "lon": -80.604127,
+          "alt": 155,
+          "heading": 0,
+          "pitch": -90,
+          "waitOnDemandIdleSeconds": 3
+        },
+        {
+          "name": "trench-south",
+          "lat": 28.60745,
+          "lon": -80.60403,
+          "alt": 46,
+          "heading": 354,
+          "pitch": -25,
+          "waitOnDemandIdleSeconds": 3
+        },
+        {
+          "name": "west",
+          "lat": 28.60825,
+          "lon": -80.6061,
+          "alt": 62,
+          "heading": 88,
+          "pitch": -14,
+          "waitOnDemandIdleSeconds": 3
+        },
+        {
+          "name": "wide",
+          "lat": 28.6195,
+          "lon": -80.595,
+          "alt": 510,
+          "heading": 216,
+          "pitch": -19,
+          "waitOnDemandIdleSeconds": 6
+        },
+        {
+          "name": "return",
+          "lat": 28.6104,
+          "lon": -80.6024,
+          "alt": 215,
+          "heading": 216,
+          "pitch": -38,
+          "waitOnDemandIdleSeconds": 8
+        }
+      ]
+    }
+  ]
+}

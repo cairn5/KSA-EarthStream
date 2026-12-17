@@ -288,8 +288,11 @@ def run(args) -> int:
         origin, ax, size = oriented_rect(disp, CROP_MARGIN_M)
         crops[key] = RoofCrop(origin, ax, size)
 
+    from esbuildings import cape_plate
+    with_plate = cape and bool(args.review)
+
     def layout(mpp: float):
-        slots = []
+        slots = [A.Slot(cape_plate.ID, 1024, 1168)] if with_plate else []
         for key, c in crops.items():
             native = info[key]["mosaic"].native_m
             c.mpp = max(mpp, max(c.size_m) / args.max_crop_px, 0.75 * native)
@@ -307,8 +310,8 @@ def run(args) -> int:
         raise SystemExit("roof crops do not fit the atlas even at %.2f m/texel" % mpp)
     slot_by_key = {s.key: s for s in slots}
     used = sum(s.outer[0] * s.outer[1] for s in slots)
-    log.info("roof crops: %d packed at %.3f m/texel (cap %d texels per side), %.0f%% of the roof region",
-             len(slots), mpp, args.max_crop_px, 100.0 * used / (A.WIDTH * (A.HEIGHT - A.ROOF_ROW0)))
+    log.info("roof crops: %d packed at %.3f m/texel (cap %d texels per side), %.0f%% of the roof region including site artwork",
+             len(crops), mpp, args.max_crop_px, 100.0 * used / (A.WIDTH * (A.HEIGHT - A.ROOF_ROW0)))
 
     palette = A.Palette()
     img = A.AtlasImages.blank()
@@ -387,6 +390,8 @@ def run(args) -> int:
         problems.append(f"{len(uv_problems)} meshes with UVs outside one atlas region")
 
     # ---- textures -----------------------------------------------------------------------------------------------
+    if with_plate:
+        cape_plate.add_plate(set_dir, manifest, slot_by_key[cape_plate.ID], img)
     mat_dir = set_dir / "materials"
     mat_dir.mkdir(exist_ok=True)
     files = {}

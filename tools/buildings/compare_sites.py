@@ -102,4 +102,4 @@ if __name__ == "__main__":
     for site in sys.argv[1:] or ["lc39a", "starbase_merged2"]:
         original = root / "buildings" / site
         key = hashlib.sha256((original / "manifest.json").read_bytes()).hexdigest().upper()
-        compare(original, original / "prepared" / ("v1" if original.name == "lc39a" else "v2") / key, root / "raw")
+        compare(original, original / "prepared" / ("v3" if original.name == "lc39a" else "v2") / key, root / "raw")

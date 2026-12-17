@@ -127,7 +127,7 @@ def prepare(site, root=ROOT):
     manifest = json.loads(original)
     cape = manifest["set"] == "lc39a"
     digest = hashlib.sha256(original).hexdigest().upper()
-    dest = src / "prepared" / ("v1" if cape else "v2") / digest
+    dest = src / "prepared" / ("v3" if cape else "v2") / digest
     work = dest.with_name(digest + ".building")
     if dest.exists():
         raise FileExistsError(f"Already prepared: {dest}")

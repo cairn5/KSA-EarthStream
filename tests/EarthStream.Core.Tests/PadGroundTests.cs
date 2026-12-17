@@ -49,6 +49,37 @@ public static class PadGroundTests
         Assert.Near(14.1, streamed, .01);
     }
 
+    [Test]
+    public static void CapeDeckLeavesTwoOpenTrenchMouthsAtEveryRenderedLevel()
+    {
+        var layer = CapeRelief.Create(61, 0);
+        var dir = PadGround.CapeDirection;
+        var east = Vec3d.Cross(new Vec3d(0, 0, 1), dir).Normalized();
+        var north = Vec3d.Cross(dir, east);
+        for (int level = 13; level <= 15; level++)
+        {
+            double Sample(double e, double n)
+            {
+                var point = (dir+(east*e+north*n)/CubeMap.EarthRadiusMeters).Normalized();
+                var key = PageKey.FromDirection(point, level);
+                Assert.True(layer.IsPublished(key));
+                var (height, cover) = At(layer.Loader(key)!, key, point);
+                Assert.Near(1, cover, .001);
+                return height;
+            }
+            foreach (int x in new[] { -14, 0, 14 })
+            foreach (int y in new[] { -10, 0, 10 })
+                Assert.Near(14.1, Sample(x, y), .02);
+            foreach (int y in new[] { -35, 36 })
+            {
+                Assert.True(Sample(0, y) < 2.5);
+                Assert.True(Sample(-20, y) > 12);
+                Assert.True(Sample(20, y) > 12);
+            }
+            Assert.True(Sample(100, 0) < 5);
+        }
+    }
+
     private static byte[] Flat(double height, double cover)
     {
         var rgba = new byte[PageLayout.PageBytes];

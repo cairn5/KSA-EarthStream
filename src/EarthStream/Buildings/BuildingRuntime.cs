@@ -62,7 +62,23 @@ internal sealed class BuildingRuntime
     private bool _loaded;
     private int _waitFrames;
     private int _sampleBuilding;
-    private bool _placementDone;
+    private bool _placementDone, _refreshing;
+    private HashSet<PageKey> _footprintPages = [];
+    private int _groundChanged;
+
+    internal static void GroundChanged(IReadOnlyList<PageKey> pages)
+    {
+        foreach (var site in _sites)
+        {
+            var affected = Volatile.Read(ref site._footprintPages);
+            foreach (var page in pages)
+                if (affected.Contains(page))
+                {
+                    Interlocked.Exchange(ref site._groundChanged, 1);
+                    break;
+                }
+        }
+    }
     private List<(double E, double N, double R, string Name)>? _pads;
 
     /// <summary>User switch (config buildings, window checkbox). Turning it off only stops adding instances.</summary>
@@ -143,7 +159,9 @@ internal sealed class BuildingRuntime
                 {
                     using var stream = File.OpenRead(manifest);
                     string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
-                    string prepared = Path.Combine(dir, "prepared", "v2", hash);
+                    string prepared = Path.Combine(dir, "prepared", "v3", hash);
+                    if (!File.Exists(Path.Combine(prepared, "ground", "layer.json")))
+                        prepared = Path.Combine(dir, "prepared", "v2", hash);
                     if (!File.Exists(Path.Combine(prepared, "ground", "layer.json")))
                         prepared = Path.Combine(dir, "prepared", "v1", hash);
                     if (File.Exists(Path.Combine(prepared, "ground", "layer.json")) &&
@@ -354,6 +372,16 @@ internal sealed class BuildingRuntime
         }
         if (entries.Count != set.Buildings.Count)
             throw new InvalidDataException($"Incomplete mesh set in {dir}");
+        // Only pages containing footprint samples can change a building's base.
+        var footprintPages = new HashSet<PageKey>();
+        foreach (var entry in entries)
+            foreach (var sample in entry.Info.TerrainSamples)
+            {
+                var key = PageKey.FromDirection(SurfaceFrame.DirCcf(sample.Lat, sample.Lon), Core.Heights.ClipmapLayout.MaxLevel);
+                for (; key.Level >= Core.Heights.ClipmapLayout.MinLevel; key = key.Parent)
+                    footprintPages.Add(key);
+            }
+        Volatile.Write(ref _footprintPages, footprintPages);
         _entries = entries.ToArray();
         _tiles = tiles.ToArray();
         MeshesLoaded = meshes;
@@ -398,11 +426,26 @@ internal sealed class BuildingRuntime
 
     // ---- per frame (Celestial.UpdateRenderData postfix) --------------------------------------------------------
 
+    internal static bool PlateVisible { get; private set; }
+    private bool _submittedPlate;
+
     private static void UpdateRenderDataPostfix(Celestial __instance, IViewport viewport, int frameIndex)
     {
         using var probe = FrameProbe.Time(FrameProbe.Section.Buildings);
+        bool main = viewport.Type == ViewportType.Main && __instance.Id == _config.Body;
+        bool plate = false;
         foreach (var site in _sites)
+        {
+            if (main) site._submittedPlate = false;
             site.Render(__instance, viewport, frameIndex);
+            plate |= site._submittedPlate;
+        }
+        if (main && plate != PlateVisible)
+        {
+            PlateVisible = plate;
+            Heights.HeightRuntime.MarkHeaderDirty();
+            Log.Info($"Buildings: LC-39A deck visible and terrain cut enabled: {plate}.");
+        }
     }
 
     private void Render(Celestial __instance, IViewport viewport, int frameIndex)
@@ -439,9 +482,22 @@ internal sealed class BuildingRuntime
         Vec3d siteCcf = SurfaceFrame.DirCcf(_set.Origin.Lat, _set.Origin.Lon) * radius;
         double siteDistance = (cameraCcf - siteCcf).Length;
 
-        // With heights on, the ground is only final once they are armed or have given up (research 09 §6).
-        if (!_placementDone && main && siteDistance < SampleGateM && Heights.HeightRuntime.Settled)
-            SampleTerrain(body);
+        // The terrain can change again when a finer page arrives.
+        if (main && siteDistance < SampleGateM && Heights.HeightRuntime.Settled)
+        {
+            // Continue drawing each old transform until its replacement is ready. Finish
+            // the current pass before processing changes that arrived during sampling.
+            if (_placementDone && Interlocked.Exchange(ref _groundChanged, 0) != 0)
+            {
+                _placementDone = false;
+                _refreshing = true;
+                _sampleBuilding = 0;
+                _pads = FindPads(body);
+                SkippedReasons.Clear();
+                foreach (Entry entry in _entries) entry.NextSample = 0;
+            }
+            if (!_placementDone) SampleTerrain(body);
+        }
         if (Placed == 0 || siteDistance > SiteGateM + 5_000)
         {
             if (main)
@@ -479,6 +535,8 @@ internal sealed class BuildingRuntime
             {
                 if (!e.Placed || e.Skip)
                     continue;
+                bool plate = e.Info.Osm == "site/lc39a-deck";
+                if (plate && !(Heights.HeightRuntime.Armed && Heights.OnDemandHeights.CapeActive && Heights.PadPosePatch.Detached)) continue;
                 double distance = (cameraCcf - e.CentreCcf).Length;
                 int lod = BuildingLod.Select(distance, e.Info.RadiusM, pixelsPerRadian, e.PreviousLod, e.T1 != null, _lod);
                 if (main)
@@ -504,6 +562,7 @@ internal sealed class BuildingRuntime
                     p?.AddInstance(new PartModel.PerInstanceData { ModelMatrix = model, StateBitFlag = 0, EmissiveColor = 0, Wetness = 0f },
                         viewport, frameIndex);
                 }
+                if (main && plate) _submittedPlate = true;
             }
         }
         if (main)
@@ -571,6 +630,9 @@ internal sealed class BuildingRuntime
             }
             if (e.NextSample < samples.Count)
                 break;
+            if (e.Placed) Placed--;
+            if (e.Skip) Skipped--;
+            e.Placed = e.Skip = false;
             PlaceOne(e, body.MeanRadius);
             _sampleBuilding++;
         }
@@ -666,6 +728,12 @@ internal sealed class BuildingRuntime
         var spreads = _entries.Where(e => e.Placed).Select(e => e.Base.Spread).ToList();
         SpreadHistogram = BasePlacement.SpreadHistogram(spreads);
         SiteStatus = $"drawing {Placed} buildings ({Skipped} skipped); material: {_materials.Status}";
+        if (_refreshing)
+        {
+            _refreshing = false;
+            Log.Info($"Buildings: refreshed {Name} after terrain changed, {Placed} placed and {Skipped} skipped.");
+            return;
+        }
         Log.Info($"Buildings: placed {Placed} of {_entries.Length} ({Skipped} skipped); base spread "
                  + string.Join(", ", BasePlacement.SpreadBinLabels.Select((l, i) => $"{l}: {SpreadHistogram[i]}")) + ".");
         foreach (string s in SkippedReasons.Take(20))

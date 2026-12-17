@@ -278,6 +278,7 @@ internal static class HeightRuntime
             Log.Warning($"Heights: unpatching failed: {ex.Message}");
         }
         _harmony = null;
+        PadPosePatch.Restore();
         OnDemandHeights.Shutdown();
         try
         {
@@ -567,6 +568,7 @@ internal static class HeightRuntime
         {
             Armed = true,
             DebugTint = DebugTint,
+            CapePlate = Buildings.BuildingRuntime.PlateVisible,
             MinLevel = layers.MinLevel,
             MaxLevel = layers.MaxLevel,
             WindowFace = _plan?.WindowFace ?? 0,
@@ -669,8 +671,8 @@ internal static class HeightRuntime
                 return;
             EvaluatesAtArming = Interlocked.Read(ref _preArmEvaluates);
             loaded.Field.Active = true;
-            PadPosePatch.Armed();
             _armed = true;
+            PadPosePatch.Refresh();
             State = HeightState.Armed;
             Status = "armed";
         }
@@ -946,6 +948,7 @@ internal static class HeightRuntime
     internal static void PagesChanged(IReadOnlyList<PageKey> pages)
     {
         PadPosePatch.GroundChanged(pages);
+        Buildings.BuildingRuntime.GroundChanged(pages);
         lock (WindowGate)
         {
             _publishEpoch++;

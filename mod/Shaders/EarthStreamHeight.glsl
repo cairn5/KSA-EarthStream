@@ -237,6 +237,17 @@ bool EsHeightApply(ProceduralModifierRenderData mod, ModifierCommonData commonDa
         return false;
 
 #if defined (TERRAIN)
+    // Render only. Keep the physics deck, clutter sampling and launch height intact.
+    // FlagCapePlate is set only while the visual plate is submitted in the main view.
+    if ((h.flags & 4u) != 0u && h.face == 3)
+    {
+        vec3 delta = (commonData.dir.direction - vec3(0.14332370, -0.86613548, 0.47881902)) * radius;
+        vec2 en = vec2(dot(delta, vec3(0.98658392, 0.16325490, 0.0)),
+                       dot(delta, vec3(-0.07816955, 0.47239515, 0.87791363)));
+        // The apron extends from -78 to +65 east and +/-88 north. The skirt covers the seam.
+        vec2 inset = vec2(71.5, 88.0) - abs(en + vec2(6.5, 0.0));
+        H = mix(H, 0.6, smoothstep(0.0, 4.0, min(inset.x, inset.y)));
+    }
     // Far, coarse water goes under the ocean mesh, which sags between its vertices (research 09 §5.3). Render only.
     if (H < 0.0)
         H -= min(commonData.vertexSpacing * radius * h.sagK, h.sagCapM);

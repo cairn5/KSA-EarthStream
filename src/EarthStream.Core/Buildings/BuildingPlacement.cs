@@ -148,12 +148,15 @@ public static class BuildingLod
     /// </summary>
     public static int Select(double distance, double radius, double pixelsPerRadian, int previousLod, bool hasLod1, BuildingLodSettings s)
     {
-        if (!double.IsFinite(distance) || distance > s.MaxDistanceM)
+        double far = previousLod == Culled ? s.MaxDistanceM / (1 + s.Hysteresis) : s.MaxDistanceM;
+        if (!double.IsFinite(distance) || distance > far)
             return Culled;
         if (distance > radius)
         {
             double pixels = 2.0 * radius / distance * pixelsPerRadian;
-            if (pixels < s.MinPixels)
+            // Require a little more screen area to reappear than to stay visible.
+            double enter = previousLod == Culled ? 1 + s.Hysteresis : 1;
+            if (pixels < s.MinPixels * enter)
                 return Culled;
         }
         double lod0Limit = previousLod == 0 ? s.Lod0MaxM * (1.0 + s.Hysteresis) : s.Lod0MaxM;

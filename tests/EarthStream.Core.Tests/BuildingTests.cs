@@ -245,6 +245,11 @@ public static class BuildingTests
     {
         var s = new BuildingLodSettings();
         double ppr = 1080 / (60 * Math.PI / 180);
+        // A slight zoom or small camera movement cannot make a culled item reappear immediately.
+        Assert.Equal(BuildingLod.Culled, BuildingLod.Select(39_000, 104, ppr, BuildingLod.Culled, true, s));
+        double edge = 2*5*ppr / (s.MinPixels*1.03);
+        Assert.Equal(1, BuildingLod.Select(edge, 5, ppr, 1, true, s));
+        Assert.Equal(BuildingLod.Culled, BuildingLod.Select(edge, 5, ppr, BuildingLod.Culled, true, s));
         Assert.Equal(0, BuildingLod.Select(1400, 20, ppr, BuildingLod.Culled, true, s));
         Assert.Equal(1, BuildingLod.Select(1600, 20, ppr, 1, true, s));
         Assert.Equal(0, BuildingLod.Select(1600, 20, ppr, 0, true, s));    // hysteresis keeps LOD0 to 1650 m

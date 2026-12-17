@@ -41,6 +41,28 @@ def test_sweep_covers_walls_without_filling_concave_courtyard():
     assert swept.disjoint(box(2, 6, 14, 9))
 
 
+@pytest.mark.parametrize("far", [False, True])
+def test_cape_plate_has_a_level_span_and_two_open_mouths(far):
+    from esbuildings import cape_plate as plate
+    slot = plate.A.Slot(plate.ID, 1024, 1168)
+    assert plate.A.pack_skyline([slot])
+    p, n, uv, tri = plate.model(slot, far)
+    assert np.isfinite(p).all() and np.isfinite(uv).all()
+    assert len(tri) < (500 if far else 2500)
+    a, b, c = p[tri].transpose(1, 0, 2)
+    normals = np.cross(b-a, c-a)
+    assert np.all((normals*n[tri[:, 0]]).sum(axis=1) > 0)
+    # Vertical rays at deck centre and on both sides of the span.
+    for x, y, height in [(0, 0, 0), (0, 35, -12.6), (0, -35, -12.5), (25, 0, 0)]:
+        faces = normals[:, 0] > 1e-6
+        projected = p[tri[faces]]
+        basis = np.stack((projected[:, 1]-projected[:, 0], projected[:, 2]-projected[:, 0]), axis=2)
+        weights = np.linalg.solve(basis[:, 1:], (np.array([x, y])-projected[:, 0, 1:])[..., None])[..., 0]
+        hit = (weights.min(axis=1) >= -1e-6) & (weights.sum(axis=1) <= 1.000001)
+        z = projected[:, 0, 0]+(basis[:, 0]*weights).sum(axis=1)
+        assert z[hit].max() == pytest.approx(height, abs=.11)
+
+
 def test_inventory_tent_follows_the_selected_flight():
     b = dict(osm="way/1174316205", footprint=[[0, 0], [10, 0], [10, 5], [0, 5]], siteEN=[10, 10],
              heightM=14, areaM2=4354, kind="tent")
@@ -87,11 +109,11 @@ def test_local_prepared_pack(site):
     if not (root / "manifest.json").exists():
         pytest.skip("site not available")
     raw = (root / "manifest.json").read_bytes()
-    output = root / "prepared" / ("v1" if site == "lc39a" else "v2") / hashlib.sha256(raw).hexdigest().upper()
+    output = root / "prepared" / ("v3" if site == "lc39a" else "v2") / hashlib.sha256(raw).hexdigest().upper()
     if not output.exists():
         pytest.skip("no matching site preparation")
     m = json.loads((output / "manifest.json").read_bytes())
-    assert [(b["osm"], b["anchor"]) for b in m["buildings"]] == [
+    assert [(b["osm"], b["anchor"]) for b in m["buildings"] if b["osm"] != "site/lc39a-deck"] == [
         (b["osm"], b["anchor"]) for b in json.loads(raw)["buildings"]]
     rules = json.loads((output / "review.json").read_bytes())
     if site == "lc39a":
