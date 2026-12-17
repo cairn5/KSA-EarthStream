@@ -1,5 +1,11 @@
 # Handoff, 17 December 2026
 
+## Starbase in use, cars and fence (17 December 2026, night)
+
+Starbase was redone from a newer picture Oliver sent (lined up on the map; layout only, no pixels used): paving in the north, dirt in the south and the southern block, a sandy haul road round them, worn ground with stains and faint tracks drawn by the model (seed 61), cars on the roadside cars of the streamed photo, two car parks, 34 containers, and a chain-link fence with gates. Flown by day on the test profile (`D:/KSAData/screens/20261217-223715-smoke`), no errors. Not flown at night; **not on the main profile**: the main profile has 90d270b's Starbase. To install: the DLL and `sitegen/starbase` from `D:/KSAData/work/sites-next`, with Oliver's yes. Starbase's levelled ground was not redone for the new east edge (up to 20 m wider there).
+
+Also new: Mods > EarthStream in the game's menu, cache sliders in the on-demand window (saved in `<cacheRoot>/user-settings.json`), and a release README. Not yet seen in the game by eye: the menu entry (the log says it is added). Before release: a LICENSE file, and a newer city picture for the README (`docs/images/city.jpg` is from 15 Dec).
+
 ## Starbase, floodlights and the water tower (17 December 2026, late)
 
 **Start here.** Starbase's launch site is made the way LC-39A was, with [the same steps](new-site.md). Flown on the test profile by day and night. **The main profile has it since 20:02 (90d270b)**, at Oliver's yes; no flight there yet.

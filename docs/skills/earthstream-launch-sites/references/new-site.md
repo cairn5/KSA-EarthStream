@@ -23,6 +23,8 @@ Copy the site that is most alike: `lc39a.json` for grass and a mound, `starbase.
 - **Roads.** Mapped roads come by themselves. In `roads` add a loop inside the fence, a way to every pad from two sides, and links between loops. Give each made road ends that lie on another road or in a pad's circle. Keep them out of ponds. `facility.py` joins what dead ends are left.
 - **Left out.** `removedWays`: towers, mounts, trenches under construction. Used for ground and structures alike.
 - **Water.** `basins`: the map's ponds.
+- **Ground in use.** `worn` for a yard rather than a finished pad: `raggedM` lets surfaces run into each other, `edgeM` frays the plate's border, `stains` puts brown patches where pictures show them. The model then draws stains, drifted sand and tyre marks, and only each surface's overall colour is set from `colours`. Without `worn`, `colours` paints flat surfaces (fine for a tidy pad, wrong for a working yard). Sandy tracks (`"surface": "track"` on a road) stay on sand: where they cross paving they become a worn lane of it.
+- **Things.** `things`: car parks (`photo: true` puts a model on each car of the streamed photo, also along a road verge; `false` fills by chance where the plate covers the photo), rows of containers, and a chain-link `fence` along the compound with a gate wherever a road crosses. Keep containers away from the pads.
 - **Levels.** `levels` when the survey is older than the site: the compound at the level of its measured finished part, each pad on top, a blend of 10 to 15 m.
 
 ## 3. Ground, if the site needs levelling
@@ -30,6 +32,8 @@ Copy the site that is most alike: `lc39a.json` for grass and a mound, `starbase.
 `level.py <site> --root $root` writes a changed copy of the height layer. It touches only the pages under the site. Physics and drawing both use it. Keep the level a saved craft already stands on. For a layer that ships with the mod, rebuild `mod/Ground` from the new one (handoff, "Rebuild").
 
 A measured mound is modelled instead: see `esbuildings/cape_plate.py`. Fit flat faces to the lidar, cut them against each other exactly, keep physics on the survey and lower only the drawn terrain under the model.
+
+Line the newest picture you have up with the map before drawing the layout (match its edges against the streamed photo; Starbase's fitted to a few metres). Use such a picture only to see where things are: never put its pixels into the mod.
 
 ## 4. Plan and lights
 
@@ -91,4 +95,6 @@ Update the handoff: sources and dates, what is invented, what was seen, what was
 | Orange patches, teeth along roads | The model's edges are not the map's | `colours` |
 | Marsh colour in the concrete's rim | Border blending meant for grass | `colours`, small `featherM` |
 | Old tank shadows outside the fence | The plate ended at the fence | Take the outline over the road |
+| Site looks square and flat | `colours` without `worn`, drawn roads on paving | `worn`, tracks only on sand |
+| Roadside cars stay flat | The plate covered them, or no car park there | Plate edge short of them, a `photo` park |
 | Light mast 0.2 m high | The map's `height` | Heights under 8 m are ignored |
