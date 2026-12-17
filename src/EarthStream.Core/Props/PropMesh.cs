@@ -29,6 +29,23 @@ public static class PropMesh
         _ => (12.19, 2.44, 2.59),
     };
 
+    public const double FenceM = 2.1, PostEveryM = 3;
+
+    /// <summary>A chain-link fence: posts, a top rail and line wires, over the ground at every post. Up, east, north in the block's frame.</summary>
+    public static void Fence(List<MeshVertex> vertices, List<uint> indices, IReadOnlyList<Vec3d> posts)
+    {
+        const int Galvanised = 6;
+        var mesh = new SolidWriter(vertices, indices);
+        Vec3d up = new(1, 0, 0);
+        for (int i = 0; i < posts.Count; i++)
+        {
+            mesh.Beam(posts[i] - up * 0.4, posts[i] + up * FenceM, 0.07, 0.06, Galvanised, 4);
+            if (i == 0) continue;
+            foreach (double at in new[] { FenceM - 0.05, 1.05, 0.12 })
+                mesh.Beam(posts[i - 1] + up * at, posts[i] + up * at, at > 2 ? 0.05 : 0.025, at > 2 ? 0.05 : 0.025, Galvanised, 3);
+        }
+    }
+
     /// <summary>Adds one prop, standing at height <paramref name="ground"/> over the block's plane.</summary>
     public static void Add(List<MeshVertex> vertices, List<uint> indices, Prop prop, double ground, bool far)
     {

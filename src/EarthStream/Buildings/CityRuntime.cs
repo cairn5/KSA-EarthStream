@@ -693,20 +693,23 @@ internal static class CityRuntime
                     done.SetResult(here.Count == 0 ? nothing : PropBlocks.Landmarks(here, centre, meanRadius, Ground, lowest, far));
                     return;
                 }
-                var parks = sites.Parks.Where(p => QuarterOf(p.Centre) == key.Quarter - PropKinds.Cars).ToList();
-                if (parks.Count == 0)
+                var parks = sites.Parks.Concat(LaunchSites.Parks.Where(p => Here(p.Centre)))
+                    .Where(p => QuarterOf(p.Centre) == key.Quarter - PropKinds.Cars).ToList();
+                var placed = LaunchSites.Props.Where(p => Here(p.At) && QuarterOf(p.At) == key.Quarter - PropKinds.Cars).ToList();
+                var fences = LaunchSites.FencePieces.Where(f => Middle(f) is var m && Here(m) && QuarterOf(m) == key.Quarter - PropKinds.Cars).ToList();
+                if (parks.Count == 0 && placed.Count == 0 && fences.Count == 0)
                 {
                     done.SetResult(nothing);
                     return;
                 }
                 // Cars by chance would not be on those of the photo when it does come: an empty car park is the better wait.
-                if (parks.Exists(p => photo.Coming(p.Centre)))
+                if (parks.Exists(p => p.Photo && photo.Coming(p.Centre)))
                 {
                     done.SetResult(null);
                     return;
                 }
                 var buildings = await _tiles!.BuildingsAsync(key.X, key.Y, Open, CancellationToken.None);
-                done.SetResult(PropBlocks.Cars(parks, buildings, centre, meanRadius, Ground, lowest, far, at => NearPad(pads, at, 3, meanRadius), photo.Sharp));
+                done.SetResult(PropBlocks.Cars(parks, buildings, centre, meanRadius, Ground, lowest, far, at => NearPad(pads, at, 3, meanRadius), photo.Sharp, placed, fences));
             }
             catch (Exception ex)
             {
@@ -714,6 +717,14 @@ internal static class CityRuntime
             }
         });
         return done.Task;
+
+        static LatLon Middle(IReadOnlyList<LatLon> f) => new((f[0].Lat + f[^1].Lat) / 2, (f[0].Lon + f[^1].Lon) / 2);
+
+        bool Here(LatLon at)
+        {
+            var (px, py) = CityGrid.Position(at.Lat, at.Lon);
+            return (int)px == key.X && (int)py == key.Y;
+        }
 
         int QuarterOf(LatLon at)
         {

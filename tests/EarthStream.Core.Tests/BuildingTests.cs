@@ -138,7 +138,8 @@ public static class BuildingTests
         Assert.True(cape.KeepLandmarks);
         Assert.True(cape.Buildings.Any(b => b.Supplement));
         Assert.True(cape.Buildings.Any(b => !b.Supplement));
-        Assert.True(cape.Buildings.Any(b => b.Osm == "way/1445875980" && b.HeightM > 130));
+        // The launch towers are left out (the vehicle brings its own); the integration hangar stands.
+        Assert.True(!cape.Buildings.Any(b => b.Osm == "way/1445875980") && cape.Buildings.Any(b => b.Osm == "way/475501780" && b.HeightM > 20));
         Assert.True(cape.Buildings.All(b => b.MeshFor(0) != null && b.TerrainSamples.Count > 0));
         Assert.True(cape.Tiles.All(t => File.Exists(Path.Combine(root, "lc39a", t.File))));
         string texas = Path.Combine(root, "starbase_merged2", "manifest.json");

@@ -115,6 +115,11 @@ public static class LandmarkTests
         var one = PropBlocks.Cars(parks[..1], [], Centre, Radius, _ => 5, 0.5, far: false)!;
         Assert.True(one.Buildings > 100 && one.Radius < 130 && one.HeightM < 3);
         Assert.Equal(0, PropBlocks.Cars(parks[..1], [], Centre, Radius, _ => 5, 0.5, far: false, keepOut: _ => true)!.Buildings, "none on a launch pad");
+        // A fence of 30 m: eleven posts and their rails, up from the ground; none from afar.
+        LatLon[] fence = [Centre, new(Centre.Lat + 30 / 111_320.0, Centre.Lon)];
+        var fenced = PropBlocks.Cars([], [], Centre, Radius, _ => 5, 0.5, far: false, fences: [fence])!;
+        Assert.True(fenced.Vertices.Length > 11 * 16 && fenced.HeightM > 2 && fenced.HeightM < 3);
+        Assert.Equal(0, PropBlocks.Cars([], [], Centre, Radius, _ => 5, 0.5, far: true, fences: [fence])!.Vertices.Length);
         Assert.Equal(0, PropBlocks.Cars(parks[..1], [Box(Centre, 400, 9)], Centre, Radius, _ => 5, 0.5, far: false)!.Buildings, "none in a building");
         Assert.Equal(0, PropBlocks.Cars(parks[..1], [], Centre, Radius, _ => 5, 0.5, far: false, photo: _ => (120, 120, 121))!.Buildings, "none where the photo shows bare ground");
     }

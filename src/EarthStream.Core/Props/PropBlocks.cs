@@ -2,8 +2,11 @@ using EarthStream.Core.Buildings;
 
 namespace EarthStream.Core.Props;
 
-/// <summary>A mapped car park in the open: outline first, then holes.</summary>
-public sealed record CarPark(uint Seed, IReadOnlyList<LatLon>[] Rings, LatLon Centre);
+/// <summary>A mapped car park in the open: outline first, then holes. Without photo its cars are placed by chance (one a launch site draws over).</summary>
+public sealed record CarPark(uint Seed, IReadOnlyList<LatLon>[] Rings, LatLon Centre, bool Photo = true);
+
+/// <summary>A prop the settings of a launch site put somewhere: heading in radians anticlockwise from east.</summary>
+public readonly record struct PlacedProp(PropKind Kind, LatLon At, double Heading, int Colour);
 
 /// <summary>Meshes of the props of one block, like <see cref="CityMesh"/> makes them of its buildings. Pure: any thread.</summary>
 public static class PropBlocks
@@ -18,7 +21,7 @@ public static class PropBlocks
     /// colour (<see cref="PhotoCars"/>). Null, or null at a place = no photo, and the bays are filled by chance.</param>
     /// <returns>Null when the terrain is not there yet.</returns>
     public static CityBlockMesh? Cars(IReadOnlyList<CarPark> parks, IReadOnlyList<CityBuilding> buildings, LatLon centre, double meanRadius, Func<Vec3d, double> ground,
-        double minBaseM, bool far, Func<LatLon, bool>? keepOut = null, Func<LatLon, (int R, int G, int B)?>? photo = null)
+        double minBaseM, bool far, Func<LatLon, bool>? keepOut = null, Func<LatLon, (int R, int G, int B)?>? photo = null, IReadOnlyList<PlacedProp>? placed = null, IReadOnlyList<IReadOnlyList<LatLon>>? fences = null)
     {
         double middle = ground(SurfaceFrame.DirCcf(centre.Lat, centre.Lon));
         if (!BasePlacement.LandmarkReadyAnyDatum(middle)) return null;
@@ -43,10 +46,15 @@ public static class PropBlocks
                 return false;
             }
             (int R, int G, int B)? Seen(double x, double y) => photo?.Invoke(Place(x, y));
-            var cars = photo == null ? null : PhotoCars.Find(rings, Seen, solid.Count == 0 ? null : Blocked, park.Seed);
+            var cars = photo == null || !park.Photo ? null : PhotoCars.Find(rings, Seen, solid.Count == 0 ? null : Blocked, park.Seed);
             cars ??= ParkingLayout.Fill(rings, park.Seed, blocked: solid.Count == 0 ? null : Blocked);
             foreach (var car in cars)
                 if (keepOut?.Invoke(Place(car.East, car.North)) != true) all.Add((car, unchecked((park.Seed ^ (uint)all.Count) * 2654435761u)));
+        }
+        foreach (var p in placed ?? [])
+        {
+            var (x, y) = Flat([p.At])[0];
+            all.Add((new Prop(p.Kind, x, y, p.Heading, p.Colour), 0));
         }
         // Too many: thinned evenly, not cut off at the last car park.
         IEnumerable<Prop> kept = all.Count <= MostCars ? all.Select(a => a.Car) : all.OrderBy(a => a.Roll).Take(MostCars).Select(a => a.Car);
@@ -57,6 +65,29 @@ public static class PropBlocks
             if (Foot(car.East, car.North) is not { } up) { skipped++; continue; }
             PropMesh.Add(vertices, indices, car, up - SunkM, far);
             built++;
+        }
+        // Too thin to see from afar.
+        foreach (var line in far ? [] : fences ?? [])
+        {
+            var posts = new List<Vec3d>();
+            var flat = Flat(line);
+            for (int i = 0; i + 1 < flat.Length; i++)
+            {
+                var (a, b) = (flat[i], flat[i + 1]);
+                double length = Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y));
+                int steps = Math.Max(1, (int)Math.Ceiling(length / PropMesh.PostEveryM));
+                for (int k = i == 0 ? 0 : 1; k <= steps; k++)
+                {
+                    double t = (double)k / steps, x = a.X + (b.X - a.X) * t, y = a.Y + (b.Y - a.Y) * t;
+                    if (Foot(x, y) is { } foot) posts.Add(new Vec3d(foot, x, y));
+                    else if (posts.Count > 0)
+                    {
+                        PropMesh.Fence(vertices, indices, posts);
+                        posts.Clear();
+                    }
+                }
+            }
+            if (posts.Count > 1) PropMesh.Fence(vertices, indices, posts);
         }
         return Finish(vertices, indices, frame, built, skipped, far);
 

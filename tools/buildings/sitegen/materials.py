@@ -5,21 +5,23 @@ import json
 
 import numpy as np
 from PIL import Image
+from shapely.geometry import Point
+from shapely.ops import unary_union
 from scipy.ndimage import binary_erosion, distance_transform_edt, gaussian_filter, maximum_filter, zoom
 
 if __package__:
-    from .facility import GREEN, KINDS, UNMAPPED, WATER, colour_class, surfaces
+    from .facility import ASPHALT, CONCRETE, GRAVEL, GREEN, KINDS, TRACK, UNMAPPED, WATER, colour_class, surfaces
     from .launchsite import Site, arguments
 else:
-    from facility import GREEN, KINDS, UNMAPPED, WATER, colour_class, surfaces
+    from facility import ASPHALT, CONCRETE, GRAVEL, GREEN, KINDS, TRACK, UNMAPPED, WATER, colour_class, surfaces
     from launchsite import Site, arguments
 
 SCALE = 8                                # pixels a metre
 LIMIT = .05
-# Water, vegetation, gravel, concrete, asphalt. The relief limits are artistic.
-AMPLITUDE = np.array([0, .044, .022, .004, .007], np.float32)
-ROUGH = np.array([.12, .86, .79, .66, .72], np.float32)
-BASE = np.array([[34, 52, 58], [88, 103, 90], [186, 184, 172], [186, 188, 177], [170, 172, 164]], np.float32)
+# Water, vegetation, gravel, concrete, asphalt, sandy track. The relief limits are artistic.
+AMPLITUDE = np.array([0, .044, .022, .004, .007, .016], np.float32)
+ROUGH = np.array([.12, .86, .79, .66, .72, .8], np.float32)
+BASE = np.array([[34, 52, 58], [88, 103, 90], [186, 184, 172], [186, 188, 177], [170, 172, 164], [200, 183, 148]], np.float32)
 BORDER_M = 60
 
 
@@ -28,6 +30,28 @@ def classes(mapped, rgb):
     looks = colour_class(rgb)
     looks[looks == WATER] = GREEN
     return np.where(mapped == UNMAPPED, looks, mapped).astype(np.uint8), mapped != UNMAPPED
+
+
+def worn(rgb, ids, own):
+    """Ground in use: every surface at its own colour on the whole, with all the patches, stains and tracks the model drew."""
+    out, mine = rgb.copy(), np.isin(ids, list(own))
+    share = np.zeros(ids.shape, np.float32)
+    shift = np.zeros_like(rgb)
+    for kind, colour in own.items():
+        here = ids == kind
+        if here.any():
+            weight = gaussian_filter(here.astype(np.float32), 2.5)
+            shift += (np.array(colour, np.float32)-np.median(rgb[here], axis=0))*weight[..., None]
+            share += weight
+    out += shift/np.maximum(share, .05)[..., None]
+    # Light and dark as drawn. Hue only a little: one patch in another colour is the model's mistake.
+    target = np.zeros((len(BASE), 3), np.float32)
+    for kind, colour in own.items():
+        target[kind] = colour
+    change = out-target[ids]
+    light = change.mean(axis=-1, keepdims=True)
+    out = target[ids]+np.tanh(light/70)*70+np.tanh((change-light)/14)*14
+    return np.where(mine[..., None], out, rgb), mine
 
 
 def laid(rgb, ids, own):
@@ -47,10 +71,10 @@ def laid(rgb, ids, own):
     return out, mine
 
 
-def match(rgb, ids, known, streamed, changed, cover, own=None):
+def match(rgb, ids, known, streamed, changed, cover, own=None, used=False):
     """Give each surface the streamed imagery's median colour, then take its broad tone over towards the plate's border."""
     out = rgb.astype(np.float32).copy()
-    fixed, mine_own = laid(out, ids, own or {})
+    fixed, mine_own = (worn if used else laid)(out, ids, own or {})
     inside = cover > .02
     palette = BASE.copy()
     for kind, colour in (own or {}).items():
@@ -119,7 +143,7 @@ def normals(z, pitch):
     return np.stack((-east*inv, south*inv, inv), axis=-1).astype(np.float32)
 
 
-def bake(rgb, ai, ids, mapped, seed, palette=BASE):
+def bake(rgb, ai, ids, mapped, seed, palette=BASE, used=False):
     # Reject low-frequency brightness and high-contrast silhouettes. Never use
     # the absolute grayscale level of a roof, shadow or tree as elevation.
     residual = ai - gaussian_filter(ai, 1.5*SCALE)
@@ -141,7 +165,10 @@ def bake(rgb, ai, ids, mapped, seed, palette=BASE):
     rough = np.clip(ROUGH[ids] + .04*detail + .002*residual, .05, .98)
     rough[ids == 0] = ROUGH[0]
     # Pull mapped surfaces towards their own colour, strongly only where the model drew something else.
-    strength = np.array([.85, .15, .35, .3, .3], np.float32)[ids]*mapped
+    strength = np.array([.85, .15, .35, .3, .3, .3], np.float32)[ids]*mapped
+    if used:
+        strength *= ids == WATER
+        mapped = mapped & (ids == WATER)
     delta = rgb - palette[ids].astype(np.float32)
     weight = np.maximum(strength, mapped * np.clip((np.max(abs(delta), axis=2)-58)/60, 0, .96))
     color = rgb - delta*weight[:, :, None]
@@ -196,14 +223,22 @@ def main():
     rgb = only_mapped_water(read(f'facility-{seed}', 'RGB').astype(np.float32), mapped)
     ids, known = classes(mapped, rgb)
     rgb, palette = match(rgb, ids, known, read('streamed', 'RGB'), read('changed', 'L') > 0, cover,
-                         {KINDS[k]: c for k, c in site.config.get('colours', {}).items()})
+                         {KINDS[k]: c for k, c in site.config.get('colours', {}).items()}, 'worn' in site.config)
     big_known = fine != UNMAPPED
     big_ids = np.where(big_known, fine, enlarge(ids, Image.Resampling.NEAREST))
-    big_rgb = sharpen(rgb, mapped, fine, enlarge)
+    used = 'worn' in site.config
+    if used:
+        # Only water and the pads' circles have an edge. The rest runs into each other as drawn.
+        def edges(classes, pitch):
+            pads = site.mask(unary_union([Point(x, y).buffer(r, 64) for x, y, r in site.pads() if r]), pitch)
+            return np.where(np.isin(classes, (CONCRETE, ASPHALT, TRACK, GRAVEL)), np.where(pads, np.where(classes == ASPHALT, ASPHALT, CONCRETE), GRAVEL), classes).astype(np.uint8)
+        big_rgb = sharpen(rgb, edges(mapped, 1), edges(fine, 1/SCALE), enlarge)
+    else:
+        big_rgb = sharpen(rgb, mapped, fine, enlarge)
     # The border belongs to the streamed photo's broad tones, not to one colour a surface.
     big_known = big_known & ((big_ids == WATER) | (enlarge((distance_transform_edt(cover > 0) > BORDER_M).astype(np.uint8), Image.Resampling.NEAREST) > 0))
     albedo, rough, height = bake(big_rgb.astype(np.float32), enlarge(read(f'relief-{seed}', 'L')).astype(np.float32),
-                                 big_ids, big_known, seed, palette)
+                                 big_ids, big_known, seed, palette, used)
     n = normals(height, 1/SCALE)
     n[big_ids == 0] = (0, 0, 1)  # Prevent bank slopes bleeding into water normals.
     images = dict(albedo=albedo, roughness=np.rint(255*rough).astype(np.uint8),

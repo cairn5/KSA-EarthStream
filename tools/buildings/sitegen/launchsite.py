@@ -97,15 +97,15 @@ class Site:
             out.append((*at, p.get('circleM')))
         return out
 
-    def roads(self):
-        """The settings' own roads, where the map has none yet: (line, width), with round bends."""
+    def roads(self, surfaces=False):
+        """The settings' own roads, where the map has none yet: (line, width), with round bends. Also their surface if asked for."""
         out = []
         for r in self.config.get('roads', []):
             points = np.array(r['line'], float)
             for _ in range(3):
                 a, b = points[:-1], points[1:]
                 points = np.vstack((points[:1], np.stack((.75*a+.25*b, .25*a+.75*b), 1).reshape(-1, 2), points[-1:]))
-            out.append((LineString(points), r['widthM']))
+            out.append((LineString(points), r['widthM'], r.get('surface', 'asphalt')) if surfaces else (LineString(points), r['widthM']))
         return out
 
     def mask(self, shape, pitch=1.0):

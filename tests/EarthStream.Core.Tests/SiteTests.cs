@@ -9,8 +9,11 @@ public static class SiteTests
     public static void FloodlightsFaceTheirPad()
     {
         var site = EarthStream.Core.Sites.SitePads.Read(System.Text.Encoding.UTF8.GetBytes(
-            """{"version":1,"pads":[{"lat":28.6,"lon":-80.6,"circleM":40}],"lights":[{"lat":28.599,"lon":-80.6,"heightM":30,"pad":0,"aimM":60}]}"""));
+            """{"version":1,"pads":[{"lat":28.6,"lon":-80.6,"circleM":40}],"parks":[{"photo":false,"ring":[{"lat":28.6,"lon":-80.6},{"lat":28.6001,"lon":-80.6},{"lat":28.6001,"lon":-80.6001}]}],"props":[{"kind":"container40","lat":28.6,"lon":-80.6,"headingDeg":90,"colour":29}],"fences":[{"line":[{"lat":28.6,"lon":-80.6},{"lat":28.6003,"lon":-80.6}]}],"lights":[{"lat":28.599,"lon":-80.6,"heightM":30,"pad":0,"aimM":60}]}"""));
         Assert.True(site.Pads.Single().CircleM == 40);
+        Assert.True(!site.Parks.Single().Photo && site.Props.Single().Kind == EarthStream.Core.Props.PropKind.Container40);
+        Assert.Near(Math.PI / 2, site.Props.Single().Heading, 1e-9);
+        Assert.Equal(2, site.Fences.Single().Count);
         Assert.Near(Math.PI / 2, site.Lights.Single().Heading, 1e-6, "north of it");
         bool thrown = false;
         try { EarthStream.Core.Sites.SitePads.Read(System.Text.Encoding.UTF8.GetBytes("""{"version":1,"pads":[],"lights":[{"lat":28.599,"lon":-80.6,"heightM":30,"pad":0,"aimM":60}]}""")); }

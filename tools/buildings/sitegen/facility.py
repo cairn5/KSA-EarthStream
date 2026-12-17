@@ -22,11 +22,11 @@ if __package__:
 else:
     from launchsite import Site, arguments, save
 
-WATER, GREEN, GRAVEL, CONCRETE, ASPHALT, UNMAPPED = 0, 1, 2, 3, 4, 255
-PALETTE = np.array([[49, 89, 99], [125, 153, 87], [196, 172, 124], [200, 198, 188], [153, 152, 142]], np.uint8)
+WATER, GREEN, GRAVEL, CONCRETE, ASPHALT, TRACK, UNMAPPED = 0, 1, 2, 3, 4, 5, 255
+PALETTE = np.array([[49, 89, 99], [125, 153, 87], [196, 172, 124], [200, 198, 188], [153, 152, 142], [222, 190, 128]], np.uint8)
 ROADS = {'footway': 2, 'track': 4, 'unclassified': 9, 'tertiary': 11}
 FEATHER_M = 14
-KINDS = dict(water=WATER, grass=GREEN, gravel=GRAVEL, concrete=CONCRETE, asphalt=ASPHALT)
+KINDS = dict(water=WATER, grass=GREEN, gravel=GRAVEL, concrete=CONCRETE, asphalt=ASPHALT, track=TRACK)
 
 
 LINK_M, LINK_WIDTH = 120, 6
@@ -108,6 +108,25 @@ def links_of(site, found=None):
     return links(roads, stood+circles, finished)
 
 
+def noise(shape, size, seed):
+    """Soft random field of one scale in pixels, about -1 to 1."""
+    field = ndi.gaussian_filter(np.random.default_rng(seed).standard_normal(shape, dtype=np.float32), size, mode='wrap')
+    return np.tanh(field/field.std()/1.5)
+
+
+def ragged(site, ids, pitch, share=1):
+    """Laid surfaces that run into each other as sand, gravel and worn concrete do: the same wandering edge at every pitch."""
+    amount = site.config.get('worn', {}).get('raggedM', 0)*share
+    if not amount:
+        return ids
+    shift = [noise((site.size,)*2, 14, 11+i)*amount+noise((site.size,)*2, 3, 21+i)*amount*.35 for i in (0, 1)]
+    if pitch != 1:
+        shift = [ndi.zoom(s, 1/pitch, order=1, grid_mode=True, mode='nearest') for s in shift]
+    rows, cols = np.ogrid[:ids.shape[0], :ids.shape[1]]
+    last = ids.shape[0]-1
+    return ids[np.rint(rows+shift[0]/pitch).astype(int).clip(0, last), np.rint(cols+shift[1]/pitch).astype(int).clip(0, last)]
+
+
 def surfaces(site, pitch=1.0):
     """The mapped surface of every pixel. A finished area is grass with paving only round what stands in it."""
     def mask(shape):
@@ -140,14 +159,17 @@ def surfaces(site, pitch=1.0):
         ids[mask((site.polygon(s['way']) if 'way' in s else Polygon(s['outlineEN'])).buffer(s.get('growM', 0))) & inside] = KINDS[s['surface']]
     if pads is not None:
         ids[mask(pads) & inside & ~(grass & (base == GREEN))] = CONCRETE
-    for line, width in site.roads():
-        layers[3].append((line.buffer(width/2), ASPHALT))
+    ids = np.where(inside, ragged(site, ids, pitch), ids)
+    for line, width, surface in site.roads(True):
+        layers[3].append((line.buffer(width/2), KINDS[surface]))
     if not finished.is_empty:
         ids[mask(unary_union(links_of(site, found))) & inside & ((ids == GREEN) | (base != GREEN))] = ASPHALT
     for layer in layers[2:]:
         # One surface to a layer.
         for kind in {k for _, k in layer}:
             ids[mask(unary_union([s for s, k in layer if k == kind]))] = kind
+    soft = ragged(site, ids, pitch, .25)        # a road keeps its line
+    ids = np.where(inside & (soft != UNMAPPED), soft, ids)
     for x, y, r in site.pads():
         if r:
             ids[mask(Point(x, y).buffer(r, 64))] = CONCRETE
@@ -204,7 +226,41 @@ def laydown(photo, ids):
     return ndi.binary_dilation(np.isin(labels, large), iterations=8) & (ids == GREEN)
 
 
-def finish(photo, reference, ids, inside, colours, seed):
+def worn(site, reference, ids, own, rng):
+    """Ground in use: each surface from the sample's own patches, then stains, drifted sand and wheel marks along every road."""
+    luma, spread = reference.mean(axis=2), np.ptp(reference, axis=2)
+    calm = ndi.gaussian_filter(np.abs(luma-ndi.gaussian_filter(luma, 2)), 3) < 6
+    samples = {'concrete': calm & (luma > 160) & (spread < 34) & (np.abs(luma-ndi.gaussian_filter(luma, 12)) < 12), 'gravel': calm & (luma > 150) & (spread >= 30) & (reference[..., 0] > reference[..., 1]) & (np.abs(luma-ndi.gaussian_filter(luma, 12)) < 12)}
+    out = np.zeros((*ids.shape, 3), np.float32)
+    made = {}
+    for name, usable in samples.items():
+        tile = quilt(reference, usable, ids.shape, rng, 40, 18)
+        made[name] = (tile-np.median(tile.reshape(-1, 3), axis=0))*1.1
+    for name, kind in KINDS.items():
+        if name in own:
+            out[ids == kind] = (np.array(own[name])+made['concrete' if name in ('concrete', 'asphalt') else 'gravel'])[ids == kind]
+    east, north = site.grid()
+    n = [noise(ids.shape, s, 40+i) for i, s in enumerate((3, 9, 28))]
+    # Sand that blew over the concrete, and bare patches in the sand.
+    drift = np.clip(n[2]*.8+n[1]*.6-.35, 0, 1)*(ids == CONCRETE)
+    out += (np.array(own['gravel'])-np.array(own['concrete']))[None, None]*drift[..., None]
+    out += (n[1]*5+n[2]*6)[..., None]
+    for e, t, along, across, turn, depth in site.config['worn'].get('stains', []):
+        c, s = np.cos(np.radians(turn)), np.sin(np.radians(turn))
+        x, y = (east-e)*c+(north-t)*s, (north-t)*c-(east-e)*s
+        far = np.hypot(x/along, y/across)+n[1]*.35+n[0]*.16
+        out -= np.clip((1.05-far)/.35, 0, 1)[..., None]*np.array([.8, .95, 1.1])*depth
+    # Two wheel ways a lane, broken by the same patches.
+    for line, width, _ in site.roads(True):
+        near = site.mask(line.buffer(width))
+        rows, cols = np.nonzero(near)
+        away = shapely.distance(shapely.points(east[near], north[near]), line)
+        mark = np.exp(-((away-width*.24)/1.1)**2)*(6+5*n[1][near])
+        out[rows, cols] -= mark[:, None]
+    return ndi.gaussian_filter(out, (.6, .6, 0))
+
+
+def finish(photo, reference, ids, inside, colours, seed, site=None):
     """Take the works out of the photo: the same surfaces of a finished pad in their place, in the photo's own colours."""
     rng = np.random.default_rng(seed)
     r = reference.astype(np.float32)
@@ -229,6 +285,8 @@ def finish(photo, reference, ids, inside, colours, seed):
     if 'asphalt' not in own:
         fill[ids == ASPHALT] *= .86
     soft = ndi.gaussian_filter(fill, (.7, .7, 0))
+    if site is not None and 'worn' in site.config:
+        soft = worn(site, r, ids, own, rng)
     edge = np.clip(ndi.distance_transform_edt(inside)/5, 0, 1)[..., None]
     return np.where(inside[..., None], out*(1-edge)+soft*edge, out).clip(0, 255).astype(np.uint8)
 
@@ -296,7 +354,11 @@ def coverage(site, ids):
     """1 where the plate is the ground: inside the compound, off woods and wetland, fading out over its border."""
     wild = [site.polygon(way) for way, (tags, _) in site.map.items() if tags.get('natural') in ('wood', 'scrub', 'wetland')]
     inside = site.mask(site.compound()) & ~site.mask(unary_union([p for p in wild if p]).difference(finished_area(site)))
-    t = np.clip(ndi.distance_transform_edt(np.pad(inside, 1))[1:-1, 1:-1]/site.config.get('featherM', FEATHER_M), 0, 1)
+    deep = ndi.distance_transform_edt(np.pad(inside, 1))[1:-1, 1:-1]
+    edge = site.config.get('worn', {}).get('edgeM', 0)
+    if edge:
+        deep = np.maximum(0, deep-np.clip(noise(inside.shape, 6, 31)+.5*noise(inside.shape, 2, 32), 0, 1)*edge)
+    t = np.clip(deep/site.config.get('featherM', FEATHER_M), 0, 1)
     return t*t*(3-2*t)
 
 
@@ -311,7 +373,14 @@ def main():
     inside |= laydown(photo, ids)
     photo, report = tone(photo, target, ids, inside)
     report['own'] = site.config.get('colours', {})
-    photo = finish(photo, site.reference(), ids, inside, report, site.config['seed'])
+    photo_before = photo
+    photo = finish(photo, site.reference(), ids, inside, report, site.config['seed'], site)
+    yard = site.config.get('worn', {}).get('yardEN')
+    if yard:
+        w, s, e, n = yard
+        left, top = int(w-site.bounds[0]), int(site.bounds[3]-n)
+        crop = Image.fromarray(photo_before).crop((left, top, left+int(e-w), top+int(n-s)))
+        crop.resize((512, 512*crop.height//crop.width//16*16), Image.Resampling.LANCZOS).save(site.folder/'facility-yard.png')
     mapped = ids != UNMAPPED
     plan = (36+.68*photo).astype(np.uint8)
     plan[mapped] = PALETTE[ids[mapped]]

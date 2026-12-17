@@ -59,7 +59,14 @@ def surroundings(folder):
     return here[1] > 500, here[2] > 500
 
 
-def klein(root, guide, concrete, satellite, seed, facility=False, relief=False, grass=True, gravel=False):
+def sample(folder, site):
+    """A piece of a real yard in use, where the settings name one: 256 m of the site's own photo."""
+    from PIL import Image
+    worn = json.loads(Path(__file__).with_name('sites').joinpath(site+'.json').read_text(encoding='utf-8')).get('worn')
+    return bool(worn)
+
+
+def klein(root, guide, concrete, satellite, seed, facility=False, relief=False, grass=True, gravel=False, worn=None):
     import torch
     from diffusers import Flux2KleinPipeline
     pipe = Flux2KleinPipeline.from_pretrained(root/'klein4b', torch_dtype=torch.bfloat16,
@@ -98,6 +105,14 @@ def klein(root, guide, concrete, satellite, seed, facility=False, relief=False, 
         if gravel:
             prompt += ' Tan polygons are level, dry, compacted sandy gravel, tan all over.'
         refs = [satellite, guide]
+        if worn:
+            prompt = ('Photorealistic vertical aerial photo of an industrial rocket launch yard by the sea, empty of equipment, exactly matching '
+                      'the second map and the first aerial photograph. Light grey areas of the map are grey concrete, worn and patched slab by slab '
+                      'in slightly different greys, with thin joints, faint oil stains and a little sand blown over it. Tan areas are pale packed sand '
+                      'and shell, uneven, with soft damp brown patches as in the first photograph and a few faint tyre marks. Light tan bands are sandy '
+                      'haul roads with two wheel ways. Darker grey bands are worn concrete roads. Keep every surface, road, patch and edge exactly in place; '
+                      'tyre marks only along the roads. Two clean round concrete launch pads with thin joints. Overcast daylight, no buildings, '
+                      'structures, towers, tanks, pipes, vehicles, shadows, plants or text.')
     if relief:
         prompt = ('Produce one monochrome grayscale PBR micro displacement map of the entire ground in image 1. '
                   'Image 2 supplies exact boundaries. Match the plan exactly. Flat middle gray concrete with '
@@ -143,7 +158,7 @@ def main():
     if args.model == 'sdxl':
         im = sdxl(root, *inputs, args.seed, args.steps, args.control, args.style)
     else:
-        im = klein(root, *inputs, args.seed, facility, relief, *(surroundings(folder) if facility else ()))
+        im = klein(root, *inputs, args.seed, facility, relief, *(surroundings(folder) if facility else ()), sample(folder, args.site) if facility and not relief else None)
     if im.size != inputs[0].size or np.asarray(im).std() < 3:
         raise ValueError(f'Unexpected model output {im.size}')
     if not facility:

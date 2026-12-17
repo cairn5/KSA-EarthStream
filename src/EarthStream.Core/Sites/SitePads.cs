@@ -1,5 +1,6 @@
 using System.Text.Json;
 using EarthStream.Core.Buildings;
+using EarthStream.Core.Props;
 
 namespace EarthStream.Core.Sites;
 
@@ -14,7 +15,10 @@ public sealed record SiteLight(LatLon At, double HeightM, LatLon Pad, double Aim
 }
 
 /// <summary>The pads of a launch site and the floodlights round them (tools/buildings/sitegen/lights.py).</summary>
-public sealed record SitePads(IReadOnlyList<SitePad> Pads, IReadOnlyList<SiteLight> Lights)
+/// <param name="Parks">Where cars stand: on the cars of the ground photo, or by chance where the site's own ground covers it.</param>
+/// <param name="Props">Containers and vehicles the settings put in place.</param>
+/// <param name="Fences">Chain-link fences, as lines of points.</param>
+public sealed record SitePads(IReadOnlyList<SitePad> Pads, IReadOnlyList<SiteLight> Lights, IReadOnlyList<CarPark> Parks, IReadOnlyList<PlacedProp> Props, IReadOnlyList<IReadOnlyList<LatLon>> Fences)
 {
     public const string FileName = "pads.json";
     private const int Version = 1;
@@ -55,7 +59,37 @@ public sealed record SitePads(IReadOnlyList<SitePad> Pads, IReadOnlyList<SiteLig
             if (pad < 0 || pad >= pads.Length || height is not (> 2 and < 200) || aim is not (>= 0 and < 300)) throw new InvalidDataException("a light out of bounds");
             lights.Add(new SiteLight(Place(l), height, pads[pad].At, aim));
         }
-        return new SitePads(pads, lights);
+        var parks = new List<CarPark>();
+        if (root.TryGetProperty("parks", out JsonElement ps))
+            foreach (JsonElement p in ps.EnumerateArray())
+            {
+                LatLon[] ring = [.. p.GetProperty("ring").EnumerateArray().Select(Place)];
+                if (ring.Length < 3 || ring.Length > 400) throw new InvalidDataException("a car park of too few or too many corners");
+                var centre = new LatLon(ring.Average(q => q.Lat), ring.Average(q => q.Lon));
+                parks.Add(new CarPark((uint)(parks.Count * 7919 + 17), [ring], centre, p.GetProperty("photo").GetBoolean()));
+            }
+        var props = new List<PlacedProp>();
+        if (root.TryGetProperty("props", out JsonElement qs))
+            foreach (JsonElement q in qs.EnumerateArray())
+            {
+                PropKind kind = q.GetProperty("kind").GetString() switch
+                {
+                    "car" => PropKind.Car, "van" => PropKind.Van, "container20" => PropKind.Container20, "container40" => PropKind.Container40,
+                    var other => throw new InvalidDataException($"no prop of the kind {other}"),
+                };
+                int colour = q.GetProperty("colour").GetInt32();
+                if (colour < 0 || colour >= CityGrid.Roofs.Length || props.Count >= 5000) throw new InvalidDataException("a prop out of bounds");
+                props.Add(new PlacedProp(kind, Place(q), q.GetProperty("headingDeg").GetDouble() * Math.PI / 180, colour));
+            }
+        var fences = new List<IReadOnlyList<LatLon>>();
+        if (root.TryGetProperty("fences", out JsonElement fs))
+            foreach (JsonElement f in fs.EnumerateArray())
+            {
+                LatLon[] line = [.. f.GetProperty("line").EnumerateArray().Select(Place)];
+                if (line.Length < 2 || line.Length > 2000) throw new InvalidDataException("a fence of too few or too many points");
+                fences.Add(line);
+            }
+        return new SitePads(pads, lights, parks, props, fences);
 
         static LatLon Place(JsonElement e)
         {
