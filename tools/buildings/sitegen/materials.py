@@ -5,13 +5,13 @@ import json
 
 import numpy as np
 from PIL import Image
-from scipy.ndimage import binary_erosion, distance_transform_edt, gaussian_filter, zoom
+from scipy.ndimage import binary_erosion, distance_transform_edt, gaussian_filter, maximum_filter, zoom
 
 if __package__:
-    from .facility import GREEN, UNMAPPED, WATER, colour_class, surfaces
+    from .facility import GREEN, KINDS, UNMAPPED, WATER, colour_class, surfaces
     from .launchsite import Site, arguments
 else:
-    from facility import GREEN, UNMAPPED, WATER, colour_class, surfaces
+    from facility import GREEN, KINDS, UNMAPPED, WATER, colour_class, surfaces
     from launchsite import Site, arguments
 
 SCALE = 8                                # pixels a metre
@@ -30,11 +30,31 @@ def classes(mapped, rgb):
     return np.where(mapped == UNMAPPED, looks, mapped).astype(np.uint8), mapped != UNMAPPED
 
 
-def match(rgb, ids, known, streamed, changed, cover):
+def laid(rgb, ids, own):
+    """Surfaces whose colour the settings give: from the picture only its wear and grain, whatever surface it drew there."""
+    kinds = [k for k in own if (ids == k).any()]
+    if not kinds:
+        return rgb, np.zeros(ids.shape, bool)
+    drawn = np.array([np.median(rgb[ids == k], axis=0) for k in kinds])
+    nearest = drawn[np.argmin(((rgb[:, :, None]-drawn)**2).sum(axis=-1), axis=-1)]
+    wear = np.tanh((rgb-nearest).mean(axis=-1)/22)*22
+    mine = np.isin(ids, kinds)
+    target = np.zeros((len(BASE), 3), np.float32)
+    for k in kinds:
+        target[k] = own[k]
+    out = rgb.copy()
+    out[mine] = (target[ids]+wear[..., None])[mine]
+    return out, mine
+
+
+def match(rgb, ids, known, streamed, changed, cover, own=None):
     """Give each surface the streamed imagery's median colour, then take its broad tone over towards the plate's border."""
     out = rgb.astype(np.float32).copy()
+    fixed, mine_own = laid(out, ids, own or {})
     inside = cover > .02
     palette = BASE.copy()
+    for kind, colour in (own or {}).items():
+        palette[kind] = colour
     looks = colour_class(streamed)
     # Where the model drew grass on paving or the reverse, start from that surface's own colour.
     drawn = colour_class(rgb) == GREEN
@@ -49,7 +69,7 @@ def match(rgb, ids, known, streamed, changed, cover):
     for kind in range(1, len(BASE)):
         mine = (ids == kind) & inside
         theirs = mine & ~changed & ((looks == GREEN) == (kind == GREEN)) & (looks != WATER)
-        if theirs.sum() > 1500:
+        if theirs.sum() > 1500 and kind not in (own or {}):
             palette[kind] = np.median(streamed[theirs], axis=0)
         if mine.any():
             # The grass sets the green's median, not the marsh.
@@ -64,6 +84,7 @@ def match(rgb, ids, known, streamed, changed, cover):
     step = np.stack([gaussian_filter((streamed[..., c]-out[..., c])*same, 10) for c in range(3)], axis=-1)/np.maximum(share, .05)
     inward = np.clip(distance_transform_edt(cover > 0)/BORDER_M, 0, 1)
     out += step*(1-inward*inward*(3-2*inward))[..., None]
+    out[mine_own] = fixed[mine_own]
     return out.clip(0, 255), palette
 
 
@@ -103,6 +124,12 @@ def bake(rgb, ai, ids, mapped, seed, palette=BASE):
     # the absolute grayscale level of a roof, shadow or tree as elevation.
     residual = ai - gaussian_filter(ai, 1.5*SCALE)
     residual *= np.exp(-np.square(residual / 20))
+    # The picture's edges lie up to a metre off the map's: nothing of it where two surfaces meet.
+    meet = np.zeros(ids.shape, np.float32)
+    meet[1:] = ids[1:] != ids[:-1]
+    meet[:, 1:] = np.maximum(meet[:, 1:], ids[:, 1:] != ids[:, :-1])
+    meet = maximum_filter(meet, 2*SCALE+1)
+    residual *= 1-gaussian_filter(meet, SCALE/4)
     rng = np.random.default_rng(seed)
     grain = rng.standard_normal(ids.shape, dtype=np.float32)
     detail = gaussian_filter(grain, 1.2)*1.8 + grain*.38
@@ -168,7 +195,8 @@ def main():
     cover = read('coverage', 'L')/255.
     rgb = only_mapped_water(read(f'facility-{seed}', 'RGB').astype(np.float32), mapped)
     ids, known = classes(mapped, rgb)
-    rgb, palette = match(rgb, ids, known, read('streamed', 'RGB'), read('changed', 'L') > 0, cover)
+    rgb, palette = match(rgb, ids, known, read('streamed', 'RGB'), read('changed', 'L') > 0, cover,
+                         {KINDS[k]: c for k, c in site.config.get('colours', {}).items()})
     big_known = fine != UNMAPPED
     big_ids = np.where(big_known, fine, enlarge(ids, Image.Resampling.NEAREST))
     big_rgb = sharpen(rgb, mapped, fine, enlarge)

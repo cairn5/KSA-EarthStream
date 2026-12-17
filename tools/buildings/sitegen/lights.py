@@ -23,7 +23,7 @@ MAST_M, MAPPED_M = 34, 24     # heights: made up, and mapped without one
 AIM_M = 60
 GAP = math.radians(80)        # no side of the pad stays darker than this
 COUNT = 6                     # where the map has none
-RINGS = range(80, 231, 10)
+RINGS = range(50, 231, 5)
 CLEAR_M = 6
 
 
@@ -56,7 +56,7 @@ def occupied(site):
         elif 'building' in tags or tags.get('natural') == 'water' or tags.get('aeroway') in ('launchpad', 'flame_trench', 'helipad') \
                 or tags.get('man_made') in ('storage_tank', 'tower', 'pipeline', 'water_tower', 'silo') or 'railway' in tags:
             shapes.append(poly or site.line(way, 4))
-    return unary_union([s for s in shapes if s is not None and not s.is_empty]+links_of(site)).buffer(CLEAR_M)
+    return unary_union([s for s in shapes if s is not None and not s.is_empty]+links_of(site)+[line.buffer(w/2) for line, w in site.roads()]).buffer(CLEAR_M)
 
 
 def gaps(angles):
@@ -65,13 +65,13 @@ def gaps(angles):
     return [(a[i], (a[(i+1) % len(a)]-a[i]) % (2*math.pi) or 2*math.pi) for i in range(len(a))]
 
 
-def place(pad, angle, slack, taken, masts):
+def place(pad, angle, slack, taken, masts, inside):
     """The free spot nearest to one direction, out of every road and building."""
     best = None
     for r in RINGS:
         for turn in np.linspace(-slack, slack, 13):
             p = (pad[0]+r*math.cos(angle+turn), pad[1]+r*math.sin(angle+turn))
-            if taken.contains(Point(p)) or any(math.dist(p, m[:2]) < 30 for m in masts):
+            if taken.contains(Point(p)) or not inside.contains(Point(p)) or any(math.dist(p, m[:2]) < 30 for m in masts):
                 continue
             # Nothing tall between it and the pad matters less than an even ring at a like distance.
             cost = abs(turn)/slack+abs(r-120)/60
@@ -80,7 +80,7 @@ def place(pad, angle, slack, taken, masts):
     return best and best[1]
 
 
-def ring(pad, found, taken, others=()):
+def ring(pad, found, taken, inside, others=()):
     """The lights of one pad: what was found round it, and more until no side is left dark."""
     lights = list(found)
     angles = [math.atan2(y-pad[1], x-pad[0]) for x, y, _ in lights]
@@ -92,22 +92,23 @@ def ring(pad, found, taken, others=()):
             extra = math.ceil(width/GAP)-1
             wanted += [(start+width*(i+1)/(extra+1), width/(extra+1)*.3) for i in range(extra)]
     for angle, slack in wanted:
-        p = place(pad, angle, slack, taken, [*lights, *others])
+        p = place(pad, angle, slack, taken, [*lights, *others], inside)
         if p:
             lights.append((*p, MAST_M))
     return lights
 
 
 def plan(site):
-    pads = [(float(p['lat']), float(p['lon'])) for p in site.config.get('pads', [site.config['marker']])]
-    at = [tuple(map(float, site.en(*p))) for p in pads]
+    at = [(x, y) for x, y, _ in site.pads()]
+    pads = [tuple(map(float, site.latlon(*p))) for p in at]
     found = mapped(site)
-    taken = occupied(site).union(unary_union([Point(p).buffer(60) for p in at]))
+    taken = occupied(site).union(unary_union([Point(x, y).buffer((r or 50)+8) for x, y, r in site.pads()]))
     lights, have = [], 0
+    inside = site.compound().buffer(-4)
     for i, pad in enumerate(at):
         own = [m for m in found if NEAR_M <= math.dist(m[:2], pad) <= FAR_M and min(range(len(at)), key=lambda j: math.dist(m[:2], at[j])) == i]
         have += len(own)
-        lights += [(*m, i) for m in ring(pad, own, taken, [x[:3] for x in lights])]
+        lights += [(*m, i) for m in ring(pad, own, taken, inside, [x[:3] for x in lights])]
     return pads, lights, have
 
 

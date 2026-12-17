@@ -20,9 +20,9 @@ internal static class PadLights
 {
     private const double ReachM = 12_000, GroundEveryFrames = 120;
     /// <summary>Half angles of the beam: the full light, and its edge.</summary>
-    private const float Inner = 0.50f, Outer = 0.95f;
+    private const float Inner = 0.70f, Outer = 1.15f;
     /// <summary>Light that arrives at the point aimed at, whatever the distance (the game's light falls off with its square).</summary>
-    private const float AtPad = 0.7f;
+    private const float AtPad = 1.4f;
     private static readonly float3 Colour = new(1f, 0.95f, 0.86f);
 
     private sealed class Mast(SiteLight light)

@@ -151,6 +151,13 @@ def site_defaults(ap, args, output_name):
 def collect(args) -> Collected:
     """Footprints, skips, exclusions, building:part replacement, lidar statistics and classification."""
     excl = ExclusionList.load(args.exclusions)
+    # What the site's own settings leave out: launch towers and mounts, which the vehicle brings.
+    settings = HERE / "sitegen/sites" / f"{args.site}.json"
+    if settings.exists():
+        removed = json.loads(settings.read_text(encoding="utf-8")).get("removedWays", {})
+        for kind in ("way", "relation"):
+            for i in removed.get(kind + "s", []):
+                excl.ids.setdefault(f"{kind}/{i}", {"type": kind, "id": i, "reason": removed["why"]})
     lm = excl.data["landmark"]
     site = TangentFrame(lm["lat"], lm["lon"])
     grid = TileGrid(site, args.tile_size)

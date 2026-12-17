@@ -75,8 +75,9 @@ internal sealed class SaveTour(string script, KsaGameHost host)
                 break;
             case "shot": host.RequestScreenshot(PoseMath.ScreenshotCommand(1, PoseMath.BuildScreenshotFlags("", 8))); break;
             case "morning": // nine o'clock by the sun, before any craft is made
+            case "night": // ten in the evening
                 double hour = SunMath.HourAngleRad(host.GetSunGeometry(BodyId, N(1), N(2))!.Value) / Math.Tau;
-                host.WarpForward((((-0.125 - hour) % 1 + 1) % 1) * 86400);
+                host.WarpForward(((((step[0] == "night" ? 0.417 : -0.125) - hour) % 1 + 1) % 1) * 86400);
                 break;
             case "mod": KsaGameHost.Write(DriverLogLevel.Info, $"tour: {host.EarthStreamCommand(step[1])}"); break;
             case "look": new CameraPose(N(1), N(2), N(3), 0, -80).Apply(Body(), freeCamera: true); break;

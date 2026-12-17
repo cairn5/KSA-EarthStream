@@ -84,6 +84,30 @@ class Site:
     def ways(self, key):
         return unary_union([p for p in map(self.polygon, self.config.get(key, {}).get('ways', [])) if p])
 
+    def compound(self):
+        """What the plate covers: outlines of the map, and the settings' own where the map has none."""
+        c = self.config
+        return unary_union([p for p in map(self.polygon, c['compoundWays']) if p]+[Polygon(p) for p in c.get('compoundEN', [])])
+
+    def pads(self):
+        """(east, north, radius of its concrete circle or None) of every launch pad."""
+        out = []
+        for p in self.config.get('pads', [self.config['marker']]):
+            at = p['eastNorth'] if 'eastNorth' in p else map(float, self.en(p['lat'], p['lon']))
+            out.append((*at, p.get('circleM')))
+        return out
+
+    def roads(self):
+        """The settings' own roads, where the map has none yet: (line, width), with round bends."""
+        out = []
+        for r in self.config.get('roads', []):
+            points = np.array(r['line'], float)
+            for _ in range(3):
+                a, b = points[:-1], points[1:]
+                points = np.vstack((points[:1], np.stack((.75*a+.25*b, .25*a+.75*b), 1).reshape(-1, 2), points[-1:]))
+            out.append((LineString(points), r['widthM']))
+        return out
+
     def mask(self, shape, pitch=1.0):
         n = round(self.size/pitch)
         if shape is None or shape.is_empty:

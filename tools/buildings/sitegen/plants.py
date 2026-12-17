@@ -125,7 +125,9 @@ def write(path, face, x0, y0, data):
 def main():
     site = Site(*(lambda a: (a.site, a.root))(arguments(argparse.ArgumentParser(description=__doc__)).parse_args()))
     cover = np.asarray(Image.open(site.folder/'coverage.png'))/255.
-    height = canopy(site)
+    # Where nothing tall grows the streamed map knows better: then only the compound is cleared.
+    measured = site.config.get('plants') != 'streamed'
+    height = canopy(site) if measured else np.zeros((int((site.size+2*site.config['lidar']['marginM'])/CELL),)*2, np.float32)
     # Wires and masts outside the compound are not woods.
     built = [p for w, (tags, _) in site.map.items() if 'building' in tags or 'man_made' in tags for p in [site.polygon(w)] if p]
     w, s, e, n = area(site)
@@ -133,8 +135,13 @@ def main():
     height = np.minimum(height, ndi.maximum_filter(ndi.minimum_filter(height, 2), 3)+2)
     save(site.folder/'canopy.png', (np.clip(height/12, 0, 1)*255).astype(np.uint8))
     face, x0, y0, data = mask(site, height, cover)
+    if not measured:
+        data[data[..., 1] == GROW] = 0
     write(site.folder/'plants.esmk', face, x0, y0, data)
     grown = data[data[..., 1] == GROW][:, 0]
+    if not measured:
+        print(site.folder/'plants.esmk', data.shape, 'clears the compound, leaves the rest to the streamed map')
+        return
     print(site.folder/'plants.esmk', data.shape, f'outside the plate {np.mean(grown > 38):.0%} has plants, {np.mean(grown > 226):.0%} trees over 8 m')
 
 

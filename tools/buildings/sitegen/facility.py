@@ -14,7 +14,7 @@ import numpy as np
 from PIL import Image
 import shapely
 from scipy import ndimage as ndi
-from shapely.geometry import LineString
+from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
 if __package__:
@@ -23,9 +23,10 @@ else:
     from launchsite import Site, arguments, save
 
 WATER, GREEN, GRAVEL, CONCRETE, ASPHALT, UNMAPPED = 0, 1, 2, 3, 4, 255
-PALETTE = np.array([[49, 89, 99], [125, 153, 87], [196, 192, 180], [200, 198, 188], [153, 152, 142]], np.uint8)
-ROADS = {'footway': 2, 'track': 4, 'unclassified': 9}
+PALETTE = np.array([[49, 89, 99], [125, 153, 87], [196, 172, 124], [200, 198, 188], [153, 152, 142]], np.uint8)
+ROADS = {'footway': 2, 'track': 4, 'unclassified': 9, 'tertiary': 11}
 FEATHER_M = 14
+KINDS = dict(water=WATER, grass=GREEN, gravel=GRAVEL, concrete=CONCRETE, asphalt=ASPHALT)
 
 
 LINK_M, LINK_WIDTH = 120, 6
@@ -34,7 +35,6 @@ LINK_M, LINK_WIDTH = 120, 6
 def links(roads, pads, finished):
     """Short roads where the finished works' own are not mapped: from every dead end and every pad to the nearest road, until
     all of it hangs together. `roads` are (line, width)."""
-    from shapely.geometry import Point
     from shapely.ops import nearest_points
     ways = [line.buffer(width/2) for line, width in roads]
     made = []
@@ -67,15 +67,22 @@ def links(roads, pads, finished):
 
 def finished_area(site):
     works = site.config.get('finishedWays', {})
-    compound = unary_union([site.polygon(way) for way in site.config['compoundWays']])
+    compound = site.compound()
+    if works.get('all'):
+        return compound
     return site.ways('finishedWays').buffer(works.get('marginM', 0)).intersection(compound)
+
+
+def ground(site):
+    """What lies between the roads and pads of finished works."""
+    return KINDS[site.config.get('finishedWays', {}).get('ground', 'grass')]
 
 
 def works(site):
     """Roads as (line, width), and what stands in or at the finished works, with room round it."""
     finished = finished_area(site)
     removed = set(site.config.get('removedWays', {}).get('ways', []))
-    stands, roads = [], []
+    stands, roads = [], site.roads()
     for way, (tags, points) in site.map.items():
         if len(points) < 2:
             continue
@@ -95,8 +102,10 @@ def links_of(site, found=None):
     finished, roads, pads = found or works(site)
     if finished.is_empty:
         return []
-    stood = [p for p in shapely.get_parts(pads) if p.intersects(finished)] if pads is not None else []
-    return links(roads, stood, finished)
+    circles = [Point(x, y).buffer(r) for x, y, r in site.pads() if r]
+    # On grass every stand needs its road. On laid ground only the roads themselves have to meet.
+    stood = [p for p in shapely.get_parts(pads) if p.intersects(finished)] if pads is not None and ground(site) == GREEN else []
+    return links(roads, stood+circles, finished)
 
 
 def surfaces(site, pitch=1.0):
@@ -116,7 +125,7 @@ def surfaces(site, pitch=1.0):
         if tags.get('aeroway') == 'apron' and poly:
             layers[2].append((poly, CONCRETE))
         if 'highway' in tags and len(points) > 1:
-            layers[3].append((site.line(way, ROADS.get(tags['highway'], 6)), ASPHALT))
+            layers[3].append((site.line(way, ROADS.get(tags['highway'], 6)), KINDS[site.config.get('roadSurface', {}).get(tags['highway'], 'asphalt')]))
         if ('railway' in tags or tags.get('barrier') == 'retaining_wall') and len(points) > 1:
             layers[4].append((site.line(way, 1), ASPHALT))
         if tags.get('aeroway') == 'flame_trench' and len(points) > 1:
@@ -125,16 +134,26 @@ def surfaces(site, pitch=1.0):
             layers[5].append((poly, CONCRETE))
     for kind in {k for _, k in layers[0]}:
         ids[mask(unary_union([s for s, k in layers[0] if k == kind]))] = kind
-    grass = ids == GREEN
-    ids[inside] = GREEN
+    grass, base = ids == GREEN, ground(site)
+    ids[inside] = base
+    for s in site.config.get('surfaces', []):
+        ids[mask((site.polygon(s['way']) if 'way' in s else Polygon(s['outlineEN'])).buffer(s.get('growM', 0))) & inside] = KINDS[s['surface']]
     if pads is not None:
-        ids[mask(pads) & inside & ~grass] = CONCRETE
+        ids[mask(pads) & inside & ~(grass & (base == GREEN))] = CONCRETE
+    for line, width in site.roads():
+        layers[3].append((line.buffer(width/2), ASPHALT))
     if not finished.is_empty:
-        ids[mask(unary_union(links_of(site, found))) & inside & (ids == GREEN)] = ASPHALT
+        ids[mask(unary_union(links_of(site, found))) & inside & ((ids == GREEN) | (base != GREEN))] = ASPHALT
     for layer in layers[2:]:
         # One surface to a layer.
         for kind in {k for _, k in layer}:
             ids[mask(unary_union([s for s, k in layer if k == kind]))] = kind
+    for x, y, r in site.pads():
+        if r:
+            ids[mask(Point(x, y).buffer(r, 64))] = CONCRETE
+            # A dark joint round it, and one half way in.
+            for at in (r, r/2):
+                ids[mask(Point(x, y).buffer(at, 64).exterior.buffer(.35))] = ASPHALT
     ids[mask(site.ways('basins'))] = WATER
     return ids, inside
 
@@ -193,12 +212,22 @@ def finish(photo, reference, ids, inside, colours, seed):
     flat = ndi.gaussian_filter(np.abs(luma-ndi.gaussian_filter(luma, 2)), 3) < 3.2
     green = (r[..., 1] > r[..., 2]+14) & (luma < 165) & flat
     paved = (np.ptp(r, axis=2) < 34) & (luma > 165) & flat
-    grass, paving = (quilt(r, m, ids.shape, rng) for m in (green, paved))
+    blank = np.zeros((*ids.shape, 3), np.float32)
+    grass = quilt(r, green, ids.shape, rng) if (ids[inside] == GREEN).any() else blank
+    paving = quilt(r, paved, ids.shape, rng)
     out = photo.astype(np.float32).copy()
     grass += np.array(colours['green']['streamed'])-np.median(grass.reshape(-1, 3), axis=0)
     paving += np.array(colours['paved']['streamed'])-np.median(paving.reshape(-1, 3), axis=0)
     fill = np.where((ids == GREEN)[..., None], grass, paving)
-    fill[ids == ASPHALT] *= .86
+    own = colours.get('own', {})
+    if own:
+        # Wide laid ground shows the patches of the sample: keep only their grain.
+        fill += np.median(fill.reshape(-1, 3), axis=0)-ndi.gaussian_filter(fill, (9, 9, 0))
+    for name, kind in KINDS.items():
+        if name in own:
+            fill[ids == kind] += np.array(own[name])-np.array(colours['paved']['streamed'])
+    if 'asphalt' not in own:
+        fill[ids == ASPHALT] *= .86
     soft = ndi.gaussian_filter(fill, (.7, .7, 0))
     edge = np.clip(ndi.distance_transform_edt(inside)/5, 0, 1)[..., None]
     return np.where(inside[..., None], out*(1-edge)+soft*edge, out).clip(0, 255).astype(np.uint8)
@@ -266,9 +295,8 @@ def tone(photo, target, ids, changed):
 def coverage(site, ids):
     """1 where the plate is the ground: inside the compound, off woods and wetland, fading out over its border."""
     wild = [site.polygon(way) for way, (tags, _) in site.map.items() if tags.get('natural') in ('wood', 'scrub', 'wetland')]
-    area = unary_union([site.polygon(way) for way in site.config['compoundWays']])
-    inside = site.mask(area) & ~site.mask(unary_union([p for p in wild if p]))
-    t = np.clip(ndi.distance_transform_edt(np.pad(inside, 1))[1:-1, 1:-1]/FEATHER_M, 0, 1)
+    inside = site.mask(site.compound()) & ~site.mask(unary_union([p for p in wild if p]).difference(finished_area(site)))
+    t = np.clip(ndi.distance_transform_edt(np.pad(inside, 1))[1:-1, 1:-1]/site.config.get('featherM', FEATHER_M), 0, 1)
     return t*t*(3-2*t)
 
 
@@ -282,6 +310,7 @@ def main():
     target = streamed(site, args.pages)
     inside |= laydown(photo, ids)
     photo, report = tone(photo, target, ids, inside)
+    report['own'] = site.config.get('colours', {})
     photo = finish(photo, site.reference(), ids, inside, report, site.config['seed'])
     mapped = ids != UNMAPPED
     plan = (36+.68*photo).astype(np.uint8)

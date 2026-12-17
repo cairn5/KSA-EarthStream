@@ -4,8 +4,8 @@ import json
 import numpy as np
 import pytest
 
-from . import facility, launchsite, materials
-from .facility import ASPHALT, CONCRETE, GREEN, UNMAPPED, WATER
+from . import facility, launchsite, level, lights, materials
+from .facility import ASPHALT, CONCRETE, GRAVEL, GREEN, UNMAPPED, WATER
 from .launchsite import Site
 
 
@@ -55,6 +55,48 @@ def test_works_are_drawn_finished(site):
     assert at(site, ids, 80, 80) == UNMAPPED
 
 
+def test_a_paved_site(site):
+    """Starbase's kind: laid ground from fence to fence, concrete circles, and roads of our own that meet."""
+    site.config.update(finishedWays=dict(all=True, ground='concrete'), removedWays=dict(ways=[5]),
+                       surfaces=[dict(surface='gravel', outlineEN=[[-80, -100], [40, -100], [40, 0], [-80, 0]])],
+                       pads=[dict(eastNorth=[-10, -40], circleM=20)], roads=[dict(widthM=8, line=[[-10, -40], [60, 20], [60, 50]])])
+    ids, inside = facility.surfaces(site)
+    assert at(site, inside, 80, 80) and at(site, ids, 80, 80) == CONCRETE
+    assert at(site, ids, -70, -90) == GRAVEL
+    assert at(site, ids, -10, -35) == CONCRETE and (facility.surfaces(site, .25)[0][(128+20)*4-2:(128+20)*4+2, 360] == ASPHALT).any()      # the pad and its joint
+    assert at(site, ids, 60, 40) == ASPHALT
+    assert at(site, ids, 80, -40) == WATER
+    assert GREEN not in ids[inside]
+
+
+def test_lights_stand_round_the_pad_and_out_of_the_way(site):
+    from shapely.geometry import Point
+    pads, made, have = lights.plan(site)
+    assert have == 0 and 4 <= len(made) <= 6 and all(m[3] == 0 for m in made)
+    taken = lights.occupied(site)
+    assert all(site.compound().contains(Point(m[:2])) and not taken.contains(Point(m[:2])) for m in made)
+
+
+def test_gaps_between_mapped_lights_are_filled():
+    from shapely.geometry import Point, Polygon
+    everywhere = Point(0, 0).buffer(500)
+    even = [(60*np.cos(a), 60*np.sin(a), 24) for a in np.radians([0, 60, 120, 180, 240, 300])]
+    assert lights.ring((0, 0), even, Polygon(), everywhere) == even
+    half = lights.ring((0, 0), even[:3], Polygon(), everywhere)
+    assert len(half) > 4
+    angles = [np.arctan2(y, x) for x, y, _ in half]
+    assert max(width for _, width in lights.gaps(angles)) < np.radians(110)
+
+
+def test_levels_follow_each_other(site):
+    site.config['levels'] = dict(areas=[dict(outlineEN=[[-90, -110], [130, -110], [130, 110], [-90, 110]], levelM=2, blendM=10),
+                                        dict(circleEN=[0, 60, 20], levelM=3, blendM=10)])
+    site.config['basins'].update(floorM=-1.5, bankM=6)
+    east, north = np.array([-60., 0, 0, 80, 135, 150]), np.array([0., 60, 85, -40, 0, 0])
+    z = level.level(site, east, north, np.full(6, 1.))
+    assert z[0] == 2 and z[1] == 3 and 2 < z[2] < 3 and z[3] == -1.5 and 1 < z[4] < 2 and z[5] == 1
+
+
 def test_the_plate_ends_softly_and_leaves_the_woods(site):
     cover = facility.coverage(site, None)
     assert at(site, cover, 0, 0) == 1 and at(site, cover, -95, 0) == 0 and at(site, cover, 125, 0) == 0
@@ -72,6 +114,15 @@ def test_surfaces_take_the_streamed_colours():
     out, palette = materials.match(made, ids, np.ones(ids.shape, bool), streamed, np.zeros(ids.shape, bool), cover)
     assert np.allclose(out[100, 40], (90, 104, 94), atol=2) and np.allclose(out[100, 160], (200, 196, 180), atol=2)
     assert np.allclose(palette[CONCRETE], (200, 196, 180))
+
+
+def test_given_colours_hold_whatever_the_model_drew():
+    ids = np.full((200, 200), CONCRETE, np.uint8)
+    ids[:, 100:] = GRAVEL
+    made = np.where((ids == CONCRETE)[..., None], (190., 200, 205), (205., 180, 150))
+    made[60:90, 60:140] = (205, 180, 150)           # gravel over part of the concrete
+    out, mine = materials.laid(made.astype(np.float32), ids, {CONCRETE: [200, 198, 190], GRAVEL: [190, 180, 160]})
+    assert mine.all() and np.allclose(out[ids == CONCRETE], (200, 198, 190), atol=1) and np.allclose(out[ids == GRAVEL], (190, 180, 160), atol=1)
 
 
 def test_enlarged_edges_stay_true():
@@ -99,4 +150,4 @@ def test_real_sites_are_complete():
         config = json.loads((launchsite.Path(launchsite.__file__).with_name('sites')/f'{name}.json').read_text(encoding='utf-8'))
         west, south, east, north = config['boundsENMetres']
         assert config['name'] == name and east-west == north-south == 1024
-        assert config['photo']['date'] and config['reference']['item'] and config['compoundWays'] and config['lidar']['dem']
+        assert config['photo']['date'] and config['reference']['item'] and (config['compoundWays'] or config['compoundEN']) and config['lidar']['dem']

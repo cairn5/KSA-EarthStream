@@ -50,7 +50,16 @@ def sdxl(root, guide, concrete, satellite, seed, steps, weight, style):
             generator=torch.Generator('cpu').manual_seed(seed)).images[0]
 
 
-def klein(root, guide, concrete, satellite, seed, facility=False, relief=False):
+def surroundings(folder):
+    """Is there grass, and is there gravel, on this site's map? The model draws whatever the text names."""
+    import numpy as np
+    from PIL import Image
+    ids, inside = (np.asarray(Image.open(folder/(n+'.png'))) for n in ('classes', 'changed'))
+    here = np.bincount(ids[inside > 0], minlength=256)
+    return here[1] > 500, here[2] > 500
+
+
+def klein(root, guide, concrete, satellite, seed, facility=False, relief=False, grass=True, gravel=False):
     import torch
     from diffusers import Flux2KleinPipeline
     pipe = Flux2KleinPipeline.from_pretrained(root/'klein4b', torch_dtype=torch.bfloat16,
@@ -75,6 +84,19 @@ def klein(root, guide, concrete, satellite, seed, facility=False, relief=False):
                   'Darker grey lines are paved service roads. Keep every road, pad and edge exactly in place. Only teal areas '
                   'contain water. Empty flat foundations, overcast daylight, no buildings, structures, towers, tanks, pipes, '
                   'aircraft, vehicles, construction, rubble, ground markings, shadows or text.')
+        if not grass:
+            prompt = prompt.replace('Green polygons are evenly mown grass with faint mowing lines and soft natural variation. ', '')
+            # Whatever is named gets drawn somewhere. The mapped ponds are painted afterwards.
+            prompt = prompt.replace('Teal polygons are dark still water. ', '').replace('Only teal areas contain water. ', '')
+            prompt = prompt.replace('a finished, tidy, empty rocket launch complex', 'a finished, tidy, empty, dry, paved rocket launch complex')
+            import numpy as np
+            from PIL import Image
+            plan = np.array(guide)
+            teal = (plan == (49, 89, 99)).all(axis=-1)
+            plan[teal] = (196, 172, 124) if gravel else (200, 198, 188)
+            guide = Image.fromarray(plan)
+        if gravel:
+            prompt += ' Tan polygons are level, dry, compacted sandy gravel, tan all over.'
         refs = [satellite, guide]
     if relief:
         prompt = ('Produce one monochrome grayscale PBR micro displacement map of the entire ground in image 1. '
@@ -121,7 +143,7 @@ def main():
     if args.model == 'sdxl':
         im = sdxl(root, *inputs, args.seed, args.steps, args.control, args.style)
     else:
-        im = klein(root, *inputs, args.seed, facility, relief)
+        im = klein(root, *inputs, args.seed, facility, relief, *(surroundings(folder) if facility else ()))
     if im.size != inputs[0].size or np.asarray(im).std() < 3:
         raise ValueError(f'Unexpected model output {im.size}')
     if not facility:

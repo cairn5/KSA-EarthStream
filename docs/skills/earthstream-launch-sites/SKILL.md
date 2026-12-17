@@ -1,23 +1,39 @@
 ---
 name: earthstream-launch-sites
-description: Generate, review or troubleshoot KSA EarthStream launch facilities, especially LC-39A and Starbase. Use for aerial and lidar registration, whole-site FLUX textures, PBR packing, launch structures, survey elevations, underground spawns, coastal cliffs and missing streamed height pages.
+description: Build a real launch site in KSA EarthStream from its map, aerials and lidar - finished ground, joined roads, water, plants, structures, working floodlights, level terrain - or review and repair one. Use for "make launch site X", "do Starbase / SLC-40 / Vandenberg the same way", LC-39A or Starbase changes, site textures (FLUX), pads, towers, pipes, floodlights, buried spawns, cliffs and missing height pages at a launch site.
 ---
 
 # EarthStream launch sites
 
-Start with [the active handoff](references/handoff.md). It records the deployed revision, evidence, open failures and next checks. For asset generation use [the build workflow](references/workflow.md).
+Make a place a spacecraft can stand on and fly away from: finished, tidy, lit, and joined to the streamed world around it. LC-39A (grass, a lidar-modelled mound) and Starbase (a paved, filled site with concrete circles) were both made this way. A new site is a settings file and a few runs, not new code.
 
-## Orient before editing
+- **Steps, with commands:** [references/new-site.md](references/new-site.md). Follow it in order.
+- **State of each site, open points, flights:** [references/handoff.md](references/handoff.md).
+- **Sources, coordinates, structures, LC-39A details:** [references/workflow.md](references/workflow.md).
+- **Every setting and file format:** `tools/buildings/sitegen/README.md`.
 
-- On Oliver's PC the feature checkout is `C:/Users/Oliver/.codex/worktrees/lc39a/KSA-EarthStream` on `codex/lc39a`. Check `git worktree list`, `git status -sb` and `git log -3 --oneline`. The ordinary Code checkout and Claude's ci-release checkout can contain different work. Preserve other edits.
-- The tracked skill source is `docs/skills/earthstream-launch-sites`. Read its current references if newer than the installed copy. Keep the handoff current after a verified change. Local assets live in `D:/KSAData`. Stay on a branch, commit and push passing non-draft work. No PR or merge unless requested.
-- Read the user's AGENTS instructions and repo handoff. Obtain a fresh yes per deployment and per game or harness run. State the profile, action and approximate duration. A previous approval expires after that action. Back up and verify the main profile before any approved install. Leave a running game alone. Offline builds use `-p:DeployToMods=false`.
-- Show Oliver the actual aerial, guide, output and relevant failures as work progresses. Distinguish an offline preview, a verified installation and a result seen in game.
+## What Oliver wants of a site
 
-## Preserve the site
+1. **No launch tower and no mount.** The vehicle brings its own. Where a site has no measured mound worth modelling, the pad is a plain concrete circle.
+2. **Never a building site.** The newest map footprint rules. Aerials are often a year or two behind it. Draw works finished, with a best guess in the site's own character: grass with pads at the Cape, concrete and gravel at Starbase. Plain ground beats invented buildings.
+3. **All roads join up.** No road ends in nothing, every pad is reached, and there is a way round the site. The map rarely has the last links: add them, and say they are ours.
+4. **Pipes climb smoothly** to the pad, never in steps.
+5. **Water and plants come from EarthStream,** as everywhere else: cut mapped ponds below sea level, lay measured plant heights over the streamed map, keep the compound clear.
+6. **Colours meet the streamed ground** without a line.
+7. **Floodlights that work.** Use the light masts the map has. Where it has none, or leaves a side dark, make them up: evenly round the pad, off roads, buildings and water. They are real lights of the game, wide enough for a tall rocket.
+8. **Structures that fill the view get detail.** A water tower in front of the pad needs round surfaces and legs. Far tanks can be plain.
+9. **A mound, ramp or trench is modelled by hand** as clean flat faces that follow the lidar. Lidar drawn directly looks ragged.
 
-1. Target a dated 2025-26 state. Record capture dates, resolution, coordinate systems, vertical datum, file hashes and inferred features. A map edit date or catalogue publication date cannot establish construction or survey date.
-2. Keep terrain tied to measured bare earth. The separate level launch bridge supports the vehicle. Never flatten the compound, dig a rectangle under the deck, force ground down to clear geometry, or move the rocket to conceal bad terrain. Align the model to the survey. Preserve old-save ground guards.
-3. Generate a full facility texture from the plan and aerial references. Oliver prefers whole-image synthesis without inpainting. Use mapped geometry for alignment. Keep structures and shadows out of ground colour. AI displacement belongs to shading only.
-4. Treat buildings, the custom deck, imagery, material maps, physics and GPU terrain as separate systems. A photo or material loading successfully says nothing about the elevation provider. Verify both sides of every boundary before attributing a cliff to the network.
-5. Validate from the pad, both trench mouths, approach, east works, perimeter and neighbouring coastline. Compare the same view before and after streaming and an LOD crossing. At Starbase include the factory, launch area and Pad B. Record residual discrepancies, especially if a flight was not authorised.
+## Rules that do not bend
+
+- Bake into a staging root (`D:/KSAData/work/sites-next`). The game reads `D:/KSAData` live. Swapping assets or a DLL into the main profile needs Oliver's yes for that one time.
+- A flight on the test profile (`~/KSA-TexProfile`) may go ahead unless a game is already running. Never close one you did not start.
+- Never open `D:/KSAData/cache` with a build that has other recipe numbers. Reading its files is fine.
+- The survey is the ground, except where the site is newer than the survey. Then `levels` in the settings file says what was levelled and why. Never bend terrain to hide a bad model.
+- AI makes colour and grain only. Surfaces, edges, water, heights and collisions come from the map and measurements.
+- No `overpass-api.de`, no `rockyweb.usgs.gov`, no retry loops against public servers.
+- Commit and push to a branch as soon as something builds and its checks pass. No pull request unless asked.
+
+## Look before saying it is done
+
+Look at the plan, the blend over the streamed photo, then the flight's pictures: the whole site from 700 m, each pad from its mast height, where roads meet, the water, the border, and **by night with something tall on the pad**. Send Oliver the pictures. Say what is invented, what is not checked, and how old each source is.

@@ -1,0 +1,54 @@
+{
+  "name": "starbase",
+  "title": "Starbase launch site",
+  "marker": {"lat": 25.996143841726674, "lon": -97.15441574026951},
+  "boundsENMetres": [-640, -512, 384, 512],
+  "osmBox": [-97.2, 25.95, -97.13, 26.03],
+  "compoundWays": [],
+  "compoundEN": [[[-448, 232], [-431, 237], [-400, 242], [-371, 244], [-337, 243], [-304, 240], [-276, 234], [-195, 215], [-96, 193], [8, 168], [108, 145], [140, 138], [140, 115], [160, 94], [142, 75], [125, 45], [112, 22], [160, -132], [-38, -129], [-17, -214], [-120, -215], [-104, -129], [-355, -126], [-367, -116], [-392, -21], [-397, 0], [-403, 27], [-420, 96]]],
+  "featherM": 5,
+  "photo": {"item": "tx_m_2509707_ne_14_060_20241014", "date": "2024-10-14", "file": "naip-20241014.tif"},
+  "reference": {"title": "Starbase itself: the tank farm's concrete", "lat": 25.99700, "lon": -97.15560, "sizeM": 512, "item": "tx_m_2509707_ne_14_060_20241014", "date": "2024-10-14"},
+  "finishedWays": {
+    "all": true,
+    "ways": [],
+    "ground": "concrete",
+    "why": "The fenced site of 2026 is twice the size of the one in the newest sharp aerial (October 2024). Sentinel-2 of 1 December 2026 shows all of it filled and surfaced, to the mapped fence. Drawn finished."
+  },
+  "surfaces": [
+    {"surface": "gravel", "way": 1486712971, "growM": 4, "why": "The southern expansion: pale, not white, from space."},
+    {"surface": "concrete", "outlineEN": [[-104, -129], [-38, -129], [-17, -214], [-120, -215]], "why": "White from space."}
+  ],
+  "colours": {"gravel": [193, 184, 165], "concrete": [203, 200, 190], "asphalt": [166, 165, 160]},
+  "pads": [
+    {"name": "Pad 1", "lat": 25.996143841726674, "lon": -97.15441574026951, "circleM": 40},
+    {"name": "Pad 2", "eastNorth": [-362, 70], "circleM": 40}
+  ],
+  "roads": [
+    {"widthM": 8, "line": [[104, 118], [128, 108], [140, 92], [124, 66], [104, 26], [112, -10], [142, -108], [132, -117], [40, -117], [-45, -117], [-100, -117], [-215, -115], [-340, -114], [-355, -106], [-374, -34], [-360, 4], [-362, 70]]},
+    {"widthM": 8, "line": [[-419, 192], [-404, 112], [-388, 90], [-362, 70]]},
+    {"widthM": 8, "line": [[-86, -117], [-94, -196], [-44, -196], [-53, -117]]},
+    {"widthM": 8, "line": [[0, 0], [-6, -60], [-14, -117]]},
+    {"widthM": 8, "line": [[-362, 70], [-330, 10], [-285, -32], [-215, -44], [-110, -42], [-50, -38], [0, 0]]},
+    {"widthM": 8, "line": [[-222, 100], [-216, 60], [-215, -44], [-215, -115]]},
+    {"widthM": 8, "line": [[0, 0], [60, 8], [104, 26]]}
+  ],
+  "removedWays": {
+    "ways": [968227813, 1015326398, 1207227015, 1307055677, 1304017043, 1352374225, 1549519359, 1486731987, 1486752422, 1486752423],
+    "relations": [20300851],
+    "why": "Both launch towers, the mounts and the trenches: the vehicle brings its own. A pad here is a concrete circle."
+  },
+  "basins": {"ways": [1486752424], "floorM": -1.5, "bankM": 6},
+  "levels": {
+    "layer": "pyramid_h1/starbase_heights",
+    "why": "The lidar is of 2018 and 2022: tidal flats, two ponds and a six metre heap of soil where the site stands now.",
+    "areas": [
+      {"name": "site", "outlineEN": [[-448, 216], [-435, 219], [-403, 224], [-371, 226], [-350, 224], [-290, 219], [-236, 207], [-183, 195], [-139, 184], [-89, 173], [6, 150], [55, 139], [106, 128], [120, 126], [140, 115], [160, 94], [142, 75], [125, 45], [112, 22], [160, -132], [-38, -129], [-17, -214], [-120, -215], [-104, -129], [-355, -126], [-367, -116], [-392, -21], [-397, 0], [-403, 27], [-420, 96]], "levelM": 1.95, "blendM": 10},
+      {"name": "Pad 1", "circleEN": [0, 0, 67], "levelM": 2.9, "blendM": 15},
+      {"name": "Pad 2", "circleEN": [-362, 70, 44], "levelM": 2.9, "blendM": 15}
+    ]
+  },
+  "lidar": {"ept": "raw/lidar_ept", "url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/TX_LowerRioGrande_2_D22/", "depth": 10, "marginM": 1000, "dem": "raw/elevation/usgs_1m/USGS_1M_14_x68y288_TX_LowerRioGrande_D22.tif"},
+  "plants": "streamed",
+  "seed": 48
+}

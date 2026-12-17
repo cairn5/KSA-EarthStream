@@ -1,12 +1,13 @@
 # A launch site's ground: plate, materials, water and plants
 
-One settings file per site, `sites/<name>.json`, drives everything here. LC-39A is the first. Run from the repository root. These are offline authoring tools: models and generated pictures stay outside Git, and nothing here changes a height, a collision or a launch point.
+One settings file per site, `sites/<name>.json`, drives everything here. LC-39A (grass and a mound) and Starbase (a paved site) are the first two. The whole way from nothing to a flight is in `docs/skills/earthstream-launch-sites/references/new-site.md`. Run from the repository root. These are offline authoring tools: models and generated pictures stay outside Git. Only `level.py` changes heights, in a copy under the staging root.
 
 ## What it makes
 
 | File in `<root>/sitegen/<site>` | What the game does with it |
 |---|---|
 | `site.esmat` | The plate: colour, roughness, normals, cosmetic height and **coverage**. Drawn within 40 km of the nearest site, gone beyond 60 km, about 171 MiB on the GPU |
+| `lights.json` | Floodlights round each pad: the mod stands a mast at each and turns on a real spotlight from sunset to sunrise |
 | `plants.esmk` | Plant heights from lidar, laid over the streamed plant map: woods where they stand, nothing inside the fence |
 
 The plate paints only what is man-made. Outside the compound its coverage is 0, so the streamed photo, the game's water and the streamed plants show as they do everywhere else. Its colours are taken from the streamed photo, class by class, so that the two meet without a line.
@@ -16,10 +17,16 @@ The plate paints only what is man-made. Outside the compound its coverage is 0, 
 Write `sites/<name>.json` (copy `lc39a.json`):
 
 - `marker`, `boundsENMetres`: the launch point and the plate's square in metres from it.
-- `compoundWays`: the OSM outline the plate covers.
+- `compoundWays`: the OSM outline the plate covers. `compoundEN`: outlines in metres from the marker, where the map has none. `featherM`: how softly it ends (14).
 - `photo`, `reference`: the NAIP photo of the site, and a finished site to take laid ground from where this one is unfinished.
-- `finishedWays`: works that are drawn finished, and why. `removedWays`: structures left out, and why.
+- `pads`: launch pads by `lat`/`lon` or `eastNorth`, with `circleM` for a plain concrete circle. Without it the marker is the only pad.
+- `roads`: roads of our own, `widthM` and `line`, with bends rounded.
+- `roadSurface`: what the map's roads of one kind are made of (`asphalt` unless said).
+- `surfaces`: parts of the finished ground by `way` or `outlineEN`. `colours`: sRGB of `gravel`, `concrete`, `asphalt` where the photo has no finished ground to measure.
+- `levels`: what `level.py` levels in a height layer, because the survey is older than the site.
+- `finishedWays`: works that are drawn finished, and why. `all` for the whole compound, `ground` for what lies between (`grass` unless said). `removedWays`: structures left out, and why.
 - `basins`: ponds to cut below sea level, so the game's water fills them. Only LC-39A has a survey to cut them into (`tools/buildings/lc39a_relief.py`).
+- `plants`: `streamed` leaves everything outside the compound to the streamed plant map, where nothing tall grows.
 - `lidar`: point cloud for the plants and the bare earth under it.
 
 ## Run
@@ -31,7 +38,9 @@ $env:TMP = $env:TEMP = 'D:/KSAData/sitegen/tmp'
 $tool = 'tools/buildings/sitegen'
 $site = 'lc39a'
 $root = 'D:/KSAData/work/sites-next'   # a staging root. The game reads D:/KSAData, so never bake straight into it
+& $geo "$tool/level.py" $site --root $root        # only with `levels` in the settings
 & $geo "$tool/facility.py" $site --root $root
+& $geo "$tool/lights.py" $site --root $root
 & $gen "$tool/generate.py" facility $site --root $root
 & $gen "$tool/generate.py" relief $site --root $root
 & $geo "$tool/materials.py" $site --root $root
