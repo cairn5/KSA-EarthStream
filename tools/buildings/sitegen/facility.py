@@ -65,41 +65,64 @@ def links(roads, pads, finished):
     return made
 
 
+def finished_area(site):
+    works = site.config.get('finishedWays', {})
+    compound = unary_union([site.polygon(way) for way in site.config['compoundWays']])
+    return site.ways('finishedWays').buffer(works.get('marginM', 0)).intersection(compound)
+
+
+def works(site):
+    """Roads as (line, width), and what stands in or at the finished works, with room round it."""
+    finished = finished_area(site)
+    removed = set(site.config.get('removedWays', {}).get('ways', []))
+    stands, roads = [], []
+    for way, (tags, points) in site.map.items():
+        if len(points) < 2:
+            continue
+        poly = site.polygon(way)
+        near = not finished.is_empty and site.line(way, 1).intersects(finished)
+        if 'highway' in tags:
+            roads.append((LineString(points), ROADS.get(tags['highway'], 6)))
+        if tags.get('aeroway') == 'flame_trench' and near and poly:
+            stands.append(poly.buffer(22))
+        if poly and ('building' in tags or tags.get('man_made') in ('storage_tank', 'tower')) and way not in removed and near:
+            stands.append(poly.buffer(7))
+    # Tanks in a row share one pad.
+    return finished, roads, unary_union(stands).buffer(7).buffer(-7) if stands else None
+
+
+def links_of(site, found=None):
+    finished, roads, pads = found or works(site)
+    if finished.is_empty:
+        return []
+    stood = [p for p in shapely.get_parts(pads) if p.intersects(finished)] if pads is not None else []
+    return links(roads, stood, finished)
+
+
 def surfaces(site, pitch=1.0):
     """The mapped surface of every pixel. A finished area is grass with paving only round what stands in it."""
     def mask(shape):
         return site.mask(shape, pitch)
 
     ids = np.full((round(site.size/pitch),)*2, UNMAPPED, np.uint8)
-    works = site.config.get('finishedWays', {})
-    compound = unary_union([site.polygon(way) for way in site.config['compoundWays']])
-    finished = site.ways('finishedWays').buffer(works.get('marginM', 0)).intersection(compound)
     removed = set(site.config.get('removedWays', {}).get('ways', []))
+    found = finished, roads, pads = works(site)
     inside = mask(finished)
     layers = [[] for _ in range(6)]
-    stands, roads = [], []
     for way, (tags, points) in site.map.items():
         poly = site.polygon(way)
-        near = not finished.is_empty and len(points) and unary_union([site.line(way, 1)]).intersects(finished) if len(points) > 1 else False
         if tags.get('landuse') == 'grass' and poly:
             layers[0].append((poly, GREEN))
         if tags.get('aeroway') == 'apron' and poly:
             layers[2].append((poly, CONCRETE))
         if 'highway' in tags and len(points) > 1:
             layers[3].append((site.line(way, ROADS.get(tags['highway'], 6)), ASPHALT))
-            roads.append((LineString(points), ROADS.get(tags['highway'], 6)))
         if ('railway' in tags or tags.get('barrier') == 'retaining_wall') and len(points) > 1:
             layers[4].append((site.line(way, 1), ASPHALT))
         if tags.get('aeroway') == 'flame_trench' and len(points) > 1:
             layers[4].append((poly or site.line(way, 10), CONCRETE))
-            if near:
-                stands.append(poly.buffer(22))
         if poly and ('building' in tags or tags.get('man_made') in ('storage_tank', 'tower')) and way not in removed:
             layers[5].append((poly, CONCRETE))
-            if near:
-                stands.append(poly.buffer(7))
-    # Tanks in a row share one pad.
-    pads = unary_union(stands).buffer(7).buffer(-7) if stands else None
     for kind in {k for _, k in layers[0]}:
         ids[mask(unary_union([s for s, k in layers[0] if k == kind]))] = kind
     grass = ids == GREEN
@@ -107,8 +130,7 @@ def surfaces(site, pitch=1.0):
     if pads is not None:
         ids[mask(pads) & inside & ~grass] = CONCRETE
     if not finished.is_empty:
-        stood = [p for p in shapely.get_parts(pads) if p.intersects(finished)] if pads is not None else []
-        ids[mask(unary_union(links(roads, stood, finished))) & inside & (ids == GREEN)] = ASPHALT
+        ids[mask(unary_union(links_of(site, found))) & inside & (ids == GREEN)] = ASPHALT
     for layer in layers[2:]:
         # One surface to a layer.
         for kind in {k for _, k in layer}:

@@ -5,6 +5,19 @@ namespace EarthStream.Core.Tests;
 
 public static class SiteTests
 {
+    [Test]
+    public static void FloodlightsFaceTheirPad()
+    {
+        var lights = EarthStream.Core.Sites.SiteLight.Read(System.Text.Encoding.UTF8.GetBytes(
+            """{"version":1,"pads":[{"lat":28.6,"lon":-80.6}],"lights":[{"lat":28.599,"lon":-80.6,"heightM":30,"pad":0,"aimM":60}]}"""));
+        Assert.Equal(1, lights.Count);
+        Assert.Near(Math.PI / 2, lights[0].Heading, 1e-6, "north of it");
+        bool thrown = false;
+        try { EarthStream.Core.Sites.SiteLight.Read(System.Text.Encoding.UTF8.GetBytes("""{"version":1,"pads":[],"lights":[{"lat":28.599,"lon":-80.6,"heightM":30,"pad":0,"aimM":60}]}""")); }
+        catch (InvalidDataException) { thrown = true; }
+        Assert.True(thrown, "a light without a pad");
+    }
+
     private static byte[] Plate(int side, double lat, double lon, float west, float south, float east, float north, int version = SitePlate.Version)
     {
         using var stream = new MemoryStream();
