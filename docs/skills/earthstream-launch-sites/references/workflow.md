@@ -10,37 +10,19 @@ Run from the feature checkout. See `tools/buildings/sitegen/README.md`, `docs/re
 
 ## Local asset pipeline
 
-Use the existing geographic and generation venvs. Model bundles total about 27 GiB. Use `fetch_models.py` only for installation or checksum verification. FLUX.2 Klein 4B uses isolated klein-lib and sequential CPU offload on an 8 GiB RTX 3070 Ti. SDXL + ControlNet + IP-Adapter is an alternative for deck trials. The facility generator currently targets the Cape only.
+Follow `tools/buildings/sitegen/README.md`. Every step takes a site name, read from `tools/buildings/sitegen/sites/<name>.json`, and `--root`. Bake into a staging root such as `D:/KSAData/work/sites-next`, never into `D:/KSAData`: the game reads that one even before a DLL is deployed.
 
-The following reproduces seed 45. It overwrites named products. For experiments stage a separate data root or use a new seed and preserve the previous inputs and outputs. The final pack path is live even before a DLL deployment. Stage it away from the active data root until approved.
+The plate covers only the compound's man-made ground. Streamed photo, the game's water and streamed plants show outside it. Runtime: `src/EarthStream.Core/Sites`, `Gpu/FacilityGpu.cs`, `Gpu/VtRuntime.cs`, `Clutter/VegetationRuntime.cs`, `Params/ParamsBlock.cs` (slots 77 to 80) and `mod/Shaders/EarthStream.glsl`. The game finds every `sitegen/*/site.esmat` and draws the nearest. Check the line "Launch site ground '...' ready" in the log.
 
-```powershell
-$geo = 'D:/KSAData/venv/Scripts/python.exe'
-$gen = 'D:/KSAData/sitegen/venv/Scripts/python.exe'
-$tool = 'tools/buildings/sitegen'
-# With existing validated guides, start at generate.py. To rebuild guides:
-& $geo "$tool/guides.py" --osm D:/KSAData/sitegen/lc39a/map.json
-& $geo "$tool/facility.py"
-& $gen "$tool/generate.py" facility --seed 45
-& $gen "$tool/generate.py" relief --seed 45
-& $geo "$tool/materials.py" --seed 45
-# Pack away from the live data root.
-$stagingRoot = Join-Path 'D:/KSAData/sitegen' ('review-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
-$stageSite = Join-Path $stagingRoot 'sitegen/lc39a'
-New-Item -ItemType Directory -Path $stageSite | Out-Null
-Copy-Item -LiteralPath 'D:/KSAData/sitegen/lc39a/pbr-45' -Destination $stageSite -Recurse
-& $geo "$tool/pack.py" --root $stagingRoot --seed 45
-```
-
-Stop on failed commands. Review `facility-naip.png`, `facility-plan.png`, `facility-45.png`, `relief-45.png`, `pbr-45/lit.png` and `approach.png`. The first four whole-site passes invented ponds, roofs and runway markings. Seed 45 retains some shadows and too much bare sand in the east. Remove invented data from the guide or constrain materials, then regenerate. A 4096 bake adds synthetic fine detail to a 1024 inference.
-
-Materials include sRGB colour, linear roughness, tangent normals (+Y north) and unsigned 16-bit cosmetic height. Maximum amplitudes are 44 mm vegetation, 22 mm gravel, 7 mm asphalt, 4 mm concrete, zero water. `facility.esmat` is 178957016 bytes, two RGBA8 layers with 13 mips and SHA-256. Runtime uses `Gpu/FacilityGpu.cs`, `Gpu/VtRuntime.cs`, `Params/ParamsBlock.cs` under src/EarthStream and `mod/Shaders/EarthStream.glsl`. Loads within 40 km, releases beyond 60 km. Check the ready log and edge blend independently of the terrain.
+Seeds tried for LC-39A on 17 December: 46 kept old hardware, 47 invented a pond, 48 is the one in use.
 
 ## Structures and Starbase
 
 - `tools/buildings/prepare_site.py lc39a` and `prepare_site.py starbase_merged2` produce prepared material and mesh packs keyed to original manifests. Keep completed hash directories intact. Compare `review.csv`, `review.json`, `comparison.jpg` and `compare_sites.py` outputs. The sitePhotoCleanup setting controls these prepared packs separately from the full facility shader.
+- The vehicle brings its own launch tower, so LC-39A has neither of its two (`tools/buildings/lc39a.json`). Their outlines stay in the manifest as `cleared`, for taking them out of the photos.
+- Pipes follow the survey: one mesh a line, up to 500 m, on posts, standing on the terrain at one point (`industrial.pipe_paths`).
 - LC-39A v3 has the custom apron and trench in `tools/buildings/esbuildings/cape_plate.py`. Review slopes, apron edges, bridge clearance, floor, railings and skirt against the current terrain. Keep the stock pad detached only with valid survey support.
-- Starbase has prepared v2 assets, including four low-poly production buildings and the open Pad B frame. See the photo cleanup review for roof offsets and inferred features. The factory uses October 2024 NAIP where available and other areas can show older NOAA imagery. Verify current footprints independently. Port the coordinate frame, surface classes, source metadata, runtime binding and tests together before generating a Texas plate. The LC-39A pack and shader constants cannot be reused there unchanged.
+- Starbase has prepared v2 assets, including four low-poly production buildings and the open Pad B frame. See the photo cleanup review for roof offsets and inferred features. The factory uses October 2024 NAIP where available and other areas can show older NOAA imagery. Verify current footprints independently. A Texas plate needs a settings file of its own (`sitegen/sites/starbase.json`) with its photo, compound and lidar. The tools and the game take the place from it.
 
 ## Offline checks
 

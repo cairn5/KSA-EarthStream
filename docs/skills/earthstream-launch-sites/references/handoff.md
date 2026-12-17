@@ -1,8 +1,24 @@
 # Handoff, 17 December 2026
 
+## LC-39A finished, and a bake for any site (17 December 2026, night)
+
+**Start here.** Asked by Oliver: no launch towers, no building site, pipes without steps, water and plants as on the rest of the map, colours that meet the terrain, and all of it general.
+
+- **Towers:** both left out, with the shelter and cap on the newer one.
+- **Building site:** drawn finished, as grass with pads under what the map shows. The map still tags the area as under construction (way 1218943724, edited 4 April 2026); its tanks, pipes and trench are mapped. This is a choice, not a survey.
+- **Pipes:** one smooth climb each along the bare earth.
+- **Water:** six mapped ponds are cut to 1.5 m below sea level in the embedded survey, so the game's water fills them. Nothing else in the survey moved.
+- **Plants:** heights from the 2018 to 2019 lidar replace the streamed plant map within a kilometre of the plate. The streamed map reads almost nothing in the Cape's woods.
+- **Colour:** the plate takes the streamed photo's colours class by class and ends softly at the compound. The raised deck takes the plate's.
+- **General:** `sitegen/sites/<name>.json` for the tools; the game draws the nearest `sitegen/*/site.esmat`.
+
+The new assets are staged in `D:/KSAData/work/sites-next` (its `raw` is a junction to `D:/KSAData/raw`: never delete through it). The live `D:/KSAData/sitegen/lc39a` and `D:/KSAData/buildings/lc39a` are untouched. Builds from aa6e74b on need the new `site.esmat`; without it LC-39A shows the streamed photo. **Install the DLL, the plate, the plants and the buildings together, after Oliver's yes.**
+
+<!-- flight -->
+
 ## Bundled launch-site ground: built and flown on the test profile (17 December 2026, evening)
 
-**Start here.** The ground of the Cape and Starbase now ships with the mod in `mod/Ground` (46 MB) and is in use from the arming frame, without a network. It flew on the test profile and the cliff at LC-39A is gone (see "The flight"). **The main profile has it since 17:18 (19d232a)**, at Oliver's yes; he has not reported a flight on it yet. Backup: `~/KSA-ModBackups/EarthStream-before-19d232a-20261217/EarthStream`. The page version numbers of both builds are the same.
+The ground of the Cape and Starbase now ships with the mod in `mod/Ground` (46 MB) and is in use from the arming frame, without a network. It flew on the test profile and the cliff at LC-39A is gone (see "The flight"). **The main profile has it since 17:18 (19d232a)**, at Oliver's yes; he has not reported a flight on it yet. Backup: `~/KSA-ModBackups/EarthStream-before-19d232a-20261217/EarthStream`. The page version numbers of both builds are the same.
 
 ### What was asked, and what is there
 
