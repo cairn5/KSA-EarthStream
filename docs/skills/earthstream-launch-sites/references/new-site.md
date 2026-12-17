@@ -58,6 +58,8 @@ The model draws whatever the text names. The instructions leave out grass and wa
 
 Give the surfaces' colours in `colours` on a paved site. Then each mapped surface keeps its own colour and takes only wear and grain from the picture, whatever the model drew there.
 
+For a sharper plate, once the seed is chosen, draw it again with `--tiles 3` (3 x 3 overlapping tiles at 2 px/m, about 4 min a site; run the plain call first, it supplies the broad tone), for `facility` and then `relief`. `materials.py` accepts either size.
+
 Then `generate.py relief`, `materials.py`, `pack.py`, `plants.py`, in that order. Look at `pbr-<seed>/blend.png`: the plate on the streamed photo, as the game shows it.
 
 ## 6. Structures

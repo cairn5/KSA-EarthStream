@@ -115,7 +115,8 @@ def noise(shape, size, seed):
 
 
 def ragged(site, ids, pitch, share=1):
-    """Laid surfaces that run into each other as sand, gravel and worn concrete do: the same wandering edge at every pitch."""
+    """Sand and gravel run into each other with a wandering edge, the same at every pitch. Concrete is laid in smooth sections:
+    wherever one side of a border is concrete or asphalt the border stays exactly on the map."""
     amount = site.config.get('worn', {}).get('raggedM', 0)*share
     if not amount:
         return ids
@@ -124,7 +125,9 @@ def ragged(site, ids, pitch, share=1):
         shift = [ndi.zoom(s, 1/pitch, order=1, grid_mode=True, mode='nearest') for s in shift]
     rows, cols = np.ogrid[:ids.shape[0], :ids.shape[1]]
     last = ids.shape[0]-1
-    return ids[np.rint(rows+shift[0]/pitch).astype(int).clip(0, last), np.rint(cols+shift[1]/pitch).astype(int).clip(0, last)]
+    moved = ids[np.rint(rows+shift[0]/pitch).astype(int).clip(0, last), np.rint(cols+shift[1]/pitch).astype(int).clip(0, last)]
+    laid = np.isin(ids, (CONCRETE, ASPHALT)) | np.isin(moved, (CONCRETE, ASPHALT))
+    return np.where(laid, ids, moved)
 
 
 def surfaces(site, pitch=1.0):
@@ -163,7 +166,7 @@ def surfaces(site, pitch=1.0):
     for line, width, surface in site.roads(True):
         layers[3].append((line.buffer(width/2), KINDS[surface]))
     if not finished.is_empty:
-        ids[mask(unary_union(links_of(site, found))) & inside & ((ids == GREEN) | (base != GREEN))] = ASPHALT
+        ids[mask(unary_union(links_of(site, found))) & inside & ((ids == GREEN) | (base != GREEN))] = KINDS[site.config.get('linkSurface', 'asphalt')]
     # A sandy track that crosses paving is a worn lane of it.
     layers[3] = [(s, ASPHALT if k == TRACK else k) for s, k in layers[3]] if False else layers[3]
     for layer in layers[2:]:
@@ -171,7 +174,7 @@ def surfaces(site, pitch=1.0):
         for kind in {k for _, k in layer}:
             here = mask(unary_union([s for s, k in layer if k == kind]))
             ids[here & ((ids != CONCRETE) if kind == TRACK else True)] = kind
-            if kind == TRACK:
+            if kind == TRACK and 'worn' not in site.config:
                 ids[here & (ids == CONCRETE)] = ASPHALT
     soft = ragged(site, ids, pitch, .25)        # a road keeps its line
     ids = np.where(inside & (soft != UNMAPPED), soft, ids)
@@ -246,8 +249,21 @@ def worn(site, reference, ids, own, rng):
             out[ids == kind] = (np.array(own[name])+made['concrete' if name in ('concrete', 'asphalt') else 'gravel'])[ids == kind]
     east, north = site.grid()
     n = [noise(ids.shape, s, 40+i) for i, s in enumerate((3, 9, 28))]
-    # Sand that blew over the concrete, and bare patches in the sand.
-    drift = np.clip(n[2]*.8+n[1]*.6-.35, 0, 1)*(ids == CONCRETE)
+    # Sand that blew over the concrete: a few light patches, and a narrow broken band along each edge, wider where a sandy track
+    # meets it (dust dragged on). The concrete must still read as concrete.
+    laid = np.isin(ids, (CONCRETE, ASPHALT))
+    drift = np.clip(n[2]*.7+n[1]*.5-.65, 0, 1)*.7*laid
+    sand = np.isin(ids, (GRAVEL, TRACK))
+    if sand.any() and laid.any():
+        away = ndi.distance_transform_edt(~sand)
+        reach = np.clip(1.6+1.4*n[2]+.9*n[0], .5, 3.6)
+        spill = np.clip((reach-away)/reach, 0, 1)**.9*np.clip(.45+n[1]*.9+n[0]*.5, 0, 1)*.8
+        drift = np.maximum(drift, spill*laid)
+    if (ids == TRACK).any() and laid.any():
+        along = ndi.distance_transform_edt(ids != TRACK)
+        reach = np.clip(5+3*n[2]+2*n[0], 2, 9)
+        dragged = np.clip((reach-along)/reach, 0, 1)**1.3*np.clip(.5+n[1]*.9+n[0]*.5, 0, 1)*.7
+        drift = np.maximum(drift, dragged*laid)
     out += (np.array(own['gravel'])-np.array(own['concrete']))[None, None]*drift[..., None]
     out += (n[1]*5+n[2]*6)[..., None]
     for e, t, along, across, turn, depth in site.config['worn'].get('stains', []):
@@ -255,13 +271,47 @@ def worn(site, reference, ids, own, rng):
         x, y = (east-e)*c+(north-t)*s, (north-t)*c-(east-e)*s
         far = np.hypot(x/along, y/across)+n[1]*.35+n[0]*.16
         out -= np.clip((1.05-far)/.35, 0, 1)[..., None]*np.array([.8, .95, 1.1])*depth
-    # Two wheel ways a lane, broken by the same patches.
+    # Tyre rubber, as on a runway: two wheel lines a route, the darkness normally distributed across each (densest on its centre),
+    # streaky along the route, trailing off over the last 30 m before a pad. Dark grey-black dust on concrete, only a soft dusty
+    # shade on sand.
+    pads = [(x, y, r) for x, y, r in site.pads() if r]
+    rng = np.random.default_rng(site.config['seed']+5)
+    rubber = np.zeros(ids.shape, np.float32)
+
+    def streaks(length, scale):
+        steps = int(length/scale)+4
+        return np.interp(np.arange(0, length+1, 1.0)/scale, np.arange(steps), rng.standard_normal(steps))
+
     for line, width, _ in site.roads(True):
         near = site.mask(line.buffer(width))
         rows, cols = np.nonzero(near)
-        away = shapely.distance(shapely.points(east[near], north[near]), line)
-        mark = np.exp(-((away-width*.24)/1.1)**2)*(6+5*n[1][near])
-        out[rows, cols] -= mark[:, None]
+        pts = shapely.points(east[near], north[near])
+        away = shapely.distance(pts, line)
+        run = np.array([line.project(p) for p in pts])
+        # Each wheel line gets its own streaks.
+        wheel = np.clip(width*.2, 1.2, 2.4)
+        long_, short = streaks(line.length, 7), streaks(line.length, 1.8)
+        lay = np.clip(.55+.4*np.interp(run, np.arange(len(long_)), long_)+.25*np.interp(run, np.arange(len(short)), short)+.3*n[1][near], 0, 1)
+        mark = np.exp(-.5*((away-wheel)/1.0)**2)*lay
+        # Nothing hard-edged on a pad: fade over the 30 m before its edge.
+        for x, y, r in pads:
+            gap = np.hypot(east[near]-x, north[near]-y)-r
+            t = np.clip(gap/30, 0, 1)
+            mark *= t*t*(3-2*t)
+        rubber[rows, cols] = np.maximum(rubber[rows, cols], mark)
+    # A few loose marks round each pad: short arcs, now and then.
+    for x, y, r in pads:
+        for _ in range(4):
+            a0, span, at = rng.uniform(0, 2*np.pi), rng.uniform(.4, 1.1), r+rng.uniform(4, 22)
+            arc = LineString([(x+at*np.cos(a), y+at*np.sin(a)) for a in np.linspace(a0, a0+span, 24)])
+            near = site.mask(arc.buffer(5))
+            rows, cols = np.nonzero(near)
+            d = shapely.distance(shapely.points(east[near], north[near]), arc)
+            rubber[rows, cols] = np.maximum(rubber[rows, cols], np.exp(-.5*(d/.9)**2)*(.35+.25*rng.random())*np.clip(.6+n[1][near], 0, 1))
+    paved = np.isin(ids, (CONCRETE, ASPHALT))
+    sandy = np.isin(ids, (GRAVEL, TRACK))
+    out -= (rubber*paved)[..., None]*np.array([30., 30, 28])
+    out -= (rubber*sandy)[..., None]*np.array([7., 8, 9])
     return ndi.gaussian_filter(out, (.6, .6, 0))
 
 

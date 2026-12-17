@@ -48,12 +48,12 @@ $root = 'D:/KSAData/work/sites-next'   # a staging root. The game reads D:/KSADa
 & $geo "$tool/pack.py" $site --root $root
 ```
 
-`facility.py` makes the guide (the photo with works filled in and shadows taken out, and the map's surfaces), the coverage and the streamed photo to match. Generation takes about 40 s a picture on an RTX 3070 Ti. Look at `pbr-<seed>/blend.png`, the plate on the streamed photo, before going on, and try another `--seed` when the model has invented something. For LC-39A then run `tools/buildings/merge_buildings.py --site lc39a --out <root>/buildings/lc39a` and `prepare_site.py lc39a --root <root>`: the mound takes its colours from this plate's albedo.
+`facility.py` makes the guide (the photo with works filled in and shadows taken out, and the map's surfaces), the coverage and the streamed photo to match. Generation takes about 40 s a picture on an RTX 3070 Ti. For sharper ground add `--tiles 3` to `generate.py facility` and then to `generate.py relief` (each needs the same call without `--tiles` first, whose result is kept as `*-<seed>-1m.png` and sets each tile's broad tone): the plate is drawn in 3 x 3 overlapping tiles of 448 m at 2 pixels a metre, feathered together, 2048 px. About 4 minutes a picture. `materials.py` takes either size (1 or 2 px/m) and always bakes 8 px/m; the masks stay at 1 m. Outside the coverage the 1 m drawing is kept. `--reuse` takes tiles already in `tiles-<seed>/`. Look at `pbr-<seed>/blend.png`, the plate on the streamed photo, before going on, and try another `--seed` when the model has invented something. For LC-39A then run `tools/buildings/merge_buildings.py --site lc39a --out <root>/buildings/lc39a` and `prepare_site.py lc39a --root <root>`: the mound takes its colours from this plate's albedo.
 
 ## Rules
 
 - Surfaces come from the map (`classes.png`), never from the generated picture. Only filtered variation of the AI relief goes into the cosmetic height: 44 mm for vegetation, 22 mm gravel, 7 mm asphalt, 4 mm concrete, zero for water. Never add it to terrain or collision.
-- The generated picture has one metre a pixel. Surfaces are drawn over it from the map at the plate's own resolution, so their edges are sharp, and finer grain is added.
+- The generated picture has one metre a pixel (two with `--tiles`). Surfaces are drawn over it from the map at the plate's own resolution, so their edges are sharp, and finer grain is added.
 - In finished works every pad and every dead end gets a short road to the nearest one. The map has no such roads: they are ours.
 - Water is only where the map has it. Anything else dark and blue in the generated picture is greyed.
 - Colour is sRGB, everything else linear. OpenGL normals (+Y north), perceptual roughness, no metalness.

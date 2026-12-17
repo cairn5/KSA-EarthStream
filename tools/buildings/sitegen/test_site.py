@@ -145,6 +145,25 @@ def test_only_mapped_water_stays():
     assert out[30, 30, 1] > 95 and out[60, 60, 2] == 90
 
 
+def test_concrete_edges_stay_smooth_where_sand_wanders(site):
+    site.config['worn'] = dict(raggedM=6)
+    ids = np.full((256, 256), GRAVEL, np.uint8)
+    ids[:, 100:140] = CONCRETE
+    ids[:, 140:] = GRAVEL
+    ids[:, 200:] = 5
+    out = facility.ragged(site, ids, 1)
+    assert ((out == CONCRETE) == (ids == CONCRETE)).all()
+    assert (out != ids).any()                       # the sand and the track still run into each other
+
+
+def test_a_drawing_of_two_pixels_a_metre_keeps_its_detail_and_takes_the_colours():
+    rng = np.random.default_rng(3)
+    big = np.full((200, 200, 3), 100., np.float32) + rng.normal(0, 6, (200, 200, 1))
+    out = materials.finer(big, 2, lambda small: small+(30, 0, -20))
+    assert out.shape == big.shape and np.allclose(out-big, (30, 0, -20), atol=1e-3)
+    assert np.allclose(materials.finer(big[:100, :100], 1, lambda small: small*2), big[:100, :100]*2)
+
+
 def test_real_sites_are_complete():
     for name in launchsite.names():
         config = json.loads((launchsite.Path(launchsite.__file__).with_name('sites')/f'{name}.json').read_text(encoding='utf-8'))

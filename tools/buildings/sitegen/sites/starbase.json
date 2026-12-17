@@ -409,8 +409,16 @@
  },
  "roadSurface": {
   "service": "concrete",
-  "unclassified": "concrete"
+  "unclassified": "concrete",
+  "residential": "concrete",
+  "secondary": "concrete",
+  "tertiary": "concrete",
+  "footway": "gravel",
+  "path": "gravel",
+  "pedestrian": "gravel",
+  "track": "track"
  },
+ "linkSurface": "concrete",
  "colours": {
   "gravel": [
    186,
@@ -576,7 +584,7 @@
   },
   {
    "widthM": 10,
-   "surface": "asphalt",
+   "surface": "concrete",
    "line": [
     [
      -437,
@@ -598,7 +606,7 @@
   },
   {
    "widthM": 9,
-   "surface": "asphalt",
+   "surface": "concrete",
    "line": [
     [
      -362,
@@ -620,7 +628,7 @@
   },
   {
    "widthM": 9,
-   "surface": "asphalt",
+   "surface": "concrete",
    "line": [
     [
      -228,
@@ -658,7 +666,7 @@
   },
   {
    "widthM": 9,
-   "surface": "asphalt",
+   "surface": "concrete",
    "line": [
     [
      -62,
@@ -676,7 +684,7 @@
   },
   {
    "widthM": 9,
-   "surface": "asphalt",
+   "surface": "concrete",
    "line": [
     [
      -424,

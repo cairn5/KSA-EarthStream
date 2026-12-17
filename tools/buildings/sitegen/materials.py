@@ -137,6 +137,17 @@ def sharpen(rgb, mapped, fine, enlarge):
     return big
 
 
+def finer(drawn, ppm, correct):
+    """A drawing at 2 pixels a metre, given the colour corrections of the 1 m pipeline: `correct` takes the drawing at 1 m (a
+    box average of it) and returns its corrected version. The correction is carried over to the finer picture as a difference,
+    so every detail the finer picture has is kept."""
+    if ppm == 1:
+        return correct(drawn)
+    n = drawn.shape[0]//ppm
+    small = drawn.reshape(n, ppm, n, ppm, -1).mean(axis=(1, 3))
+    return drawn+zoom(correct(small)-small, (ppm, ppm, 1), order=1, grid_mode=True, mode='nearest')
+
+
 def normals(z, pitch):
     south, east = np.gradient(z, pitch)
     inv = 1 / np.sqrt(1 + east*east + south*south)
@@ -203,13 +214,20 @@ def main():
     inputs = {}
     fine, _ = surfaces(site, 1/SCALE)
 
-    def read(name, mode):
+    def read(name, mode, ppm=1):
         path = folder/f'{name}.png'
         inputs[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
         with Image.open(path) as image:
-            if image.size != (site.size, site.size):
-                raise ValueError(f'{name}: expected the full frame')
+            if image.size != (site.size*ppm,)*2:
+                raise ValueError(f'{name}: expected the full frame, {ppm} px a metre')
             return np.asarray(image.convert(mode))
+
+    def pitch_of(name):
+        """1 or 2 pixels a metre, from the size of the drawing."""
+        with Image.open(folder/f'{name}.png') as image:
+            if image.width not in (site.size, 2*site.size):
+                raise ValueError(f'{name}: {image.width} px is neither {site.size} nor {2*site.size}')
+            return image.width//site.size
 
     def enlarge(pixels, how=Image.Resampling.BICUBIC):
         return np.asarray(Image.fromarray(pixels).resize((side, side), how))
@@ -220,24 +238,35 @@ def main():
         raise ValueError('Map extract changed since guide generation')
     mapped = read('classes', 'L')
     cover = read('coverage', 'L')/255.
-    rgb = only_mapped_water(read(f'facility-{seed}', 'RGB').astype(np.float32), mapped)
-    ids, known = classes(mapped, rgb)
-    rgb, palette = match(rgb, ids, known, read('streamed', 'RGB'), read('changed', 'L') > 0, cover,
-                         {KINDS[k]: c for k, c in site.config.get('colours', {}).items()}, 'worn' in site.config)
+    ppm = pitch_of(f'facility-{seed}')
+    own = {KINDS[k]: c for k, c in site.config.get('colours', {}).items()}
+    used = 'worn' in site.config
+    streamed, changed = read('streamed', 'RGB'), read('changed', 'L') > 0
+    state = {}
+
+    def correct(small):
+        """What the 1 m pipeline makes of the drawing; its ids and palette are kept."""
+        small = only_mapped_water(small.astype(np.float32), mapped)
+        state['ids'], known = classes(mapped, small)
+        out, state['palette'] = match(small, state['ids'], known, streamed, changed, cover, own, used)
+        state['known'] = known
+        return out
+
+    rgb = finer(read(f'facility-{seed}', 'RGB', ppm).astype(np.float32), ppm, correct)
+    ids, known, palette = state['ids'], state['known'], state['palette']
     big_known = fine != UNMAPPED
     big_ids = np.where(big_known, fine, enlarge(ids, Image.Resampling.NEAREST))
-    used = 'worn' in site.config
+    mapped_at = np.kron(mapped, np.ones((ppm, ppm), np.uint8))       # the map's surfaces, a pixel of the drawing each
     if used:
-        # Only water and the pads' circles have an edge. The rest runs into each other as drawn.
-        def edges(classes, pitch):
-            pads = site.mask(unary_union([Point(x, y).buffer(r, 64) for x, y, r in site.pads() if r]), pitch)
-            return np.where(np.isin(classes, (CONCRETE, ASPHALT, TRACK, GRAVEL)), np.where(pads, np.where(classes == ASPHALT, ASPHALT, CONCRETE), GRAVEL), classes).astype(np.uint8)
-        big_rgb = sharpen(rgb, edges(mapped, 1), edges(fine, 1/SCALE), enlarge)
+        # Concrete keeps its true, straight edge against sand. Sand, gravel and tracks run into each other as drawn.
+        def edges(classes):
+            return np.where(classes == TRACK, GRAVEL, classes).astype(np.uint8)
+        big_rgb = sharpen(rgb, edges(mapped_at), edges(fine), enlarge)
     else:
-        big_rgb = sharpen(rgb, mapped, fine, enlarge)
+        big_rgb = sharpen(rgb, mapped_at, fine, enlarge)
     # The border belongs to the streamed photo's broad tones, not to one colour a surface.
     big_known = big_known & ((big_ids == WATER) | (enlarge((distance_transform_edt(cover > 0) > BORDER_M).astype(np.uint8), Image.Resampling.NEAREST) > 0))
-    albedo, rough, height = bake(big_rgb.astype(np.float32), enlarge(read(f'relief-{seed}', 'L')).astype(np.float32),
+    albedo, rough, height = bake(big_rgb.astype(np.float32), enlarge(read(f'relief-{seed}', 'L', pitch_of(f'relief-{seed}'))).astype(np.float32),
                                  big_ids, big_known, seed, palette, used)
     n = normals(height, 1/SCALE)
     n[big_ids == 0] = (0, 0, 1)  # Prevent bank slopes bleeding into water normals.
