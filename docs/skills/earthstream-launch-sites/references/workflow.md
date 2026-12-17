@@ -24,7 +24,11 @@ $tool = 'tools/buildings/sitegen'
 & $gen "$tool/generate.py" facility --seed 45
 & $gen "$tool/generate.py" relief --seed 45
 & $geo "$tool/materials.py" --seed 45
-# Supply a staging root containing sitegen/lc39a/pbr-45 for packing.
+# Pack away from the live data root.
+$stagingRoot = Join-Path 'D:/KSAData/sitegen' ('review-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$stageSite = Join-Path $stagingRoot 'sitegen/lc39a'
+New-Item -ItemType Directory -Path $stageSite | Out-Null
+Copy-Item -LiteralPath 'D:/KSAData/sitegen/lc39a/pbr-45' -Destination $stageSite -Recurse
 & $geo "$tool/pack.py" --root $stagingRoot --seed 45
 ```
 
