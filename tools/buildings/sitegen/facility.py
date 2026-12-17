@@ -164,10 +164,15 @@ def surfaces(site, pitch=1.0):
         layers[3].append((line.buffer(width/2), KINDS[surface]))
     if not finished.is_empty:
         ids[mask(unary_union(links_of(site, found))) & inside & ((ids == GREEN) | (base != GREEN))] = ASPHALT
+    # A sandy track that crosses paving is a worn lane of it.
+    layers[3] = [(s, ASPHALT if k == TRACK else k) for s, k in layers[3]] if False else layers[3]
     for layer in layers[2:]:
         # One surface to a layer.
         for kind in {k for _, k in layer}:
-            ids[mask(unary_union([s for s, k in layer if k == kind]))] = kind
+            here = mask(unary_union([s for s, k in layer if k == kind]))
+            ids[here & ((ids != CONCRETE) if kind == TRACK else True)] = kind
+            if kind == TRACK:
+                ids[here & (ids == CONCRETE)] = ASPHALT
     soft = ragged(site, ids, pitch, .25)        # a road keeps its line
     ids = np.where(inside & (soft != UNMAPPED), soft, ids)
     for x, y, r in site.pads():

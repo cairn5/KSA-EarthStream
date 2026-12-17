@@ -8,6 +8,7 @@ import json
 import math
 
 import numpy as np
+import shapely
 from shapely.geometry import LineString, Point
 from shapely.ops import unary_union
 
@@ -112,6 +113,31 @@ def plan(site):
     return pads, lights, have
 
 
+def things(site):
+    """Car parks, containers in rows, and a chain-link fence along the compound with a gate wherever a road goes through."""
+    from shapely.geometry import LineString as Line, Polygon
+    cfg = site.config.get('things', {})
+    ll = lambda e, n: dict(zip(('lat', 'lon'), (round(float(v), 8) for v in site.latlon(e, n))))
+    parks = [dict(photo=p['photo'], ring=[ll(*q) for q in p['outlineEN']]) for p in cfg.get('parks', [])]
+    props = []
+    for row in cfg.get('rows', []):
+        a = math.radians(row.get('alongDeg', 0))
+        for i in range(row['count']):
+            e, n = row['from'][0]+i*row['stepM']*math.cos(a), row['from'][1]+i*row['stepM']*math.sin(a)
+            props.append(dict(kind=row['kind'], headingDeg=row['headingDeg'], colour=row['colours'][i % len(row['colours'])], **ll(e, n)))
+    fences = []
+    if 'fence' in cfg:
+        ring = site.compound().buffer(-cfg['fence'].get('insetM', 2)).exterior
+        boundary = site.compound().exterior
+        lines = [(Line(p), w) for _, (t, p) in site.map.items() if 'highway' in t and len(p) > 1 for w in [ROADS.get(t['highway'], 6)]]
+        lines += [(l, w) for l, w in site.roads()]
+        gates = [ring.interpolate(ring.project(x)).buffer(w/2+3) for l, w in lines for x in shapely.get_parts(l.intersection(boundary)) if x.geom_type == 'Point']
+        left = ring.difference(unary_union(gates)) if gates else ring
+        for part in getattr(left, 'geoms', [left]):
+            fences.append(dict(line=[ll(*q) for q in part.coords]))
+    return dict(parks=parks, props=props, fences=fences)
+
+
 def main():
     args = arguments(argparse.ArgumentParser(description=__doc__)).parse_args()
     site = Site(args.site, args.root)
@@ -120,6 +146,7 @@ def main():
     for x, y, height, pad in lights:
         lat, lon = site.latlon(x, y)
         out['lights'].append(dict(lat=round(float(lat), 8), lon=round(float(lon), 8), heightM=height, pad=pad, aimM=AIM_M))
+    out.update(things(site))
     path = site.folder/'pads.json'
     path.write_text(json.dumps(out, indent=1)+'\n', encoding='utf-8')
     print(f'{path}: {have} mapped, {len(lights)-have} made up, for {len(pads)} pad(s)')
