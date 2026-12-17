@@ -17,10 +17,11 @@ env:
   NUGET_XMLDOC_MODE: skip
 
 jobs:
-  # Everything that needs neither the game nor its reference assemblies.
+  # Everything that needs neither the game nor its reference assemblies. On Windows, like the
+  # game: some tests check Windows paths.
   test:
     name: offline tests
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     timeout-minutes: 30
     steps:
       - name: Check out source
