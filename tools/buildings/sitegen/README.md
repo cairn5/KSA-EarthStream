@@ -7,7 +7,7 @@ One settings file per site, `sites/<name>.json`, drives everything here. LC-39A 
 | File in `<root>/sitegen/<site>` | What the game does with it |
 |---|---|
 | `site.esmat` | The plate: colour, roughness, normals, cosmetic height and **coverage**. Drawn within 40 km of the nearest site, gone beyond 60 km, about 171 MiB on the GPU |
-| `lights.json` | Floodlights round each pad: the mod stands a mast at each and turns on a real spotlight from sunset to sunrise |
+| `pads.json` | The pads, and floodlights round each. Where a pad is a circle the game's own pad is left out, so craft stand on the ground. The mod stands a mast at each and turns on a real spotlight from sunset to sunrise |
 | `plants.esmk` | Plant heights from lidar, laid over the streamed plant map: woods where they stand, nothing inside the fence |
 
 The plate paints only what is man-made. Outside the compound its coverage is 0, so the streamed photo, the game's water and the streamed plants show as they do everywhere else. Its colours are taken from the streamed photo, class by class, so that the two meet without a line.

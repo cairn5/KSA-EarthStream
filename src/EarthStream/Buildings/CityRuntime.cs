@@ -150,7 +150,6 @@ internal static class CityRuntime
         _textures = Path.Combine(modDir, "Textures");
         _tiles = new CityTiles(config.MapRoot.Length == 0 ? null : config.MapRoot, OnDemandCache.CitiesFolder(config.CacheRootPath));
         if (config.ParkedCars || config.Landmarks) _sites = new SiteTiles(config.MapRoot.Length == 0 ? null : config.MapRoot);
-        Night.PadLights.Load(config.DataRoot);
         _harmony = new Harmony(HarmonyId);
         _harmony.Patch(bind, prefix: new HarmonyMethod(typeof(CityRuntime), nameof(BindPrefix)));
         _harmony.Patch(update, postfix: new HarmonyMethod(typeof(CityRuntime), nameof(UpdateRenderDataPostfix)));
@@ -652,7 +651,7 @@ internal static class CityRuntime
     /// <summary>A launch site's own floodlights in this tile, in place of the plain light masts the map has at the same spots.</summary>
     private static void Floodlights(List<Landmark> here, Key key)
     {
-        foreach (var l in Night.PadLights.All)
+        foreach (var l in LaunchSites.Lights)
         {
             here.RemoveAll(m => m.Kind == LandmarkKind.LightMast && Math.Abs(m.At.Lat - l.At.Lat) < 5e-5 && Math.Abs(m.At.Lon - l.At.Lon) < 5e-5);
             var (x, y) = CityGrid.Position(l.At.Lat, l.At.Lon);
@@ -690,7 +689,7 @@ internal static class CityRuntime
                     // The own site set's area has its towers from that set or from other mods.
                     IReadOnlyList<CityBuilding> same = sites.Landmarks.Count == 0 ? [] : await _tiles!.BuildingsAsync(key.X, key.Y, Open, CancellationToken.None);
                     var here = sites.Landmarks.Select(l => l.With(same)).Where(l => l.Far == (key.Quarter == PropKinds.FarLandmarks) && !BuildingRuntime.Covers(l.At, landmark: true) && !NearPad(pads, l.At, 10, meanRadius)).ToList();
-                    if (!far) Floodlights(here, key);
+                    if (key.Quarter == PropKinds.NearLandmarks) Floodlights(here, key);
                     done.SetResult(here.Count == 0 ? nothing : PropBlocks.Landmarks(here, centre, meanRadius, Ground, lowest, far));
                     return;
                 }

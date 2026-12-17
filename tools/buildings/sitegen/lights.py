@@ -1,7 +1,7 @@
 """Floodlights round the pads of one site: the light masts the map has, and made-up ones where it leaves a side dark.
 
-Writes sitegen/<site>/lights.json. The mod stands a mast at each and turns on a real, wide spotlight of the game after sunset,
-aimed half way up a tall rocket.
+Writes sitegen/<site>/pads.json. The mod stands a mast at each and turns on a real, wide spotlight of the game after sunset,
+aimed half way up a tall rocket. A pad with a circle has no pad of the game's own: craft stand on the ground.
 """
 import argparse
 import json
@@ -116,11 +116,11 @@ def main():
     args = arguments(argparse.ArgumentParser(description=__doc__)).parse_args()
     site = Site(args.site, args.root)
     pads, lights, have = plan(site)
-    out = dict(version=1, pads=[dict(lat=a, lon=b) for a, b in pads], lights=[])
+    out = dict(version=1, pads=[dict(lat=a, lon=b, **(dict(circleM=r) if r else {})) for (a, b), (_, _, r) in zip(pads, site.pads())], lights=[])
     for x, y, height, pad in lights:
         lat, lon = site.latlon(x, y)
         out['lights'].append(dict(lat=round(float(lat), 8), lon=round(float(lon), 8), heightM=height, pad=pad, aimM=AIM_M))
-    path = site.folder/'lights.json'
+    path = site.folder/'pads.json'
     path.write_text(json.dumps(out, indent=1)+'\n', encoding='utf-8')
     print(f'{path}: {have} mapped, {len(lights)-have} made up, for {len(pads)} pad(s)')
 

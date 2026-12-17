@@ -19,7 +19,7 @@ Copy the site that is most alike: `lc39a.json` for grass and a mound, `starbase.
 
 - **Compound.** `compoundWays` from the map, or `compoundEN` corners taken from the fence. Let it reach over an adjoining road if the old photo has shadows or works there.
 - **Finished works.** `finishedWays.ways` for a part, or `"all": true` for the whole compound. `ground` is what lies between things: `grass`, `gravel`, `concrete`. `surfaces` sets parts of it apart. `colours` fixes colours when the photo shows no finished ground to measure.
-- **Pads.** `pads` with `circleM` draws a concrete circle. Two or more pads are fine. A pad without coordinates lies as far from its tower as the known one does.
+- **Pads.** `pads` with `circleM` draws a concrete circle, and the mod leaves out the game's own pad there (and any other mod's on that landmark, with its masts and lights), so craft stand on the ground itself. Two or more pads are fine. A pad without coordinates lies as far from its tower as the known one does.
 - **Roads.** Mapped roads come by themselves. In `roads` add a loop inside the fence, a way to every pad from two sides, and links between loops. Give each made road ends that lie on another road or in a pad's circle. Keep them out of ponds. `facility.py` joins what dead ends are left.
 - **Left out.** `removedWays`: towers, mounts, trenches under construction. Used for ground and structures alike.
 - **Water.** `basins`: the map's ponds.
@@ -40,7 +40,7 @@ A measured mound is modelled instead: see `esbuildings/cape_plate.py`. Fit flat 
 
 Look at `facility-plan.png` with the structures and lights drawn over it. Fix the settings until every road meets another and no light stands on one. This is the cheapest place to find a mistake.
 
-`lights.py` uses mapped masts (`tower:type=lighting`) between 25 and 260 m from a pad, ignores heights of centimetres, and fills any gap wider than 80 degrees. With none mapped it makes six a pad.
+`lights.py` uses mapped masts (`tower:type=lighting`) between 25 and 260 m from a pad, ignores heights of centimetres, and fills any gap wider than 80 degrees. With none mapped it makes six a pad. The result is `pads.json`: the mod stands the masts and lights them from sunset to sunrise. The beam is full within 40 degrees of its axis and ends at 66, aimed 60 m up. Strength follows from the distance (`PadLights.AtPad`).
 
 ## 5. Paint
 
@@ -51,6 +51,8 @@ Look at `facility-plan.png` with the structures and lights drawn over it. Fix th
 About 40 s a picture. Try four to six seeds and compare them with the plan side by side. Reject any with pools, lawns, vehicles or roads of their own.
 
 The model draws whatever the text names. The instructions leave out grass and water when the plan has none, and mapped ponds are painted afterwards. If a new kind of ground keeps turning into something else, change the text and the plan's colours, not the number of seeds. Write the chosen seed into the settings file.
+
+Give the surfaces' colours in `colours` on a paved site. Then each mapped surface keeps its own colour and takes only wear and grain from the picture, whatever the model drew there.
 
 Then `generate.py relief`, `materials.py`, `pack.py`, `plants.py`, in that order. Look at `pbr-<seed>/blend.png`: the plate on the streamed photo, as the game shows it.
 
@@ -84,4 +86,9 @@ Update the handoff: sources and dates, what is invented, what was seen, what was
 | Ragged trench and ramp | Lidar drawn directly | Hand-made flat faces |
 | Mound brighter than the ground | Building materials are lit brighter | `GROUND_SHADE` |
 | Towers back after a rebuild | Left out in one tool only | `removedWays` feeds them all |
+| A round lawn over our concrete | The game's own pad | `circleM` on the pad |
+| Masts there by day, gone by night | Only the near version of a block had them | Fill both versions |
+| Orange patches, teeth along roads | The model's edges are not the map's | `colours` |
+| Marsh colour in the concrete's rim | Border blending meant for grass | `colours`, small `featherM` |
+| Old tank shadows outside the fence | The plate ended at the fence | Take the outline over the road |
 | Light mast 0.2 m high | The map's `height` | Heights under 8 m are ignored |

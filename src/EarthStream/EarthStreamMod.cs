@@ -92,6 +92,7 @@ public sealed class EarthStreamMod
 
         try
         {
+            LaunchSites.Configure(config.DataRoot);
             CityRuntime.Install(config, modDir);
         }
         catch (Exception ex)

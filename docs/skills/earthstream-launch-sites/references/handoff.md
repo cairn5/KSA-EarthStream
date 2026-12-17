@@ -1,8 +1,34 @@
 # Handoff, 17 December 2026
 
+## Starbase, floodlights and the water tower (17 December 2026, late)
+
+**Start here.** Starbase's launch site is made the way LC-39A was, with [the same steps](new-site.md). Flown on the test profile by day and night. Nothing of it is on the main profile yet.
+
+### What is there
+
+- **Starbase:** the fenced site of 2026, 600 by 450 m, finished. Two pads, each a plain concrete circle of 40 m radius. Concrete in the north and in the southern block, gravel in the expansion, a loop road inside the fence, links to both pads, the mapped runoff pond as real water.
+- **Ground:** `level.py` levels the site to 1.95 m and the pads to 2.90 m, where Pad 1 already was. The survey of 2018 had a six metre heap under Pad 2 and ponds. `mod/Ground/starbase` is rebuilt from it.
+- **Left out:** Pad 2's tower and half-built mount, and the trenches. The stock pad at "Starbase OLM A" is detached at run time (`PadPosePatch.Circles`). KSAStarship's four masts and their lights hang on that object, so they go with it. Oliver wants them gone.
+- **Floodlights:** `sitegen/<site>/pads.json`, masts in `Landmark.cs`, light in `Night/PadLights.cs`. LC-39A uses its six mapped ones, Starbase 12 made up.
+- **Water towers** of 60 m and more are a ball on six braced legs.
+
+### Sources
+
+Map of 12 December 2026 (OpenStreetMap). Sharp aerial of 14 October 2024 (NAIP, 60 cm), two years behind the site. Sentinel-2 of 1 December 2026 shows the whole fenced area filled, to the mapped fence. Ours, not the map's: the loop road, the links, the joints of the circles, Pad 2's exact centre (32 m from its tower, as at Pad 1), the split of concrete and gravel, all levels but Pad 1's, and Starbase's lights.
+
+### Flights (19:35 to 19:51, test profile)
+
+Night `D:/KSAData/screens/20261217-194440-smoke`, day `20261217-194740-smoke`. A rocket of about 30 m stood still on both pads, its lowest point on the ground within a centimetre. No error from EarthStream.
+
+Not seen: a rocket of 120 m in the lights (the beam reaches it by its angles), the site from orbit, KSAStarship's own tower and mount on the new pad, an old save with a craft on the stock pad (it would load up to 2 m above the ground), the factory 3 km inland, which is as it was.
+
+### To install
+
+The DLL, `sitegen/*` (`site.esmat`, `plants.esmk`, `pads.json`), `buildings/lc39a`, `buildings/starbase_merged2` and `pyramid_h1/starbase_heights` belong together. All are staged in `D:/KSAData/work/sites-next`. Back up the live ones first. Oliver's yes is needed.
+
 ## LC-39A finished, and a bake for any site (17 December 2026, night)
 
-**Start here.** Asked by Oliver: no launch towers, no building site, pipes without steps, water and plants as on the rest of the map, colours that meet the terrain, and all of it general.
+Asked by Oliver: no launch towers, no building site, pipes without steps, water and plants as on the rest of the map, colours that meet the terrain, and all of it general.
 
 - **Towers:** both left out, with the shelter and cap on the newer one.
 - **Building site:** drawn finished, as grass with pads under what the map shows. The map still tags the area as under construction (way 1218943724, edited 4 April 2026); its tanks, pipes and trench are mapped. This is a choice, not a survey.

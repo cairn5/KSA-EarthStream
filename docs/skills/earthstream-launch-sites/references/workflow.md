@@ -24,7 +24,7 @@ Seeds tried for LC-39A on 17 December: 46 kept old hardware, 47 invented a pond,
 - LC-39A's mound, both ramps and the flame trench are one modelled solid, `tools/buildings/esbuildings/cape_plate.py`: 26 flat faces fitted to the lidar, cut against each other exactly inside OpenStreetMap's hardstand outline. `test_cape_mound_follows_the_survey` holds it to the survey. Do not draw lidar itself there: its walls and edges come out ragged.
 - Physics stands on the survey (`CapeNavd88.bin.gz`). The terrain mesh draws `CapeDrawn.bin.gz`, which lies lower under the model so that the two never show through each other. `python tools/buildings/lc39a_relief.py` writes both.
 - The game lights building materials brighter than terrain. `GROUND_SHADE` makes up for it on the mound. Keep the stock pad detached only with valid survey support.
-- Starbase has prepared v2 assets, including four low-poly production buildings and the open Pad B frame. See the photo cleanup review for roof offsets and inferred features. The factory uses October 2024 NAIP where available and other areas can show older NOAA imagery. Verify current footprints independently. A Texas plate needs a settings file of its own (`sitegen/sites/starbase.json`) with its photo, compound and lidar. The tools and the game take the place from it.
+- Starbase has prepared v2 assets, including four low-poly production buildings and the open Pad B frame. See the photo cleanup review for roof offsets and inferred features. The factory uses October 2024 NAIP where available and other areas can show older NOAA imagery. Verify current footprints independently. The launch site has its own settings file, `sitegen/sites/starbase.json`. The factory has none yet.
 
 ## Offline checks
 

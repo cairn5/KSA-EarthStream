@@ -32,7 +32,18 @@ internal static class PadPosePatch
     private static object? _stock;
     internal static bool Detached => _cape != null;
 
+    // Pads a launch site draws as a circle of concrete: the craft stands on the ground itself. Same way, any number.
+    private static readonly List<(LocationReference Place, object Stock, Vec3d Dir)> _circles = [];
+
     public static void Restore()
+    {
+        foreach (var (place, stock, _) in _circles)
+            if (place.GetStaticObject() == null) ObjectField!.SetValue(place, stock);
+        _circles.Clear();
+        RestoreCape();
+    }
+
+    private static void RestoreCape()
     {
         if (_cape != null && _stock != null && _cape.GetStaticObject() == null)
             ObjectField!.SetValue(_cape, _stock);
@@ -40,8 +51,25 @@ internal static class PadPosePatch
         _stock = null;
     }
 
+    private static void Circles(Celestial body)
+    {
+        if (ObjectField == null) return;
+        Vec3d[] circles = [.. LaunchSites.Pads.Where(p => p.CircleM > 0).Select(p => CubeMap.LatLonToDirection(p.At.Lat, p.At.Lon))];
+        if (circles.Length == 0) return;
+        foreach (var loc in body.BodyTemplate.Locations)
+        {
+            if (loc.GetStaticObject() is not { } prefab) continue;
+            var dir = new Vec3d(loc.ForwardCcf.X, loc.ForwardCcf.Y, loc.ForwardCcf.Z).Normalized();
+            if (!circles.Any(c => (dir - c).Length * CubeMap.EarthRadiusMeters < 30)) continue;
+            ObjectField.SetValue(loc, null);
+            _circles.Add((loc, prefab, dir));
+            Log.Info($"Heights: the stock pad of {loc.Key} is left out; its launch site has a concrete circle.");
+        }
+    }
+
     public static void Refresh()
     {
+        if (HeightRuntime.Armed && HeightRuntime.Body is { } earth) Circles(earth);
         if (HeightRuntime.Armed && OnDemandHeights.CapeActive && HeightRuntime.Body is { } body)
         {
             if (_cape == null && ObjectField != null)
@@ -57,6 +85,7 @@ internal static class PadPosePatch
                 }
             if (_cape == null) Log.Warning("Heights: LC-39A stock pad could not be detached.");
         }
+        else if (HeightRuntime.Armed) RestoreCape();
         else Restore();
         Interlocked.Increment(ref _epoch);
     }
@@ -64,7 +93,7 @@ internal static class PadPosePatch
     public static void GroundChanged(IReadOnlyList<PageKey> pages)
     {
         foreach (var key in pages)
-            if (PageKey.FromDirection(PadGround.CapeDirection, key.Level) == key)
+            if (PageKey.FromDirection(PadGround.CapeDirection, key.Level) == key || _circles.Exists(c => PageKey.FromDirection(c.Dir, key.Level) == key))
             {
                 Refresh();
                 return;

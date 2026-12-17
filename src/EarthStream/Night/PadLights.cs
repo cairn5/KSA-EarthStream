@@ -22,7 +22,7 @@ internal static class PadLights
     /// <summary>Half angles of the beam: the full light, and its edge.</summary>
     private const float Inner = 0.70f, Outer = 1.15f;
     /// <summary>Light that arrives at the point aimed at, whatever the distance (the game's light falls off with its square).</summary>
-    private const float AtPad = 1.4f;
+    private const float AtPad = 1.8f;
     private static readonly float3 Colour = new(1f, 0.95f, 0.86f);
 
     private sealed class Mast(SiteLight light)
@@ -32,27 +32,22 @@ internal static class PadLights
         public Vec3d Head, Aim;
     }
 
-    private static Task<IReadOnlyList<SiteLight>>? _load;
     private static Mast[]? _masts;
     private static int _frame;
     private static bool _off;
     private static AccessTools.FieldRef<ClusteredLightSystem, Brutal.Collections.NativeList<Light>>? _list;
 
-    /// <summary>The lights, once they are read. Any thread.</summary>
-    public static IReadOnlyList<SiteLight> All => _load is { IsCompletedSuccessfully: true } ? _load.Result : [];
     public static int Lit { get; private set; }
-
-    public static void Load(string dataRoot) => _load = Task.Run(() => SiteLight.Find(dataRoot, m => Log.Warning("Launch site lights left out: " + m)));
 
     /// <summary>Once a frame for the main view, after the game has emptied its lights and before it sorts them.</summary>
     /// <param name="strength">0..1: how far night has come.</param>
     public static void Frame(Celestial body, IViewport viewport, Camera camera, Vec3d cam, float strength)
     {
         Lit = 0;
-        if (_off || strength <= 0.01f || _load is not { IsCompletedSuccessfully: true }) return;
+        if (_off || strength <= 0.01f) return;
         try
         {
-            _masts ??= [.. _load.Result.Select(l => new Mast(l))];
+            _masts ??= [.. LaunchSites.Lights.Select(l => new Mast(l))];
             if (_masts.Length == 0 || Program.LightSystem is not ClusteredLightSystem system) return;
             bool measure = _frame++ % GroundEveryFrames == 0;
             double radius = body.MeanRadius;
