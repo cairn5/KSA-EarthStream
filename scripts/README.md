@@ -177,7 +177,7 @@ to leave the game running after the last shot.
 
 ### Hero shots (`scenarios-hero.json`)
 
-Pictures for the repository's pages, at twice the window's size: Miami, London, Houston and NASA's Johnson Space Center, the
+Pictures for the repository's pages, at the window's size (1080p): Miami, London, Houston and NASA's Johnson Space Center, the
 Grand Canyon (morning and afternoon light), Cape Canaveral from 40 to 70 km and Boca Chica from 12 to 30 km. One scenario, and one
 game start, for each place and light. `hero-shots.ps1` deploys to the test profile, runs them all and collects the pictures in
 `D:\KSAData\screens\<time>-hero-shots\`.

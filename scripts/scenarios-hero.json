@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Hero shots for the repository's pages, run by scripts/hero-shots.ps1. Twice the window's size, long warm-up so the finer pages the larger picture asks for have arrived. Pose keys as in scenarios.json; 'orbit' puts the camera that many metres back from the point.",
+  "description": "Hero shots for the repository's pages, run by scripts/hero-shots.ps1. At the window's size (1080p). Pose keys as in scenarios.json; 'orbit' puts the camera that many metres back from the point.",
   "defaults": {
     "body": "Earth",
     "altitudeReference": "terrain",
@@ -8,8 +8,8 @@
       "bootFrames": 240,
       "holdFrames": 30,
       "settleFrames": 240,
-      "warmFrames": 500,
-      "screenshotScale": 2,
+      "warmFrames": 120,
+      "screenshotScale": 1,
       "screenshotFlags": "",
       "bootTimeoutSeconds": 300,
       "stepTimeoutSeconds": 240,
