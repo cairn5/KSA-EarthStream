@@ -94,7 +94,7 @@ internal static class HeightRuntime
     private static readonly List<Tile> Ready = new();
     private static readonly Stack<byte[]> FreeBuffers = new();
     /// <summary>The camera jumped: the composer makes the finest pinned level first, from memory alone.</summary>
-    private static bool _jumped;
+    private static bool _jumped, _nearCape;
     // 10.8: on-demand elevation pages published after a tile was composed make it stale (all 0 while it is off).
     private static int _publishEpoch;
     private static readonly int[] StaleEpoch = new int[LevelCount];
@@ -568,7 +568,8 @@ internal static class HeightRuntime
         {
             Armed = true,
             DebugTint = DebugTint,
-            CapePlate = Buildings.BuildingRuntime.PlateVisible,
+            CapeDeck = OnDemandHeights.CapeActive,
+            CapePlate = OnDemandHeights.CapeActive && Buildings.BuildingRuntime.PlateVisible,
             MinLevel = layers.MinLevel,
             MaxLevel = layers.MaxLevel,
             WindowFace = _plan?.WindowFace ?? 0,
@@ -744,6 +745,8 @@ internal static class HeightRuntime
         return positionCcf.LengthSquared() > 0;
     }
 
+    private static int _lastCapeLevel = -2;
+
     private static void Frame()
     {
         Celestial? body = _body;
@@ -761,10 +764,25 @@ internal static class HeightRuntime
         // From far out no hill shows, and the windows would run after a camera that goes round the Earth. Left where they are, the
         // ground round the craft is still there when the map view is closed.
         if (_plan == null || cameraDir.Length - body.MeanRadius < PlanBelowM)
-            PlanWindows(loaded, face, u, v);
+            PlanWindows(loaded, face, u, v, OnDemandHeights.CapeActive &&
+                (cameraDir - PadGround.CapeDirection * body.MeanRadius).Length < 3000);
 
         if (_frame % PrewarmEveryFrames == 1)
+        {
             Prewarm(loaded.Store, body, cameraDir);
+            if ((cameraDir - PadGround.CapeDirection * body.MeanRadius).Length < 3000)
+            {
+                int level = GpuLevelAt(PadGround.CapeDirection);
+                if (_lastCapeLevel != level)
+                {
+                    _lastCapeLevel = level;
+                    loaded.Field.TrySample(PadGround.CapeDirection, out float height, out float coverage);
+                    Log.Info($"Heights: LC-39A CPU {height:F2} m coverage {coverage:F3}, finest GPU window {level}, "
+                             + $"survey {OnDemandHeights.CapeActive}, plate {Buildings.BuildingRuntime.PlateVisible}.");
+                }
+            }
+            else _lastCapeLevel = -2;
+        }
         if (OnDemandHeights.Layer != null)
             OnDemandHeights.Frame(loaded.Field, body, cameraCcf);   // 10.8; never throws
         if (_frame % FloatingWatchEveryFrames == 2 && _hasOcean && _config.HeightsOceanContactFix)
@@ -783,7 +801,7 @@ internal static class HeightRuntime
         }
     }
 
-    private static void PlanWindows(Loaded loaded, int face, double u, double v)
+    private static void PlanWindows(Loaded loaded, int face, double u, double v, bool nearCape)
     {
         // The composer holds it for moments, but it may be put aside with it while every core bakes: next frame, then.
         if (!Monitor.TryEnter(WindowGate)) return;
@@ -816,6 +834,7 @@ internal static class HeightRuntime
                 _headerDirty = true;
 
             // Never composed here: a tile takes 100 ms and more, and a camera going round the Earth in the map view jumps all the time.
+            _nearCape = nearCape;
             _jumped |= plan.Jump;
             if (missing)
                 Wake.Set();
@@ -849,7 +868,7 @@ internal static class HeightRuntime
                         // The gap under the camera first. With an on-demand layer (never pinned) a stopgap, composed again in full.
                         _jumped = false;
                         int n = JumpLevel - ClipmapLayout.MinLevel;
-                        if (_plan.CameraOnWindowFace && !_plan.Levels[n].Anchored && JumpLevel <= _loaded!.Layers.MaxLevel)
+                        if (!_nearCape && _plan.CameraOnWindowFace && !_plan.Levels[n].Anchored && JumpLevel <= _loaded!.Layers.MaxLevel)
                         {
                             jump = true;
                             job = new Tile { Level = JumpLevel, Face = _plan.WindowFace, OriginX = Desired[n].X, OriginY = Desired[n].Y, Rgba = FreeBuffers.Pop(),
@@ -861,7 +880,9 @@ internal static class HeightRuntime
                     for (int i = 0; i < 2 * LevelCount && job == null; i++)
                     {
                         // New pages go into the finest windows first: ground that sharpened in a coarse one must not fall back as the camera comes near.
-                        int n = i < LevelCount ? i % LevelCount : 2 * LevelCount - 1 - i;
+                        // The embedded Cape survey is already resident. A pinned-only coarse
+                        // stopgap would lose it while the lower-resolution windows load.
+                        int n = i < LevelCount ? (_nearCape ? LevelCount - 1 - i : i) : 2 * LevelCount - 1 - i;
                         var want = Desired[n];
                         if (i < LevelCount && GpuLevels[n].Valid && GpuLevels[n].X == want.X && GpuLevels[n].Y == want.Y)
                             continue;

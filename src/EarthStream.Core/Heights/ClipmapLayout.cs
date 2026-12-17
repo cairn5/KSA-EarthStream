@@ -22,7 +22,7 @@ public static class ClipmapLayout
     /// <summary>Header texel indices (row 0 of tile 11).</summary>
     public const int TexelMagic = 0, TexelVersion = 1, TexelWindow = 2, TexelOcean = 3, TexelLevels = 8, TexelsPerLevel = 4;
 
-    public const byte FlagArmed = 1, FlagDebugTint = 2, FlagCapePlate = 4, LevelFlagValid = 1;
+    public const byte FlagArmed = 1, FlagDebugTint = 2, FlagCapePlate = 4, FlagCapeDeck = 8, LevelFlagValid = 1;
 
     /// <summary>Units of the header's byte fields.</summary>
     public const double SagKUnit = 0.0005, SagCapUnitM = 0.1, OceanD0UnitM = 0.01, OceanD1UnitM = 0.1;
@@ -48,7 +48,7 @@ public static class ClipmapLayout
         row.Clear();
 
         Texel(row, TexelMagic, 0x45, 0x53, 0x48, 0x31);
-        byte flags = (byte)((header.Armed ? FlagArmed : 0) | (header.DebugTint ? FlagDebugTint : 0) | (header.CapePlate ? FlagCapePlate : 0));
+        byte flags = (byte)((header.Armed ? FlagArmed : 0) | (header.DebugTint ? FlagDebugTint : 0) | (header.CapePlate ? FlagCapePlate : 0) | (header.CapeDeck ? FlagCapeDeck : 0));
         Texel(row, TexelVersion, Version, flags, Byte(header.MinLevel), Byte(header.MaxLevel));
         Texel(row, TexelWindow, Byte(header.WindowFace), HeightLevelMath.BiasByte(header.LevelBias),
             Byte(header.SagK / SagKUnit), Byte(header.SagCapM / SagCapUnitM));
@@ -76,6 +76,7 @@ public sealed class ClipmapHeader
 {
     public bool Armed { get; set; }
     public bool DebugTint { get; set; }
+    public bool CapeDeck { get; set; }
     public bool CapePlate { get; set; }
     public int MinLevel { get; set; } = ClipmapLayout.MinLevel;
     public int MaxLevel { get; set; } = ClipmapLayout.MaxLevel;

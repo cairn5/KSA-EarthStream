@@ -63,6 +63,18 @@ public static class HeightCodecTests
     }
 
     [Test]
+    public static void CapeDeckIndependentOfVisiblePlate()
+    {
+        var header = new ClipmapHeader { Armed = true, CapeDeck = true };
+        var row = new byte[ClipmapLayout.HeaderRowBytes];
+        ClipmapLayout.WriteHeader(row, header);
+        Assert.Equal(9, row[5]);
+        header.CapePlate = true;
+        ClipmapLayout.WriteHeader(row, header);
+        Assert.Equal(13, row[5]);
+    }
+
+    [Test]
     public static void HeaderLayout()
     {
         var header = new ClipmapHeader
