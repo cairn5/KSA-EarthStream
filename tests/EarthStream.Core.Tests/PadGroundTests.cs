@@ -63,6 +63,7 @@ public static class PadGroundTests
         Assert.True(CapeRelief.OnBridge(AtOffset(7,15)));
         Assert.True(!CapeRelief.OnBridge(AtOffset(9,0)));
         Assert.True(!CapeRelief.OnBridge(AtOffset(0,17)));
+        Assert.True(!CapeRelief.TryInterior(new Vec3d(double.NaN,double.NaN,double.NaN),out _));
         Assert.Near(3.4, CapeRelief.Survey(0,0), .1);
         Assert.Near(14.1, CapeRelief.Survey(18,0), .1);
         Assert.Near(1.5, CapeRelief.Survey(80,0), .15);

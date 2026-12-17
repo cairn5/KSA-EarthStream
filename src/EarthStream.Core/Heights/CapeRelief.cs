@@ -56,7 +56,8 @@ public static class CapeRelief
     public static bool TryInterior(Vec3d direction, out double height)
     {
         height = 0;
-        if (InteriorMargin(direction) < 0) return false;
+        // Not "< 0": while a save loads, the game asks about a craft that has no position yet (NaN).
+        if (!(InteriorMargin(direction) >= 0)) return false;
         var delta = (direction - Up)*CubeMap.EarthRadiusMeters;
         height = Survey(Vec3d.Dot(delta,East),Vec3d.Dot(delta,North));
         return true;

@@ -1,8 +1,8 @@
 # Handoff, 17 December 2026
 
-## Bundled launch-site ground: built, not flown (17 December 2026, evening)
+## Bundled launch-site ground: built and flown on the test profile (17 December 2026, evening)
 
-**Start here.** The ground of the Cape and Starbase now ships with the mod in `mod/Ground` (46 MB) and is in use from the arming frame, without a network. It is tested offline only. **It is not deployed and has not been in the game.** The main profile still has 09f2098, so f773bcb has not flown either. Both need a fresh yes.
+**Start here.** The ground of the Cape and Starbase now ships with the mod in `mod/Ground` (46 MB) and is in use from the arming frame, without a network. It flew on the test profile and the cliff at LC-39A is gone (see "The flight"). **It is not on the main profile**, which still has 09f2098. That install needs a fresh yes.
 
 ### What was asked, and what is there
 
@@ -45,13 +45,21 @@ dotnet run --project $tool -- bundle --site starbase --out mod/Ground --layer D:
 dotnet run --project $tool -- bundle --site cape --out mod/Ground --cache-root D:/KSAData/work/ground-bundle/cache --local D:/KSAData/raw/launch-surveys --local USGS_1M_17_x53y317_FL_Peninsular_FDEM_2018_D19_DRRA.tif=D:/KSAData/raw/lc39a/dem/ground.tif
 ```
 
-### To see in the game
+### The flight (17:10, test profile, empty page cache, network on)
 
-1. The log says "launch-site ground from ... in place from the start", with the page counts.
-2. LC-39A from the view of the cliff screenshot: no wall at the edge of the facility, at once and after a minute. "held" should stay near 0 in the status line.
-3. A craft at LC-39A does not move in its first minute, nor one put down at SLC-40 from the map.
-4. With the network off and an empty `cache_test`: the same ground at the Cape.
-5. An old save at LC-39A: the craft stands as it was saved, and the coast round it is there.
+Pictures and log: `D:/KSAData/screens/20261217-171039-smoke`. Flown with the driver's save tour (`EARTHSTREAM_SAVE_TOUR`, see `SaveTour.cs`), which can now make a craft, hold a tilted camera and take pictures.
+
+- LC-39A from the view of the cliff screenshot, 4 s after a capsule was put on the pad with the game's own placing code: flat ground beyond the fence, no wall. The same after a minute. No pages were held.
+- The capsule did not move by a centimetre in 85 s at LC-39A (14.10 m) and 68 s at SLC-40 (6.67 m) while about 200 MB of height data came in.
+- At SLC-40 39 finer pages waited for the capsule and went in once it had left. A save made there loaded at the same height.
+- One error: the height function threw while the save loaded, for a craft without a position yet (NaN). It came from the survey of 09f2098, was caught, and is fixed since, with a test. The fix has not flown.
+
+### Not seen in the game yet
+
+1. The network off. The lidar was in place before any of it was fetched, so nothing suggests a problem.
+2. Starbase's shipped ground: this PC uses the full layer. Point `heightsPyramid` at a folder that does not exist to see it. The tour's move to Starbase did nothing after the load, so no craft stood there.
+3. An old save at LC-39A from before this build.
+4. A whole rocket instead of a capsule.
 
 ## Previous incident and deployed baseline
 
