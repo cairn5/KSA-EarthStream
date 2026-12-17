@@ -1,11 +1,5 @@
 import numpy as np
-from .facility import point
 from .materials import AMPLITUDE, ROUGH, bake, normals, render
-
-
-def test_material_grid_alignment():
-    assert point(0,0,4) == (2048,1792)
-    assert point(-512,448,4) == (0,0)
 
 
 def test_height_gradient_is_east_north_and_unit_length():

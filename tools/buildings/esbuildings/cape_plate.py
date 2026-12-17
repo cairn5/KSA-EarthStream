@@ -17,8 +17,12 @@ WEST, EAST, SOUTH, NORTH = -78, 65, -88, 88
 TOP = 14.1
 
 
-def texture(img, slot):
-    """Generate clean expansion joints, wear and paint without baking in the old tower shadow."""
+PLATE_WEST, PLATE_NORTH, PLATE_PITCH = -512, 448, .25
+
+
+def texture(img, slot, ground=None):
+    """The deck's paint: the ground plate's own colours (`ground`, its albedo), so that deck and terrain are one surface, with
+    expansion joints, wear and markings. Without a plate, plain concrete."""
     rng = np.random.default_rng(39)
     y, x = np.mgrid[0:slot.h, 0:slot.w].astype('f')
     x = WEST + (x+.5)*(EAST-WEST)/slot.w
@@ -34,6 +38,10 @@ def texture(img, slot):
     luma -= .18*np.exp(-((ax/11)**2+(y/15)**2))
     luma -= .15*np.exp(-((ax-9)/.9)**2)*(np.abs(y) > 16)
     rgb = luma[..., None]*np.array([1.03, 1, .94], 'f')
+    if ground is not None:
+        at = [(PLATE_NORTH-y)/PLATE_PITCH-.5, (x-PLATE_WEST)/PLATE_PITCH-.5]
+        below = np.stack([map_coordinates(ground[..., c], at, order=1) for c in range(3)], axis=-1).astype('f')/255
+        rgb = below+.35*(luma-gaussian_filter(luma, 40))[..., None]
     # Parallel apron limits, a dashed lane and the safety perimeter around the launch point.
     lane = (np.abs(ax-13) < .16) & (y < -17)
     stripe = (np.abs(ax-15) < .21) & (y < -17) & (y % 5 < 2.7)
@@ -140,8 +148,8 @@ def model(slot, far=False):
     return pos, normals, uv, tris
 
 
-def add_plate(folder, manifest, slot, img):
-    texture(img, slot)
+def add_plate(folder, manifest, slot, img, ground=None):
+    texture(img, slot, ground)
     entries, meshes = [], []
     tile = "lc39a_plate"
     anchor = dict(lat=LAT, lon=LON)

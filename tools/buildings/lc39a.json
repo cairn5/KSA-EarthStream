@@ -14,6 +14,26 @@
       "type": "relation",
       "id": 22914454,
       "reason": "Launch surface stays under game control"
+    },
+    {
+      "type": "way",
+      "id": 569088673,
+      "reason": "The vehicle brings its own launch tower"
+    },
+    {
+      "type": "way",
+      "id": 1445875979,
+      "reason": "The vehicle brings its own launch tower"
+    },
+    {
+      "type": "way",
+      "id": 1445875980,
+      "reason": "The vehicle brings its own launch tower"
+    },
+    {
+      "type": "way",
+      "id": 1445875981,
+      "reason": "The vehicle brings its own launch tower"
     }
   ]
 }

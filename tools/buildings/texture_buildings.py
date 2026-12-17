@@ -133,6 +133,7 @@ def main(argv=None):
     ap.add_argument("--naip-overrides", type=Path,
                     default=HERE.parent / "baker" / "config" / "naip_override_polygons.json")
     ap.add_argument("--review", type=Path, help="Per-building source decisions from prepare_site.py")
+    ap.add_argument("--ground", type=Path, help="The site's ground plate (albedo.png of sitegen): the LC-39A deck takes its colours")
     ap.add_argument("--target-mpp", type=float, default=0.25, help="roof crop metres per texel to aim for")
     ap.add_argument("--max-crop-px", type=int, default=1600, help="longest side of one roof crop, texels")
     ap.add_argument("--no-ktx2", action="store_true", help="write PNG only")
@@ -391,7 +392,11 @@ def run(args) -> int:
 
     # ---- textures -----------------------------------------------------------------------------------------------
     if with_plate:
-        cape_plate.add_plate(set_dir, manifest, slot_by_key[cape_plate.ID], img)
+        ground = None
+        if args.ground:
+            from PIL import Image
+            ground = np.asarray(Image.open(args.ground).convert("RGB"))
+        cape_plate.add_plate(set_dir, manifest, slot_by_key[cape_plate.ID], img, ground)
     mat_dir = set_dir / "materials"
     mat_dir.mkdir(exist_ok=True)
     files = {}

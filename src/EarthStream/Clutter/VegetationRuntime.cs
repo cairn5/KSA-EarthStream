@@ -6,6 +6,7 @@ using EarthStream.Bake.Schedule;
 using EarthStream.Config;
 using EarthStream.Core;
 using EarthStream.Core.Clutter;
+using EarthStream.Core.Sites;
 using EarthStream.Core.Streaming;
 using EarthStream.Gpu;
 using EarthStream.OnDemand;
@@ -46,6 +47,8 @@ internal static class VegetationRuntime
     private static EarthStreamConfig? _config;
     private static VegetationLayer? _layer;
     private static BakeScheduler? _scheduler;
+    /// <summary>Plants measured round the launch sites, laid over the streamed map. Read on the first compose.</summary>
+    private static Lazy<IReadOnlyList<ClutterMask>> _sites = new(() => []);
     private static bool _stopped;
     private static volatile bool _replan;                 // set by a cache delete (pool thread)
     private static VegetationWindowPlan? _plan;           // the window being baked
@@ -207,6 +210,8 @@ internal static class VegetationRuntime
                     var (mask, present) = VegetationWindow.Compose(pages, plan2, pixels,
                         bare: key => !settled && !none.Contains(key) && bare.Add(key),
                         hold: key => held.Contains(key) && bare.Add(key));
+                    foreach (ClutterMask site in _sites.Value)
+                        SitePlants.Lay(mask, site, (x, y) => new PageKey(plan2.Face, plan2.Level, x, y) is var key && (present.Contains(key) || none.Contains(key)));
                     return (mask, present, bare, plan2);
                 });
             }
@@ -278,6 +283,7 @@ internal static class VegetationRuntime
         }
         _config = config;
         _layer = new VegetationLayer();
+        _sites = new(() => SitePlants.Find(config.DataRoot, m => Log.Warning("Launch site plants left out: " + m)));
         _scheduler = new BakeScheduler([_layer], cache.Pages, cache.OpenSource,
             new BakeSchedulerOptions { Workers = Workers, Log = m => Log.Warning("Vegetation on demand: " + m) });
         Status = "on";

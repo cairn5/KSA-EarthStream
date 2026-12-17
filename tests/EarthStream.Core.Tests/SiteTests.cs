@@ -1,0 +1,75 @@
+using EarthStream.Core.Clutter;
+using EarthStream.Core.Sites;
+
+namespace EarthStream.Core.Tests;
+
+public static class SiteTests
+{
+    private static byte[] Plate(int side, double lat, double lon, float west, float south, float east, float north, int version = SitePlate.Version)
+    {
+        using var stream = new MemoryStream();
+        using var w = new BinaryWriter(stream);
+        w.Write("ESMT"u8);
+        w.Write(version);
+        w.Write(side);
+        w.Write(SitePlate.Layers);
+        w.Write(lat);
+        w.Write(lon);
+        foreach (float f in (float[])[west, south, east, north]) w.Write(f);
+        w.Write(new byte[SitePlate.HeaderBytes - (int)stream.Length]);
+        w.Write(new byte[SitePlate.Layers * ((side * side * 4 - 1) / 3) * 4 + SitePlate.DigestBytes]);
+        return stream.ToArray();
+    }
+
+    [Test]
+    public static void PlatesAreFoundWhereverTheyLie()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "es-sites-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            void Put(string site, byte[] data)
+            {
+                Directory.CreateDirectory(Path.Combine(root, "sitegen", site));
+                File.WriteAllBytes(Path.Combine(root, "sitegen", site, SitePlate.FileName), data);
+            }
+            Put("a", Plate(4, 28.6, -80.6, -512, -576, 512, 448));
+            Put("b", Plate(8, 26, -97.15, -600, -600, 600, 600));
+            Put("old", Plate(4, 28.6, -80.6, -512, -576, 512, 448, version: 1));
+            Put("cut", Plate(4, 28.6, -80.6, -512, -576, 512, 448)[..^3]);
+            Put("odd", Plate(4, 28.6, -80.6, -512, -576, 512, 440));
+            var warnings = new List<string>();
+            var plates = SitePlate.Find(root, warnings.Add);
+            Assert.True(plates.Select(p => p.Name).SequenceEqual(["a", "b"]));
+            Assert.True(warnings.Count == 3);
+            Assert.True(plates[0].Size == 1024 && plates[0].Mips == 3 && plates[1].Mips == 4);
+            // The marker's own axes: right-handed, north towards the pole.
+            foreach (var p in plates)
+            {
+                Assert.Near(0, Vec3d.Dot(p.Up, p.EastAxis), 1e-12);
+                Assert.Near(0, Vec3d.Dot(p.Up, p.NorthAxis), 1e-12);
+                Assert.True(p.NorthAxis.Z > 0 && Math.Abs(p.EastAxis.Z) < 1e-12);
+            }
+            Assert.True(SitePlate.Find(Path.Combine(root, "nothing")).Count == 0);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Test]
+    public static void SitePlantsReplaceOnlyWhatHasArrived()
+    {
+        const int Page = PageLayout.PayloadSize;
+        byte streamed = ClutterRegion.PackCoverage(1f, 2);
+        var data = new byte[2 * Page * Page * 2];
+        for (int i = 0; i < data.Length; i += 2) (data[i], data[i + 1]) = (100, streamed);
+        var window = new ClutterMask(3, 13, 10 * Page, 20 * Page, 2 * Page, Page, data);
+        // Four texels across the border of two pages: leave, clear, grow, grow; the second page is not there yet.
+        var site = new ClutterMask(3, 13, 11 * Page - 3, 20 * Page, 4, 1, [9, SitePlants.Leave, 200, SitePlants.Clear, 200, SitePlants.Grow, 200, SitePlants.Grow]);
+        Assert.True(SitePlants.Lay(window, site, (x, _) => x == 10) == 2);
+        (byte, byte) At(int x) => (data[x * 2], data[x * 2 + 1]);
+        Assert.True(At(Page - 3) == (100, streamed));
+        Assert.True(At(Page - 2) == (0, ClutterRegion.PackCoverage(1f, 0)));
+        Assert.True(At(Page - 1) == (200, streamed));
+        Assert.True(At(Page) == (100, streamed));
+        Assert.True(SitePlants.Lay(window, new ClutterMask(2, 13, 0, 0, 1, 1, [1, SitePlants.Grow]), (_, _) => true) == 0);
+    }
+}

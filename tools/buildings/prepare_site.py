@@ -142,6 +142,8 @@ def prepare(site, root=ROOT):
                 rebuild(work, manifest, body)
     (work / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
     rules = review_site(manifest["buildings"], raw, cape)
+    rules.update({b["osm"]: {"lidar90": None, "skipRoof": True, "roof": None, "k": [0, 0], "reason": "tower left to the vehicle"}
+                  for b in manifest.get("cleared", [])})
     review = work / "review.json"
     review.write_text(json.dumps(rules, indent=1), encoding="utf-8")
     noaa = raw / ("lc39a/noaa" if cape else "imagery/noaa_14632")
@@ -149,8 +151,14 @@ def prepare(site, root=ROOT):
     osm = raw / "osm" / ("lc39a.json" if cape else "starbase_osm_map_20261212.json")
     if not any(noaa.glob("*.tif")) or (not cape and not any(naip.glob("*.tif"))):
         raise ValueError("Missing source aerials")
-    if textures.main(["--set", str(work), "--osm", str(osm), "--noaa", str(noaa),
-                      "--naip", str(naip), "--review", str(review)]):
+    options = ["--set", str(work), "--osm", str(osm), "--noaa", str(noaa), "--naip", str(naip), "--review", str(review)]
+    if cape:
+        seed = json.loads((HERE / "sitegen/sites/lc39a.json").read_text(encoding="utf-8"))["seed"]
+        ground = root / f"sitegen/lc39a/pbr-{seed}/albedo.png"
+        if not ground.exists():
+            raise ValueError(f"Bake the ground plate first (tools/buildings/sitegen): {ground}")
+        options += ["--ground", str(ground)]
+    if textures.main(options):
         raise ValueError("Texture validation failed")
     report = json.loads((work / "report_materials.json").read_text(encoding="utf-8"))
     if report["uvProblemCount"]:
@@ -245,7 +253,7 @@ def finish(work, dest, manifest, rules, noaa, naip):
         path = naip if source == "naip2024" else noaa
         photo = Mosaic(source, sorted(path.glob("*.tif")))
         try:
-            patch = make_patch(frame, manifest["buildings"], rules, name, region, photo)
+            patch = make_patch(frame, manifest["buildings"] + manifest.get("cleared", []), rules, name, region, photo)
         finally:
             photo.close()
         write_comparison(patch, work / (name + ".jpg"))

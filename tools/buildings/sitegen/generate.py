@@ -1,5 +1,6 @@
-"""Synthesize a full, north-up apron from independent layout and visual references."""
+"""Draw a whole site's ground (facility), its relief, or LC-39A's raised pad alone (sdxl, klein) from layout and photo guides."""
 import argparse
+import json
 from pathlib import Path
 import os
 import sys
@@ -67,19 +68,18 @@ def klein(root, guide, concrete, satellite, seed, facility=False, relief=False):
     plan = guide.point(lambda value: 190 - value * .4)
     refs = [plan, concrete, satellite.resize((256,256))]
     if facility:
-        prompt = ('Photorealistic vertical aerial photo of vacant Florida spaceport grounds, exactly matching '
-                  'the second map. Match the first aerial photograph for scale, colour, texture and surface wear. All teal polygons '
-                  'are dark still water including the triangular western reservoir and narrow northern canals. '
-                  'All tan polygons are dry compacted earth, light grey gravel and vehicle tracks. All green '
-                  'polygons are grass or scrub. Match every paved footprint. The southern concrete crawler ramp '
-                  'ends at a square concrete plaza at centre. Weathered flat concrete paving extends north from '
-                  'the plaza. Only teal areas contain water. Preserve all roads and intersections. Empty flat foundations, '
-                  'overcast daylight, no structures, aircraft, roofs, ground markings, vehicles, shadows or text.')
+        prompt = ('Photorealistic vertical aerial photo of a finished, tidy, empty rocket launch complex, exactly matching '
+                  'the second map. Match the first aerial photograph for scale, colour, texture and surface wear. Teal polygons '
+                  'are dark still water. Green polygons are evenly mown grass with faint mowing lines and soft natural variation. '
+                  'Light grey polygons are clean weathered flat concrete pads with thin expansion joints and slightly worn edges. '
+                  'Darker grey lines are paved service roads. Keep every road, pad and edge exactly in place. Only teal areas '
+                  'contain water. Empty flat foundations, overcast daylight, no buildings, structures, towers, tanks, pipes, '
+                  'aircraft, vehicles, construction, rubble, ground markings, shadows or text.')
         refs = [satellite, guide]
     if relief:
         prompt = ('Produce one monochrome grayscale PBR micro displacement map of the entire ground in image 1. '
                   'Image 2 supplies exact boundaries. Match the plan exactly. Flat middle gray concrete with '
-                  'thin dark joints. Small pebbly gray noise for sand and gravel, subtle tracks. Rough fine '
+                  'thin dark joints. Small pebbly gray noise for gravel. Rough fine '
                   'speckled grey grass, uniform mid grey water. Only small variations around neutral grey. '
                   'Orthographic ground surface texture, no buildings, shadows, lighting, text or borders.')
     return pipe(prompt=prompt, image=refs,
@@ -90,23 +90,27 @@ def klein(root, guide, concrete, satellite, seed, facility=False, relief=False):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('model', choices=['sdxl', 'klein', 'facility', 'relief'])
-    p.add_argument('--root', type=Path, default=Path('D:/KSAData/sitegen'))
-    p.add_argument('--seed', type=int, default=39)
+    p.add_argument('site')
+    p.add_argument('--root', type=Path, default=Path('D:/KSAData'), help='data root: guides and results under sitegen/<site>')
+    p.add_argument('--models', type=Path, default=Path('D:/KSAData/sitegen'), help='where fetch_models.py put the models')
+    p.add_argument('--seed', type=int)
     p.add_argument('--steps', type=int, default=28)
     p.add_argument('--control', type=float, default=.78)
     p.add_argument('--style', type=float, default=.60)
     args = p.parse_args()
-    root = args.root.resolve()
+    root = args.models.resolve()
     configure(root)
+    folder = args.root/'sitegen'/args.site
+    if args.seed is None:
+        args.seed = json.loads(Path(__file__).with_name('sites').joinpath(args.site+'.json').read_text(encoding='utf-8'))['seed']
     if args.model != 'sdxl':
         sys.path.insert(0, str(root/'klein-lib'))
     import torch
     from PIL import Image
     import numpy as np
-    folder = root/'lc39a'
     relief = args.model == 'relief'
     facility = args.model == 'facility' or relief
-    names = ('facility-plan', 'facility-naip') if facility else ('layout', 'apron', 'satellite')
+    names = ('facility-plan', 'facility-photo') if facility else ('layout', 'apron', 'satellite')
     if relief:
         names = ('facility-plan', f'facility-{args.seed}')
     inputs = [Image.open(folder/(x+'.png')).convert('RGB') for x in names]

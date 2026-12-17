@@ -3,17 +3,19 @@ using Brutal;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
 using Core;
+using EarthStream.Core.Sites;
 using KSA;
 using KSA.Rendering;
 using RenderCore;
 
 namespace EarthStream.Gpu;
 
-/// <summary>Optional two-layer plate. Publish only after both complete mip chains are resident.</summary>
-internal sealed class FacilityGpu : IDisposable
+/// <summary>One launch site's optional two-layer plate. Published only after both complete mip chains are resident.</summary>
+internal sealed class FacilityGpu(SitePlate plate) : IDisposable
 {
-    private const int Size = 4096, Levels = 13, Slice = 4 << 20;
-    private const int Payload = (Size * Size * 4 - 1) / 3 * 8;
+    private const int Slice = 4 << 20;
+    private readonly int Size = plate.Side, Levels = plate.Mips;
+    public SitePlate Plate => plate;
     private Task<byte[]>? _read;
     private SimpleVkTexture? _image;
     private GpuTextureSystem? _textures;
@@ -41,20 +43,21 @@ internal sealed class FacilityGpu : IDisposable
         public void Dispose() { Memory.Unmap(); Buffer.Dispose(); }
     }
 
-    private static byte[] Read(string path)
+    private byte[] Read()
     {
-        using var file = File.OpenRead(path);
-        using var reader = new BinaryReader(file);
-        if (file.Length != Payload + 48 || !reader.ReadBytes(4).AsSpan().SequenceEqual("LC39"u8)
-            || reader.ReadInt32() != 1 || reader.ReadInt32() != Size || reader.ReadInt32() != 2)
-            throw new InvalidDataException("Unexpected facility header");
-        byte[] bytes = reader.ReadBytes(Payload);
-        if (!SHA256.HashData(bytes).AsSpan().SequenceEqual(reader.ReadBytes(32)))
-            throw new InvalidDataException("Facility checksum mismatch");
+        SitePlate now = SitePlate.Read(plate.Path);
+        if (now != plate) throw new InvalidDataException("it has changed since the game started");
+        using var file = File.OpenRead(plate.Path);
+        file.Position = SitePlate.HeaderBytes;
+        byte[] bytes = new byte[plate.PayloadBytes], digest = new byte[SitePlate.DigestBytes];
+        file.ReadExactly(bytes);
+        file.ReadExactly(digest);
+        if (!SHA256.HashData(bytes).AsSpan().SequenceEqual(digest))
+            throw new InvalidDataException("checksum mismatch");
         return bytes;
     }
 
-    public int Record(CommandBuffer cmd, int frame, string root)
+    public int Record(CommandBuffer cmd, int frame)
     {
         if (_disabled) return -1;
         if (_layer == 2)
@@ -64,19 +67,14 @@ internal sealed class FacilityGpu : IDisposable
         }
         try
         {
-            if (_read == null)
-            {
-                string path = Path.Combine(root, "sitegen", "lc39a", "facility.esmat");
-                if (!File.Exists(path)) { _disabled = true; return -1; }
-                _read = Task.Run(() => Read(path));
-            }
+            _read ??= Task.Run(Read);
             if (!_read.IsCompleted) return -1;
             byte[] bytes = _read.GetAwaiter().GetResult();
             var renderer = Program.GetRenderer()!;
             if (_image == null)
             {
                 _textures = Program.Instance.TextureSystem;
-                _image = new SimpleVkTexture("EarthStream_LC39A", renderer.Allocator, Size, Size, 1,
+                _image = new SimpleVkTexture("EarthStream_Site_" + plate.Name, renderer.Allocator, Size, Size, 1,
                     VkFormat.R8G8B8A8UNorm, Levels, 2, cubeMap: false,
                     VkImageUsageFlags.TransferDstBit | VkImageUsageFlags.SampledBit);
                 _handle = _textures.BindTexture(_image.VkImageView, VkImageLayout.General);
@@ -113,12 +111,12 @@ internal sealed class FacilityGpu : IDisposable
             {
                 Barrier(cmd, false);
                 ReleaseStaging();
-                Log.Info($"LC-39A material ready: 4096 square, 13 mips, handle {_handle}.");
+                Log.Info($"Launch site ground '{plate.Name}' ready: {plate.Size:0} m, {Size} square, {Levels} mips, handle {_handle}.");
             }
         }
         catch (Exception ex)
         {
-            Log.Warning($"LC-39A material unavailable, keeping streamed imagery: {ex.Message}");
+            Log.Warning($"Launch site ground '{plate.Name}' unavailable, keeping the streamed imagery: {ex.Message}");
             Dispose();
         }
         return -1;

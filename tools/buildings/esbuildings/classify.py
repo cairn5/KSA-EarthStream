@@ -55,6 +55,7 @@ class BuildingSpec:
     industrial_context: bool
     flags: list[str] = field(default_factory=list)
     tile: tuple[int, int] | None = None
+    path: np.ndarray | None = None           # a pipe's line: east, north, axis and ground (site metres, NAVD88)
 
 
 def _site_outline(fp: Footprint, site: TangentFrame):

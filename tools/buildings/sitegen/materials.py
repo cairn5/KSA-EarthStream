@@ -1,42 +1,82 @@
-"""Bake a cosmetic LC-39A material set. All height values are in metres."""
+"""Bake one site's material set from the generated ground. All height values are in metres and for shading only."""
 import argparse
 import hashlib
 import json
-from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from scipy.ndimage import gaussian_filter
+from scipy.ndimage import distance_transform_edt, gaussian_filter, zoom
 
 if __package__:
-    from .facility import SIZE, plan
+    from .facility import GREEN, UNMAPPED, WATER, colour_class
+    from .launchsite import Site, arguments
 else:
-    from facility import SIZE, plan
+    from facility import GREEN, UNMAPPED, WATER, colour_class
+    from launchsite import Site, arguments
 
 SCALE = 4
 LIMIT = .05
 # Water, vegetation, gravel, concrete, asphalt. The relief limits are artistic.
 AMPLITUDE = np.array([0, .044, .022, .004, .007], np.float32)
 ROUGH = np.array([.12, .86, .79, .66, .72], np.float32)
-BASE = np.array([[42,68,73], [102,119,75], [197,185,163],
-                 [183,182,173], [133,134,131]], np.float32)
+BASE = np.array([[34, 52, 58], [88, 103, 90], [186, 184, 172], [186, 188, 177], [170, 172, 164]], np.float32)
+BORDER_M = 60
 
 
-def classes(extract, rgb):
-    size = rgb.shape[0]
-    overlay = np.asarray(plan(extract, Image.new('RGB', (size, size))))
-    r,g,b = rgb.transpose(2,0,1)
-    ids = np.full(r.shape, 3, np.uint8)
-    ids[(g > b+5) & (g > r-5)] = 1
-    ids[(r > b+18) & (r > g)] = 2
-    ids[(b > r+8) & (r < 90)] = 0
-    # The map palette is exact. Unmapped pixels retain their inferred class.
-    packed = overlay[:,:,0].astype(np.uint32)*65536 + overlay[:,:,1].astype(np.uint32)*256 + overlay[:,:,2]
-    for i, colors in enumerate(((0x315963,), (0x59653f,0x455635,0x7d9957), (0xc6bba5,),
-                                (0xbab6ab,0x98928a,0xc8c6bc), (0x99988e,0x746e63))):
-        for color in colors:
-            ids[packed == color] = i
-    return ids, packed != 0x242424
+def classes(mapped, rgb):
+    """The map's surface where it has one, else what the pixel looks like. Only mapped water is water."""
+    looks = colour_class(rgb)
+    looks[looks == WATER] = GREEN
+    return np.where(mapped == UNMAPPED, looks, mapped).astype(np.uint8), mapped != UNMAPPED
+
+
+def match(rgb, ids, known, streamed, changed, cover):
+    """Give each surface the streamed imagery's median colour, then take its broad tone over towards the plate's border."""
+    out = rgb.astype(np.float32).copy()
+    inside = cover > .02
+    palette = BASE.copy()
+    looks = colour_class(streamed)
+    # Where the model drew grass on paving or the reverse, start from that surface's own colour.
+    drawn = colour_class(rgb) == GREEN
+    for kind in range(1, len(BASE)):
+        mine = ids == kind
+        right, wrong = mine & (drawn == (kind == GREEN)), mine & (drawn != (kind == GREEN)) & known
+        if right.any() and kind != GREEN:
+            out[wrong] = np.median(rgb[right], axis=0)
+    rgb = out.copy()
+    # Dry and brown ground keeps its hue: the shift is the green's.
+    lush = gaussian_filter(np.clip((rgb[..., 1]-np.maximum(rgb[..., 0], rgb[..., 2]))/12, 0, 1), 2)
+    for kind in range(1, len(BASE)):
+        mine = (ids == kind) & inside
+        theirs = mine & ~changed & ((looks == GREEN) == (kind == GREEN)) & (looks != WATER)
+        if theirs.sum() > 1500:
+            palette[kind] = np.median(streamed[theirs], axis=0)
+        if mine.any():
+            # The grass sets the green's median, not the marsh.
+            typical = mine & (lush > .6) if kind == GREEN and (mine & (lush > .6)).any() else mine
+            weight = gaussian_filter(mine.astype(np.float32), .8)[..., None]
+            if kind == GREEN:
+                weight = weight*lush[..., None]
+            out += (palette[kind]-np.median(rgb[typical], axis=0))*weight
+    # The same ground lies on both sides of the border. Leave the works out: the streamed photo is older than they are.
+    same = (~changed & (ids != WATER)).astype(np.float32)
+    share = gaussian_filter(same, 10)[..., None]
+    step = np.stack([gaussian_filter((streamed[..., c]-out[..., c])*same, 10) for c in range(3)], axis=-1)/np.maximum(share, .05)
+    inward = np.clip(distance_transform_edt(cover > 0)/BORDER_M, 0, 1)
+    out += step*(1-inward*inward*(3-2*inward))[..., None]
+    return out.clip(0, 255), palette
+
+
+def only_mapped_water(rgb, mapped):
+    """The model sometimes draws a pond of its own. Fill it from round about."""
+    pond = (mapped == UNMAPPED) & (colour_class(rgb) == WATER)
+    if not pond.any():
+        return rgb
+    pond = gaussian_filter(pond.astype(np.float32), 2) > .12
+    dry = (~pond).astype(np.float32)
+    fill = np.stack([gaussian_filter(rgb[..., c]*dry, 9) for c in range(3)], axis=-1)/np.maximum(gaussian_filter(dry, 9), .02)[..., None]
+    weight = gaussian_filter(pond.astype(np.float32), 1)[..., None]
+    return rgb*(1-weight)+fill*weight
 
 
 def normals(z, pitch):
@@ -45,7 +85,7 @@ def normals(z, pitch):
     return np.stack((-east*inv, south*inv, inv), axis=-1)
 
 
-def bake(rgb, ai, ids, mapped, seed):
+def bake(rgb, ai, ids, mapped, seed, palette=BASE):
     # Reject low-frequency brightness and high-contrast silhouettes. Never use
     # the absolute grayscale level of a roof, shadow or tree as elevation.
     residual = ai - gaussian_filter(ai, 1.5*SCALE)
@@ -56,19 +96,18 @@ def bake(rgb, ai, ids, mapped, seed):
     z = AMPLITUDE[ids] * np.tanh(detail + residual*.065)
     rough = np.clip(ROUGH[ids] + .04*detail + .002*residual, .05, .98)
     rough[ids == 0] = ROUGH[0]
-    # Constrain mapped hardstands and works to their material palette.
-    strength = np.array([.65,.24,.57,.63,.60],np.float32)[ids]*mapped
-    base = BASE[ids]
-    delta = rgb - base
-    weight = np.maximum(strength, mapped * np.clip((np.max(abs(delta),axis=2)-58)/60,0,.96))
-    color = rgb - delta*weight[:,:,None]
-    color += ((detail*5 + residual*.65)*(ids != 0))[:,:,None]
-    return np.clip(color,0,255).astype(np.uint8), rough, z
+    # Pull mapped surfaces towards their own colour, strongly only where the model drew something else.
+    strength = np.array([.85, .15, .35, .3, .3], np.float32)[ids]*mapped
+    delta = rgb - palette[ids].astype(np.float32)
+    weight = np.maximum(strength, mapped * np.clip((np.max(abs(delta), axis=2)-58)/60, 0, .96))
+    color = rgb - delta*weight[:, :, None]
+    color += ((detail*5 + residual*.65)*(ids != 0))[:, :, None]
+    return np.clip(color, 0, 255).astype(np.uint8), rough, z
 
 
 def render(rgb, normal, rough):
     # Overhead orthographic preview. GGX highlights and diffuse skylight.
-    x,y,z = normal.transpose(2,0,1)
+    x, y, z = normal.transpose(2, 0, 1)
     nl = np.clip(-.8*x + .48*y + .36*z, 0, 1)
     nh = np.clip((nl + z) / np.sqrt(2.72), 0, 1)
     a2 = rough**4
@@ -76,51 +115,67 @@ def render(rgb, normal, rough):
     k = (rough+1)**2/8
     spec = .04*d*nl / (4*(nl*(1-k)+k)*(z*(1-k)+k))
     linear = (rgb.astype(np.float32)/255)**2.2
-    lit = linear*(.28+1.8*nl[:,:,None]) + 1.8*spec[:,:,None]
-    return (255*np.clip(lit,0,1)**(1/2.2)).astype(np.uint8)
+    lit = linear*(.28+1.8*nl[:, :, None]) + 1.8*spec[:, :, None]
+    return (255*np.clip(lit, 0, 1)**(1/2.2)).astype(np.uint8)
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--root', type=Path, default=Path('D:/KSAData/sitegen'))
-    parser.add_argument('--seed', type=int, default=45)
+    parser = arguments(argparse.ArgumentParser(description=__doc__))
+    parser.add_argument('--seed', type=int)
     args = parser.parse_args()
-    folder = args.root/'lc39a'
-    dest = folder/f'pbr-{args.seed}'
+    site = Site(args.site, args.root)
+    seed = args.seed if args.seed is not None else site.config['seed']
+    folder = site.folder
+    dest = folder/f'pbr-{seed}'
     dest.mkdir(exist_ok=True)
-    side = SIZE*SCALE
+    side = site.size*SCALE
     inputs = {}
+
     def read(name, mode):
-        path = folder/f'{name}-{args.seed}.png'
+        path = folder/f'{name}.png'
         inputs[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
         with Image.open(path) as image:
-            if image.size != (SIZE,SIZE):
-                raise ValueError('Expected full facility frame')
-            return np.asarray(image.convert(mode).resize((side,side),Image.Resampling.BICUBIC), np.float32)
+            if image.size != (site.size, site.size):
+                raise ValueError(f'{name}: expected the full frame')
+            return np.asarray(image.convert(mode))
+
+    def enlarge(pixels, how=Image.Resampling.BICUBIC):
+        return np.asarray(Image.fromarray(pixels).resize((side, side), how))
 
     meta = json.loads((folder/'facility.json').read_bytes())
-    raw = (folder/'map.json').read_bytes()
-    if hashlib.sha256(raw).hexdigest() != meta['osmSHA256']:
+    site.map
+    if site.map_sha256 != meta['osmSHA256']:
         raise ValueError('Map extract changed since guide generation')
-    rgb = read('facility','RGB')
-    ids, mapped = classes(json.loads(raw), rgb)
-    albedo, rough, height = bake(rgb,read('relief','L'),ids,mapped,args.seed)
+    mapped = read('classes', 'L')
+    cover = read('coverage', 'L')/255.
+    rgb = only_mapped_water(read(f'facility-{seed}', 'RGB').astype(np.float32), mapped)
+    ids, known = classes(mapped, rgb)
+    rgb, palette = match(rgb, ids, known, read('streamed', 'RGB'), read('changed', 'L') > 0, cover)
+    big_ids = enlarge(ids, Image.Resampling.NEAREST)
+    big_known = enlarge(known.astype(np.uint8), Image.Resampling.NEAREST) > 0
+    # The border belongs to the streamed photo's broad tones, not to one colour a surface.
+    big_known = big_known & ((big_ids == WATER) | (enlarge((distance_transform_edt(cover > 0) > BORDER_M).astype(np.uint8), Image.Resampling.NEAREST) > 0))
+    albedo, rough, height = bake(enlarge(rgb.astype(np.uint8)).astype(np.float32), enlarge(read(f'relief-{seed}', 'L')).astype(np.float32),
+                                 big_ids, big_known, seed, palette)
     n = normals(height, 1/SCALE)
-    n[ids == 0] = (0,0,1)  # Prevent bank slopes bleeding into water normals.
+    n[big_ids == 0] = (0, 0, 1)  # Prevent bank slopes bleeding into water normals.
     images = dict(albedo=albedo, roughness=np.rint(255*rough).astype(np.uint8),
                   normal=np.rint(127.5*(n+1)).astype(np.uint8),
-                  displacement=np.rint(height/LIMIT*32767+32768).astype(np.uint16))
+                  displacement=np.rint(height/LIMIT*32767+32768).astype(np.uint16),
+                  coverage=np.rint(zoom(cover, SCALE, order=1, grid_mode=True, mode='nearest')*255).clip(0, 255).astype(np.uint8))
     for name, pixels in images.items():
         Image.fromarray(pixels).save(dest/(name+'.png'), compress_level=2)
-    lit = Image.fromarray(render(albedo,n,rough))
-    lit.resize((1024,1024),Image.Resampling.LANCZOS).save(dest/'lit.png')
-    lit.crop((1760,2240,2784,3264)).save(dest/'approach.png')
-    meta.update(inputs=inputs, pixelsPerMetre=SCALE, launchPixel=[v*SCALE for v in meta['launchPixel']],
+    Image.fromarray(render(albedo, n, rough)).resize((1024, 1024), Image.Resampling.LANCZOS).save(dest/'lit.png')
+    # What the game draws seen from above: the plate over the streamed photo.
+    small = np.asarray(Image.fromarray(albedo).resize((site.size, site.size), Image.Resampling.BOX), np.float32)
+    ground = np.asarray(Image.open(folder/'streamed.png').convert('RGB'), np.float32)
+    Image.fromarray((small*cover[..., None]+ground*(1-cover[..., None])).astype(np.uint8)).save(dest/'blend.png')
+    meta.update(inputs=inputs, pixelsPerMetre=SCALE, seed=seed, palette=palette.tolist(),
                 albedo='sRGB', normal='linear tangent XYZ, +X east, +Y north, +Z up',
-                roughness='linear perceptual roughness', metallic=0, seed=args.seed,
+                roughness='linear perceptual roughness', metallic=0, coverage='0 = the streamed ground, 1 = the plate',
                 displacement='cosmetic metres = (uint16 - 32768) * 0.05 / 32767')
-    (dest/'material.json').write_text(json.dumps(meta,indent=2)+'\n',encoding='utf-8')
-    print(dest)
+    (dest/'material.json').write_text(json.dumps(meta, indent=2)+'\n', encoding='utf-8')
+    print(dest, palette.round().tolist())
 
 
 if __name__ == '__main__':

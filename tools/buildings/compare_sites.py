@@ -48,7 +48,7 @@ def compare(original, prepared, raw, width=800):
     cape = before[0][0]["set"] == "lc39a"
     views = ([
         View("Integration hangar", (116, -558, 142), (6, -465, 9), 54),
-        View("Integration tower", (557, -237, 285), (305, 6, 61), 52),
+        View("East pad", (557, -237, 285), (305, 6, 61), 52),
         View("Western tank farm", (-295, 149, 105), (-387, 224, 7), 53)
     ] if cape else [
         View("Mega Bay", (-3610, -1105, 128), (-3405, -1040, 48), 55),

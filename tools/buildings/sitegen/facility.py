@@ -1,100 +1,238 @@
-"""Build a metre-grid reference for the entire LC-39A compound and southern hangar."""
+"""Make the guides of one site's ground plate: the photo, finished and in the streamed imagery's colours, and the map's surfaces.
+
+Writes to sitegen/<site>: facility-photo.png and facility-plan.png (what the model sees), classes.png (one surface per pixel,
+255 = not mapped), changed.png (the finished works), coverage.png (where the plate replaces the streamed ground) and facility.json.
+"""
 import argparse
 import hashlib
-from urllib.request import urlopen
 import json
 from pathlib import Path
+import struct
+import sys
 
 import numpy as np
-from PIL import Image, ImageDraw
-import rasterio
-from rasterio.warp import reproject, Resampling
-from rasterio.transform import from_bounds
+from PIL import Image
+from scipy import ndimage as ndi
+from shapely.ops import unary_union
 
 if __package__:
-    from .guides import ORIGIN, en
+    from .launchsite import Site, arguments, save
 else:
-    from guides import ORIGIN, en
+    from launchsite import Site, arguments, save
 
-NAIP = 'fl_m_2808028_nw_17_030_20250730'
-URL = ('https://planetarycomputer.microsoft.com/api/data/v1/item/bbox/'
-       '-80.60937,28.60312,-80.59888,28.61233/3584x3584.tif?collection=naip&item='
-       + NAIP + '&assets=image&bidx=1&bidx=2&bidx=3')
-SIZE = 1024
-BOUNDS = (-512, -576, 512, 448)
+WATER, GREEN, GRAVEL, CONCRETE, ASPHALT, UNMAPPED = 0, 1, 2, 3, 4, 255
+PALETTE = np.array([[49, 89, 99], [125, 153, 87], [196, 192, 180], [200, 198, 188], [153, 152, 142]], np.uint8)
+ROADS = {'footway': 2, 'track': 4, 'unclassified': 9}
+FEATHER_M = 14
 
 
-def point(east, north, scale=1):
-    return round((east - BOUNDS[0])*scale), round((BOUNDS[3] - north)*scale)
-
-
-def plan(extract, satellite):
-    scale = satellite.width / SIZE
-    nodes = {n['id']: point(*en(n), scale) for n in extract['elements'] if n['type'] == 'node'}
-    ways = {w['id']: w for w in extract['elements'] if w['type'] == 'way'}
-    # Limit clipped bright concrete and deep scrub shadows in the colour reference.
-    base = satellite.convert('RGB').point(lambda v: 36 + .68*v)
-    draw = ImageDraw.Draw(base)
+def surfaces(site):
+    """The mapped surface of every pixel. A finished area is grass with paving only round what stands in it."""
+    ids = np.full((site.size, site.size), UNMAPPED, np.uint8)
+    works = site.config.get('finishedWays', {})
+    compound = unary_union([site.polygon(way) for way in site.config['compoundWays']])
+    finished = site.ways('finishedWays').buffer(works.get('marginM', 0)).intersection(compound)
+    removed = set(site.config.get('removedWays', {}).get('ways', []))
+    inside = site.mask(finished)
     layers = [[] for _ in range(6)]
-    for w in ways.values():
-        t = w.get('tags', {})
-        pts = [nodes[j] for j in w['nodes']]
-        if t.get('landuse') == 'construction':
-            # Apply before mapped drainage, grass, roads and foundation polygons.
-            if pts[0] == pts[-1]:
-                draw.polygon(pts, fill='#c6bba5')
-        if t.get('natural') in ('water','wetland','wood','scrub'):
-            color = {'water':'#315963','wetland':'#59653f'}.get(t['natural'], '#455635')
-            layers[0].append((pts, color, 0))
-        if t.get('landuse') == 'grass':
-            layers[1].append((pts, '#7d9957', 0))
-        if t.get('aeroway') == 'apron':
-            layers[2].append((pts, '#bab6ab', 0))
-        if 'highway' in t:
-            width = {'footway':2, 'track':4, 'unclassified':9}.get(t['highway'], 6)
-            layers[3].append((pts, '#99988e', width))
-        if 'railway' in t or t.get('barrier') == 'retaining_wall':
-            layers[4].append((pts, '#746e63', 1))
-        if t.get('aeroway') == 'flame_trench':
-            layers[4].append((pts, '#98928a', 0 if pts[0] == pts[-1] else 10))
-        if 'building' in t or t.get('man_made') in ('storage_tank','tower'):
-            layers[5].append((pts, '#c8c6bc', 0))
-    for layer in layers:
-        for pts, color, width in layer:
-            if width:
-                draw.line(pts, fill=color, width=round(width*scale), joint='curve')
-            elif pts[0] == pts[-1] and len(pts) >= 4:
-                draw.polygon(pts, fill=color)
-    return base
+    stands, pipes = [], []
+    for way, (tags, points) in site.map.items():
+        poly = site.polygon(way)
+        near = not finished.is_empty and len(points) and unary_union([site.line(way, 1)]).intersects(finished) if len(points) > 1 else False
+        if tags.get('landuse') == 'grass' and poly:
+            layers[0].append((poly, GREEN))
+        if tags.get('aeroway') == 'apron' and poly:
+            layers[2].append((poly, CONCRETE))
+        if 'highway' in tags and len(points) > 1:
+            layers[3].append((site.line(way, ROADS.get(tags['highway'], 6)), ASPHALT))
+        if ('railway' in tags or tags.get('barrier') == 'retaining_wall') and len(points) > 1:
+            layers[4].append((site.line(way, 1), ASPHALT))
+        if tags.get('aeroway') == 'flame_trench' and len(points) > 1:
+            layers[4].append((poly or site.line(way, 10), CONCRETE))
+            if near:
+                stands.append(poly.buffer(22))
+        if poly and ('building' in tags or tags.get('man_made') in ('storage_tank', 'tower')) and way not in removed:
+            layers[5].append((poly, CONCRETE))
+            if near:
+                stands.append(poly.buffer(7))
+        if near and tags.get('man_made') == 'pipeline' and tags.get('location') != 'underground':
+            pipes.append(site.line(way, 5))
+    # Tanks in a row share one pad.
+    pads = unary_union(stands).buffer(7).buffer(-7) if stands else None
+    for shape, kind in layers[0]:
+        ids[site.mask(shape)] = kind
+    grass = ids == GREEN
+    ids[inside] = GREEN
+    if pads is not None:
+        ids[site.mask(pads) & inside & ~grass] = CONCRETE
+    ids[site.mask(unary_union(pipes)) & inside & (ids == GREEN)] = CONCRETE
+    for layer in layers[2:]:
+        for shape, kind in layer:
+            ids[site.mask(shape)] = kind
+    ids[site.mask(site.ways('basins'))] = WATER
+    return ids, inside
+
+
+def colour_class(rgb):
+    """What an unmapped pixel looks like."""
+    r, g, b = np.moveaxis(rgb.astype(np.float32), -1, 0)
+    ids = np.full(r.shape, CONCRETE, np.uint8)
+    ids[(g > b+5) & (g > r-5)] = GREEN
+    ids[(r > b+18) & (r > g)] = GRAVEL
+    ids[(b > r+8) & (r < 90)] = WATER
+    return ids
+
+
+def quilt(source, usable, shape, rng, size=56, lap=20):
+    """Random patches of the usable part of a photo, feathered over each other."""
+    share = ndi.uniform_filter(usable.astype(np.float32), size)
+    half = size//2
+    share[:half] = share[-half:] = 0
+    share[:, :half] = share[:, -half:] = 0
+    spots = np.argwhere(share >= min(.97, share.max()-.01))
+    if not len(spots) or share.max() < .6:
+        raise ValueError('The reference photo has too little of one surface')
+    ramp = np.minimum(1, (np.minimum(np.arange(size), np.arange(size)[::-1])+1)/lap)
+    window = np.outer(ramp, ramp)[..., None]
+    total, weight = np.zeros((*shape, 3), np.float32), np.zeros((*shape, 1), np.float32)
+    step = size-lap
+    for y in range(-lap, shape[0], step):
+        for x in range(-lap, shape[1], step):
+            cy, cx = spots[rng.integers(len(spots))]
+            patch = source[cy-half:cy-half+size, cx-half:cx-half+size].astype(np.float32)
+            patch = np.rot90(patch, rng.integers(4))
+            y0, x0 = max(y, 0), max(x, 0)
+            y1, x1 = min(y+size, shape[0]), min(x+size, shape[1])
+            if y1 <= y0 or x1 <= x0:
+                continue
+            cut = np.s_[y0-y:y1-y, x0-x:x1-x]
+            total[y0:y1, x0:x1] += patch[cut]*window[cut]
+            weight[y0:y1, x0:x1] += window[cut]
+    return total/np.maximum(weight, 1e-6)
+
+
+def laydown(photo, ids):
+    """Ground mapped as grass that the photo shows covered in stone for the works."""
+    bare = (ids == GREEN) & (colour_class(photo) != GREEN) & (photo.mean(axis=2) > 165)
+    labels, count = ndi.label(ndi.binary_opening(ndi.binary_closing(bare, iterations=3), iterations=6))
+    large = np.flatnonzero(np.bincount(labels.ravel(), minlength=count+1)[1:] > 1500)+1
+    return ndi.binary_dilation(np.isin(labels, large), iterations=8) & (ids == GREEN)
+
+
+def finish(photo, reference, ids, inside, colours, seed):
+    """Take the works out of the photo: the same surfaces of a finished pad in their place, in the photo's own colours."""
+    rng = np.random.default_rng(seed)
+    r = reference.astype(np.float32)
+    luma = r.mean(axis=2)
+    flat = ndi.gaussian_filter(np.abs(luma-ndi.gaussian_filter(luma, 2)), 3) < 3.2
+    green = (r[..., 1] > r[..., 2]+14) & (luma < 165) & flat
+    paved = (np.ptp(r, axis=2) < 34) & (luma > 165) & flat
+    grass, paving = (quilt(r, m, ids.shape, rng) for m in (green, paved))
+    out = photo.astype(np.float32).copy()
+    grass += np.array(colours['green']['streamed'])-np.median(grass.reshape(-1, 3), axis=0)
+    paving += np.array(colours['paved']['streamed'])-np.median(paving.reshape(-1, 3), axis=0)
+    fill = np.where((ids == GREEN)[..., None], grass, paving)
+    fill[ids == ASPHALT] *= .86
+    soft = ndi.gaussian_filter(fill, (.7, .7, 0))
+    edge = np.clip(ndi.distance_transform_edt(inside)/5, 0, 1)[..., None]
+    return np.where(inside[..., None], out*(1-edge)+soft*edge, out).clip(0, 255).astype(np.uint8)
+
+
+def streamed(site, pages):
+    """The imagery the game streams here, from a page cache it made. Only reads. Kept as streamed.png."""
+    path = site.folder/'streamed.png'
+    if pages is None:
+        if not path.exists():
+            raise SystemExit(f'{path} is missing: give --pages <a cache folder of a flight at the site>')
+        return np.asarray(Image.open(path).convert('RGB'))
+    here = Path(__file__).resolve()
+    sys.path[:0] = [str(here.parents[1]), str(here.parents[2]/'baker')]
+    from esbaker import cubemap, pack
+    from esbuildings.geo import TangentFrame
+    east, north = site.grid()
+    face, u, v = cubemap.latlon_to_face_uv(*TangentFrame(site.lat, site.lon).unproject_en(east, north))
+    face = int(np.ravel(face)[0])
+    out, have = np.zeros((*east.shape, 3), np.uint8), np.zeros(east.shape, bool)
+    for level in range(13, 18):
+        x, y = u*(1 << level), v*(1 << level)
+        tx, ty = x.astype(int), y.astype(int)
+        for a in np.unique(tx):
+            for b in np.unique(ty):
+                file = Path(pages)/f'pages/ondemand_aerial/f{face}/L{level}/{b}/{a}.espg'
+                if not file.exists():
+                    continue
+                raw = file.read_bytes()
+                page = pack.decode_page(raw[28:], struct.unpack('<H', raw[6:8])[0])
+                m = (tx == a) & (ty == b)
+                texel = page[((y[m]-b)*240+8).astype(int).clip(0, 255), ((x[m]-a)*240+8).astype(int).clip(0, 255)]
+                solid = texel[:, 3] > 250
+                at = np.flatnonzero(m)[solid]
+                out.reshape(-1, 3)[at] = texel[solid, :3]
+                have.reshape(-1)[at] = True
+    if have.mean() < .99:
+        raise SystemExit(f'{pages} holds imagery for only {have.mean():.0%} of the plate')
+    save(path, out)
+    return out
+
+
+def tone(photo, target, ids, changed):
+    """Bring each kind of surface to the colours it has in the target, measured where both photos show the same kind."""
+    source, goal = photo.astype(np.float32), target.astype(np.float32)
+    kind = np.where(ids == UNMAPPED, colour_class(photo), ids)
+    green = {True: kind == GREEN, False: kind != GREEN}
+    result, total = np.zeros_like(source), np.zeros(kind.shape, np.float32)
+    report = {}
+    for is_green, mask in green.items():
+        luma = goal.mean(axis=2)
+        same = mask & ~changed & ((luma < 120) if is_green else (luma > 105)) & (kind != WATER)
+        if same.sum() < 2000:
+            raise ValueError('Too little unchanged ground to match colours on')
+        a, b = source[same], goal[same]
+        ma, mb = np.median(a, axis=0), np.median(b, axis=0)
+        spread = np.clip(b.std(axis=0)/np.maximum(a.std(axis=0), 1), .7, 1.15)
+        weight = ndi.gaussian_filter(mask.astype(np.float32), 1.5)
+        result += (mb+(source-ma)*spread)*weight[..., None]
+        total += weight
+        report['green' if is_green else 'paved'] = dict(photo=ma.tolist(), streamed=mb.tolist())
+    return (result/np.maximum(total, 1e-6)[..., None]).clip(0, 255).astype(np.uint8), report
+
+
+def coverage(site, ids):
+    """1 where the plate is the ground: inside the compound, off woods and wetland, fading out over its border."""
+    wild = [site.polygon(way) for way, (tags, _) in site.map.items() if tags.get('natural') in ('wood', 'scrub', 'wetland')]
+    area = unary_union([site.polygon(way) for way in site.config['compoundWays']])
+    inside = site.mask(area) & ~site.mask(unary_union([p for p in wild if p]))
+    t = np.clip(ndi.distance_transform_edt(np.pad(inside, 1))[1:-1, 1:-1]/FEATHER_M, 0, 1)
+    return t*t*(3-2*t)
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--root', type=Path, default=Path('D:/KSAData/sitegen'))
-    folder = parser.parse_args().root / 'lc39a'
-    extract = json.loads((folder/'map.json').read_bytes())
-    src = json.loads((folder/'sources.json').read_bytes())
-    lon, lat = ORIGIN
-    crs = f'+proj=eqc +lat_ts={lat} +lon_0={lon} +lat_0={lat} +R=6371000 +units=m'
-    rgb = np.zeros((3,SIZE,SIZE), dtype=np.uint8)
-    photo = folder/'naip-20250730.tif'
-    # The imagery service caps this request at 2048 pixels.
-    if not photo.exists():
-        with urlopen(URL, timeout=120) as response:
-            photo.write_bytes(response.read())
-    with rasterio.open(photo) as ds:
-        reproject(rasterio.band(ds, [1,2,3]), rgb, dst_crs=crs,
-                  dst_transform=from_bounds(*BOUNDS, SIZE, SIZE), resampling=Resampling.bilinear)
-    satellite = Image.fromarray(rgb.transpose(1,2,0))
-    satellite.save(folder/'facility-naip.png')
-    plan(extract, satellite).save(folder/'facility-plan.png')
-    for key in ('satellite', 'scene', 'aerial'):
-        src.pop(key, None)
-    src.update(aerial='USDA NAIP 2025-07-30', item=NAIP, url=URL,
-               sha256=hashlib.sha256(photo.read_bytes()).hexdigest(), boundsENMetres=BOUNDS, pixelsPerMetre=1, launchPixel=point(0,0),
-               design='Inferred surface colours and road widths. Building polygons denote ground pads.',
-               facilityWay=1316188252)
-    (folder/'facility.json').write_text(json.dumps(src, indent=2)+'\n', encoding='utf-8')
+    parser = arguments(argparse.ArgumentParser(description=__doc__))
+    parser.add_argument('--pages', type=Path, help='page cache to read the streamed imagery from (first run)')
+    args = parser.parse_args()
+    site = Site(args.site, args.root)
+    ids, inside = surfaces(site)
+    photo = site.aerial()
+    target = streamed(site, args.pages)
+    inside |= laydown(photo, ids)
+    photo, report = tone(photo, target, ids, inside)
+    photo = finish(photo, site.reference(), ids, inside, report, site.config['seed'])
+    mapped = ids != UNMAPPED
+    plan = (36+.68*photo).astype(np.uint8)
+    plan[mapped] = PALETTE[ids[mapped]]
+    cover = coverage(site, ids)
+    save(site.folder/'facility-photo.png', photo)
+    save(site.folder/'facility-plan.png', plan)
+    save(site.folder/'classes.png', ids)
+    save(site.folder/'changed.png', inside.astype(np.uint8)*255)
+    save(site.folder/'coverage.png', np.rint(cover*255).astype(np.uint8))
+    files = [site.config['photo']['file'], 'reference.tif', 'streamed.png']
+    meta = dict(site=site.name, title=site.config['title'], marker=site.config['marker'], boundsENMetres=site.bounds, pixelsPerMetre=1,
+                photo=site.config['photo'], reference=site.config['reference'], layout='OpenStreetMap contributors (ODbL)',
+                osmSHA256=site.map_sha256, sha256={f: hashlib.sha256((site.folder/f).read_bytes()).hexdigest() for f in files},
+                colours=report, finished=site.config.get('finishedWays'), removed=site.config.get('removedWays'))
+    (site.folder/'facility.json').write_text(json.dumps(meta, indent=2)+'\n', encoding='utf-8')
+    print(site.folder, report)
 
 
 if __name__ == '__main__':

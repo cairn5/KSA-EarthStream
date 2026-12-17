@@ -1,0 +1,22 @@
+{
+  "name": "lc39a",
+  "title": "LC-39A",
+  "marker": {"lat": 28.60829876577433, "lon": -80.60412690984597},
+  "boundsENMetres": [-512, -576, 512, 448],
+  "osmBox": [-80.612, 28.600, -80.596, 28.615],
+  "compoundWays": [1218906881],
+  "photo": {"item": "fl_m_2808028_nw_17_030_20250730", "date": "2025-07-30", "file": "naip-20250730.tif"},
+  "reference": {"title": "LC-39B", "lat": 28.62716, "lon": -80.62085, "sizeM": 512, "item": "fl_m_2808020_sw_17_030_20250730", "date": "2025-07-30"},
+  "finishedWays": {
+    "ways": [1218943724, 1293327549, 1293327562, 1496277668, 1074042268],
+    "marginM": 16,
+    "why": "Under construction in the 2025 aerial. Drawn finished: what OpenStreetMap maps there, on ground like LC-39B's."
+  },
+  "removedWays": {
+    "ways": [569088673, 1445875979, 1445875980, 1445875981],
+    "why": "The launch towers and the shelter round the foot of one. The vehicle brings its own tower."
+  },
+  "basins": {"ways": [1419081361, 1496277673, 1496277674, 1218902741, 550491807, 550491808], "floorM": -1.5, "bankM": 6},
+  "lidar": {"ept": "raw/lc39a/ept", "url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/FL_Peninsular_FDEM_Brevard_2018/", "depth": 10, "marginM": 1000, "dem": "raw/lc39a/dem/ground.tif"},
+  "seed": 48
+}

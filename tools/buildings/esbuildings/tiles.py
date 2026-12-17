@@ -65,9 +65,6 @@ def building_mesh(spec: BuildingSpec, geom_tile, z_base: float, z_found: float, 
     if spec.kind == "tower":
         industrial.tower(mb, geom_tile, z_found, z_bottom, z_top, lod.lod > 0)
         return mb, "tower"
-    if spec.kind == "rack":
-        industrial.pipe_rack(mb, geom_tile, z_found, z_top, lod.lod > 0)
-        return mb, "rack"
     if spec.kind == "hangar" and lod.lod == 0 and geom_tile.area > .92 * geom_tile.minimum_rotated_rectangle.area:
         industrial.hangar_door(mb, geom_tile, z_bottom, z_top)
     if spec.kind == "vtank":
@@ -171,14 +168,20 @@ def build_tile(specs: list[BuildingSpec], site: TangentFrame, tile: TangentFrame
     merged = MeshBuilder()
     count = 0
     for spec in specs:
-        if spec.area_m2 < lod.min_area_m2 and spec.height < lod.min_height_m:
+        if spec.path is None and spec.area_m2 < lod.min_area_m2 and spec.height < lod.min_height_m:
             continue
         geom = to_tile(spec.outline_site, site, tile)
         if not polygons_of(geom):
             continue
         z_base, dip = base_height(spec, ground_ref, ground_mode)
         z_found = z_base - FOUNDATION_DEPTH_M - dip
-        mb, shape = building_mesh(spec, geom, z_base, z_found, lod)
+        if spec.path is not None:
+            lat, lon = site.unproject_en(spec.path[:, 0], spec.path[:, 1])
+            line = np.column_stack([*tile.project_en(lat, lon), spec.path[:, 2:]-spec.ground_navd88+z_base])
+            mb, shape = MeshBuilder(), "rack"
+            industrial.pipe_run(mb, line, lod.lod > 0, spec.tags.get("substance") == "water")
+        else:
+            mb, shape = building_mesh(spec, geom, z_base, z_found, lod)
         if shapes_out is not None and lod.lod == 0:
             shapes_out[spec.key] = shape
         merged.extend(mb)

@@ -160,8 +160,8 @@ def collect(args) -> Collected:
 
     footprints, osm_stats = osm.footprints()
     if args.site == "lc39a":
-        from esbuildings.industrial import pipe_footprints
-        footprints.extend(pipe_footprints(osm, site))
+        from esbuildings import industrial as industrial_shapes
+        footprints.extend(industrial_shapes.pipe_footprints(osm, site))
     report = {"builderVersion": BUILDER_VERSION, "built": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
               "inputs": {"osm": str(args.osm), "mshTiles": len(msh_set.tiles), "demTiles": len(dem_set.tiles),
                          "exclusions": str(args.exclusions)},
@@ -186,6 +186,9 @@ def collect(args) -> Collected:
     msh, dem, msh_mode = load_lidar(msh_set, dem_set, kept, site)
     report["inputs"]["mshMode"] = msh_mode
 
+    pipes = {}
+    if args.site == "lc39a":
+        pipes = industrial_shapes.pipe_paths(osm, site, lambda lat, lon: dem.sample_lonlat(lon, lat))
     industrial = osm.landuse_polygons({"industrial", "construction", "railway", "military"})
     specs: list[BuildingSpec] = []
     for fp in kept:
@@ -198,6 +201,10 @@ def collect(args) -> Collected:
                 spec.kind = "tower"
             elif fp.tags.get("man_made") == "pipeline":
                 spec.kind = "rack"
+                spec.path = pipes.get((fp.osm_id, fp.osm_type))
+                if spec.path is None:
+                    continue
+                spec.ground_navd88 = spec.ground_min_navd88 = float(spec.path[industrial_shapes.pipe_anchor(spec.path), 3])
             elif spec.building == "hangar":
                 spec.kind = "hangar"
                 if fp.key == "way/475501780":
