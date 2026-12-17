@@ -6,6 +6,7 @@ using EarthStream.Config;
 using EarthStream.Gpu;
 using EarthStream.Gui;
 using EarthStream.Heights;
+using EarthStream.OnDemand;
 using EarthStream.Params;
 using EarthStream.Prediction;
 using EarthStream.Shader;
@@ -63,7 +64,7 @@ public sealed class EarthStreamMod
             : new EarthStreamConfig();
         foreach (string w in warnings)
             Log.Warning("Config: " + w);
-        EarthStreamConfig config = parsed.Effective();
+        EarthStreamConfig config = OnDemandRuntime.WithUserSettings(parsed.Effective());
         if (config.SafeMode)
             Log.Info("safeMode = true: only the Planet.frag swap is installed, with the debug overlays and the anchored checker; "
                      + "no imagery streaming. Set safeMode = false in mod.toml once this launch looks right.");
@@ -74,6 +75,7 @@ public sealed class EarthStreamMod
         ParamsChannel.DebugMode = config.DebugMode;
         ParamsChannel.DebugOpacity = config.DebugOpacity;
         DebugWindow.Configure(config.ShowWindow, config.WindowHotkey);
+        ModsMenu.Install();
         FrameProbe.Enabled = config.FrameProbe;
         FrameProbe.LogPauses = config.PredictTelemetry;
         GcPacer.Start(config.SafeMode ? 0 : config.GcPaceMs);
@@ -360,6 +362,7 @@ public sealed class EarthStreamMod
         try
         {
             _harmony?.UnpatchAll(HarmonyId);
+            ModsMenu.Shutdown();
         }
         catch (Exception ex)
         {

@@ -64,6 +64,40 @@ internal static class OnDemandRuntime
 
     public static OnDemandCache? Cache => _cache;
 
+    /// <summary>Where the player's cache sizes are kept (next to the cache lock), for a config.</summary>
+    public static string UserSettingsPath(EarthStreamConfig config) => Path.Combine(config.CacheRootPath, UserCacheSettings.FileName);
+
+    /// <summary>mod.toml's config with the player's saved cache sizes laid over it.</summary>
+    public static EarthStreamConfig WithUserSettings(EarthStreamConfig config)
+    {
+        UserCacheSettings user = UserCacheSettings.Load(UserSettingsPath(config));
+        return config with
+        {
+            CacheMaxGB = user.CacheMaxGB ?? config.CacheMaxGB,
+            BlockCacheMaxGB = user.BlockCacheMaxGB ?? config.BlockCacheMaxGB,
+        };
+    }
+
+    /// <summary>
+    /// The player's new cache sizes: the page cap applies now (the cache evicts down to it), the block cap when the game
+    /// next starts. Saved to the user settings file; false if it could not be saved (the page cap still applies this session).
+    /// </summary>
+    public static bool SetCacheLimits(double pageGB, double blockGB)
+    {
+        pageGB = UserCacheSettings.ClampPage(pageGB);
+        blockGB = UserCacheSettings.ClampBlock(blockGB);
+        EarthStreamConfig config = _config;
+        try
+        {
+            _cache?.Pages.SetCapBytes((long)(pageGB * 1024 * 1024 * 1024));
+        }
+        catch (Exception ex)
+        {
+            Log.Warning($"Cache size: could not apply {pageGB:0.#} GB now: {ex.Message}");
+        }
+        return new UserCacheSettings(pageGB, blockGB).TrySave(UserSettingsPath(config));
+    }
+
     /// <summary>The settings the tier started with (null before <see cref="Start"/>).</summary>
     public static EarthStreamConfig? Config => _config;
     public static BakeScheduler? Scheduler => _scheduler;

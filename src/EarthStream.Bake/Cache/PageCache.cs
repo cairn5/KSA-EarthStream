@@ -82,7 +82,7 @@ public sealed partial class PageCache
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capBytes);
         Root = Path.GetFullPath(root);
         Directory = Path.Combine(Root, "pages");
-        CapBytes = capBytes;
+        _capBytes = capBytes;
         System.IO.Directory.CreateDirectory(Directory);
         Scan();
     }
@@ -92,7 +92,21 @@ public sealed partial class PageCache
     /// <summary>The <c>pages</c> folder.</summary>
     public string Directory { get; }
 
-    public long CapBytes { get; }
+    private long _capBytes;
+
+    /// <summary>The byte cap; <see cref="SetCapBytes"/> changes it while running.</summary>
+    public long CapBytes { get { lock (_gate) return _capBytes; } }
+
+    /// <summary>Changes the byte cap and evicts down to it at once (least recently used first).</summary>
+    public void SetCapBytes(long capBytes)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capBytes);
+        lock (_gate)
+        {
+            _capBytes = capBytes;
+            EvictLocked();
+        }
+    }
 
     /// <summary>Pages at this level and coarser are the last to go when the cache is full.</summary>
     public const int FloorLevel = 6;
@@ -496,7 +510,7 @@ public sealed partial class PageCache
         // else has been made yet. Only when nothing finer is left does it go.
         var last = _lru.Last;
         bool floorToo = false;
-        while (_total > CapBytes)
+        while (_total > _capBytes)
         {
             if (last == null)
             {

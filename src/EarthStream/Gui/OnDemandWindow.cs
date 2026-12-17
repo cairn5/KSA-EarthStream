@@ -4,6 +4,7 @@ using EarthStream.Bake.Cache;
 using EarthStream.Bake.Layers;
 using EarthStream.Bake.Schedule;
 using EarthStream.Clutter;
+using EarthStream.Core;
 using EarthStream.Gpu;
 using EarthStream.OnDemand;
 
@@ -104,6 +105,7 @@ internal static class OnDemandWindow
         if (ImGui.Checkbox("Offline (cached pages only, no network)", ref offline))
             OnDemandRuntime.Offline = offline;
         DrawNumbers("");
+        DrawCacheSize();
 
         if (OnDemandRuntime.Deleting is { } deleting)
         {
@@ -146,6 +148,43 @@ internal static class OnDemandWindow
             ImGui.Text(veg);
         foreach (string line in Night.NightRuntime.Attributions)
             ImGui.Text(line);
+    }
+
+    private static float _pageGB = -1, _blockGB = -1;
+    private static bool _sizeSaved = true;
+    private static bool _sizeEdited;
+
+    /// <summary>Cache section: the most disk for baked pages (applies at once) and for source blocks (next start). Saved when a slider is let go.</summary>
+    private static void DrawCacheSize()
+    {
+        EarthStream.Config.EarthStreamConfig? config = OnDemandRuntime.Config;
+        if (config == null)
+            return;
+        if (_pageGB < 0)
+        {
+            _pageGB = (float)UserCacheSettings.ClampPage(config.CacheMaxGB);
+            _blockGB = (float)UserCacheSettings.ClampBlock(config.BlockCacheMaxGB);
+        }
+        ImGui.Separator();
+        ImGui.Text("Cache");
+        ImGui.SetNextItemWidth(220f);
+        _sizeEdited |= ImGui.SliderFloat("Baked pages, most disk (GB)##cachePages", ref _pageGB, (float)UserCacheSettings.MinPageGB, (float)UserCacheSettings.MaxPageGB, "%.0f GB");
+        if (ImGui.IsItemDeactivatedAfterEdit())
+            ApplySize();
+        ImGui.SetNextItemWidth(220f);
+        _sizeEdited |= ImGui.SliderFloat("Source blocks per group (GB)##cacheBlocks", ref _blockGB, (float)UserCacheSettings.MinBlockGB, (float)UserCacheSettings.MaxBlockGB, "%.1f GB");
+        if (ImGui.IsItemDeactivatedAfterEdit())
+            ApplySize();
+        ImGui.TextDisabled("Baked pages: least recently used pages go first once the limit is reached; a new limit applies now.");
+        ImGui.TextDisabled("Source blocks: a new limit applies the next time the game starts.");
+        if (_sizeEdited)
+            ImGui.TextDisabled(_sizeSaved ? "Saved." : "Could not be saved (the cache folder is read-only); the page limit applies this session only.");
+    }
+
+    private static void ApplySize()
+    {
+        _sizeSaved = OnDemandRuntime.SetCacheLimits(_pageGB, _blockGB);
+        _sizeEdited = true;
     }
 
     private static void DrawNumbers(string name)

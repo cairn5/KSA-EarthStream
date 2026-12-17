@@ -49,6 +49,23 @@ internal static class DebugWindow
             Log.Info($"EarthStream window: {_hotkey} shows or hides it.");
     }
 
+    /// <summary>The windows are shown (the Mods menu entry's tick).</summary>
+    public static bool IsOpen => _open && !_failed;
+
+    /// <summary>The hotkey as text for the Mods menu, or empty.</summary>
+    public static string HotkeyText => _hotkey?.ToString() ?? "";
+
+    /// <summary>Shows or hides both windows (the Mods menu entry).</summary>
+    public static void SetOpen(bool open)
+    {
+        _open = open;
+        if (open)
+        {
+            _failed = false;
+            OnDemandWindow.Open = true;
+        }
+    }
+
     public static void Draw()
     {
         PollHotkey();
