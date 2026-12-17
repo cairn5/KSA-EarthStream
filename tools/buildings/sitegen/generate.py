@@ -49,7 +49,7 @@ def sdxl(root, guide, concrete, satellite, seed, steps, weight, style):
             generator=torch.Generator('cpu').manual_seed(seed)).images[0]
 
 
-def klein(root, guide, concrete, satellite, seed):
+def klein(root, guide, concrete, satellite, seed, facility=False):
     import torch
     from diffusers import Flux2KleinPipeline
     pipe = Flux2KleinPipeline.from_pretrained(root/'klein4b', torch_dtype=torch.bfloat16,
@@ -65,14 +65,25 @@ def klein(root, guide, concrete, satellite, seed):
               'Exclude vehicles, buildings, lettering, plants, perspective and shadows. Render a single seamless '
               'ground surface with no borders or inset images.')
     plan = guide.point(lambda value: 190 - value * .4)
-    return pipe(prompt=prompt, image=[plan, concrete, satellite.resize((256,256))],
+    refs = [plan, concrete, satellite.resize((256,256))]
+    if facility:
+        prompt = ('Photorealistic vertical aerial photo of vacant Florida spaceport grounds, exactly matching '
+                  'the first map. Image 2 provides satellite colours, image 3 concrete wear. All teal polygons '
+                  'are dark still water including the triangular western reservoir and narrow northern canals. '
+                  'All tan polygons are dry compacted earth, light grey gravel and vehicle tracks. All green '
+                  'polygons are grass or scrub. Match every paved footprint. The southern concrete crawler ramp '
+                  'ends at a square concrete plaza at centre. A dry triangular blast deflector of weathered grey concrete extends north from '
+                  'the plaza. Only teal areas contain water. Preserve all roads and intersections. Empty flat foundations, '
+                  'overcast daylight, no structures, aircraft, roofs, ground markings, vehicles, shadows or text.')
+        refs = [guide, satellite.resize((512,512)), concrete]
+    return pipe(prompt=prompt, image=refs,
                 width=guide.width, height=guide.height, guidance_scale=1.0, num_inference_steps=4,
                 generator=torch.Generator('cpu').manual_seed(seed)).images[0]
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('model', choices=['sdxl', 'klein'])
+    p.add_argument('model', choices=['sdxl', 'klein', 'facility'])
     p.add_argument('--root', type=Path, default=Path('D:/KSAData/sitegen'))
     p.add_argument('--seed', type=int, default=39)
     p.add_argument('--steps', type=int, default=28)
@@ -81,26 +92,30 @@ def main():
     args = p.parse_args()
     root = args.root.resolve()
     configure(root)
-    if args.model == 'klein':
+    if args.model != 'sdxl':
         sys.path.insert(0, str(root/'klein-lib'))
     import torch
     from PIL import Image
     import numpy as np
     folder = root/'lc39a'
-    inputs = [Image.open(folder/(x+'.png')).convert('RGB') for x in ('layout', 'apron', 'satellite')]
+    facility = args.model == 'facility'
+    names = ('facility-plan', 'apron', 'facility-satellite') if facility else ('layout', 'apron', 'satellite')
+    inputs = [Image.open(folder/(x+'.png')).convert('RGB') for x in names]
     print(torch.cuda.get_device_name(), args.model, flush=True)
     start = time.monotonic()
     if args.model == 'sdxl':
         im = sdxl(root, *inputs, args.seed, args.steps, args.control, args.style)
     else:
-        im = klein(root, *inputs, args.seed)
+        im = klein(root, *inputs, args.seed, facility)
     if im.size != inputs[0].size or np.asarray(im).std() < 3:
         raise ValueError(f'Unexpected model output {im.size}')
-    # Match the baked atlas rectangle. Keep the UV bounds independent of the model's stride.
-    x, y = im.width/2, im.height/2
-    box = (x-71.5*6.75, y-88*6.75, x+71.5*6.75, y+88*6.75)
+    if not facility:
+        # Match the baked atlas rectangle. Keep the UV bounds independent of the model's stride.
+        x, y = im.width/2, im.height/2
+        box = (x-71.5*6.75, y-88*6.75, x+71.5*6.75, y+88*6.75)
+        im = im.resize((1024,1168), Image.Resampling.LANCZOS, box=box)
     out = folder/f'{args.model}-{args.seed}.png'
-    im.resize((1024,1168), Image.Resampling.LANCZOS, box=box).save(out)
+    im.save(out)
     print(out, round(time.monotonic()-start,1), 'seconds', round(torch.cuda.max_memory_allocated()/2**30,2),'GiB')
 
 

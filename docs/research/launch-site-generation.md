@@ -11,9 +11,9 @@ Start with LC-39A. Reuse the same layer contracts at Starbase, keeping a separat
 ## Build the plate
 
 - **Geometry.** Maintain one set of breaklines for the level deck, trench lips, ramp, retaining walls and terrain cut. Fit slopes to accepted survey samples. Share the perimeter and elevation between the terrain seam and the custom mesh. Validate spawn, collision and rendered deck heights independently. Keep launch clearance, roads, shorelines and structural edges under explicit geometric control.
-- **Layout**. Use the current OpenStreetMap pad boundary, nearby structures, rails and retaining wall alongside the surveyed geometry. Separate mapped edges from inferred lane and pavement detail. Use one north-up frame for every candidate, with the rectangular texture centred 6.5 m west of the LC-39A launch marker.
-- **Ground**. Generate a new albedo across the whole apron. Reference a clear 2026 Sentinel-2 pass for regional colour and the finer 2024 NOAA aerial for concrete wear. Omit buildings, vehicles and lighting baked into the source photographs. Keep the geometry and terrain cut independent of the generated image.
-- **Output**. Follow the [local generation instructions](../../tools/buildings/sitegen/README.md) for the 1024 by 1168 atlas slot. Preserve the current procedural bake during evaluation. Distribute derived assets only after checking source rights.
+- **Layout**. Use the current OpenStreetMap pad boundary, nearby structures, rails and retaining wall alongside the surveyed geometry. Separate mapped edges from inferred lane and pavement detail. Keep both grids north-up. The 1,024 m square facility plate is centred 64 m south of the LC-39A marker to cover the integration hangar. The separate raised pad texture is centred 6.5 m west of the marker.
+- **Ground**. Generate a new albedo across the entire compound including its perimeter road, tank farms, drainage, eastern works and integration area. Reference a clear 2026 Sentinel-2 pass for regional colour and the finer 2024 NOAA aerial for concrete wear. Omit buildings, vehicles and lighting baked into the source photographs. Keep the geometry and terrain cut independent of the generated image.
+- **Output**. Follow the [local generation instructions](../../tools/buildings/sitegen/README.md) for the full facility preview at 1 m per pixel. Reserve the 1024 by 1168 atlas slot for the raised pad alone. Preserve the current procedural bake during evaluation. Distribute derived assets only after checking source rights.
 
 ## Acceptance checks
 

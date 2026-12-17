@@ -38,3 +38,26 @@ def test_model_downloads_are_pinned_and_local():
                 assert len(record['sha256']) == 64
             else:
                 assert len(record['blob']) == 40
+
+
+def test_facility_covers_perimeter_and_southern_hangar():
+    from .facility import point, SIZE
+    assert point(0, 0) == (512, 448)
+    for corner in [(-474, 414), (468, -422), (-27, -515), (19, -420)]:
+        x, y = point(*corner)
+        assert 0 < x < SIZE and 0 < y < SIZE
+
+
+def test_facility_preserves_drainage_inside_construction():
+    from PIL import Image
+    from .facility import plan, SIZE
+    from .guides import ORIGIN
+    points = [(0,0), (.001,0), (.001,.001), (0,.001),
+              (.0003,.0003), (.0006,.0003), (.0006,.0006), (.0003,.0006)]
+    nodes = [dict(type='node', id=i, lon=ORIGIN[0]+x, lat=ORIGIN[1]+y)
+             for i, (x,y) in enumerate(points)]
+    ways = [dict(type='way', id=10, nodes=[4,5,6,7,4], tags={'natural':'water'}),
+            dict(type='way', id=11, nodes=[0,1,2,3,0], tags={'landuse':'construction'})]
+    guide = plan({'elements':nodes+ways}, Image.new('RGB',(SIZE,SIZE)))
+    assert guide.getpixel((552,398)) == (49,89,99)
+    assert guide.getpixel((522,438)) == (198,187,165)

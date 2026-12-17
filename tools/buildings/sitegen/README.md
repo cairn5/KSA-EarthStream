@@ -1,4 +1,4 @@
-# LC-39A whole-plate generation
+# LC-39A facility plate and separate raised pad
 
 Run from the repository root. This is an offline authoring tool. A run synthesizes every pixel of a candidate albedo. The launch point, mesh, collision, and existing site pack stay unchanged. Keep the models and generated imagery outside Git.
 
@@ -15,13 +15,20 @@ $env:TEMP = "$root\tmp"
 $env:PIP_CACHE_DIR = "$root\tmp\pip"
 & $gen tools/buildings/sitegen/fetch_models.py
 & $geo tools/buildings/sitegen/guides.py
+& $geo tools/buildings/sitegen/facility.py
+& $gen tools/buildings/sitegen/generate.py facility --seed 44
+# Optional close-up apron candidates for the separate raised pad
 & $gen tools/buildings/sitegen/generate.py sdxl
 & $gen tools/buildings/sitegen/generate.py klein
 ```
 
 For a fresh environment install the geospatial packages from `tools/buildings/requirements.txt` in the geographic environment. In a separate generation environment install PyTorch 2.9.1 with CUDA 12.8, Diffusers 0.36.0, Accelerate 1.12.0, Transformers 4.57.6, Pillow, NumPy, Safetensors and Requests. Install Diffusers 0.37.1 with `--target D:/KSAData/sitegen/klein-lib --no-deps` for the isolated FLUX pipeline. Model loading and inference run offline after setup. Inputs to the guide step include the NOAA tile downloaded by `tools/buildings/lc39a_surface.py`.
 
-## Coordinates and provenance
+## Facility plate
+
+The facility command generates the whole 1024 m square at 1 m per pixel in one FLUX pass. Use the same saved extract as the pad guide. The launch marker lies at (512, 448) from top left. The rectangle covers the [compound](https://www.openstreetmap.org/way/1316188252) and extends south through the integration hangar. See `facility.json` for local bounds and source dates. The input combines reprojected Sentinel colour and mapped surface classes. Roof footprints are treated as foundation pads. Inspect for invented structures and position errors before use. This is an offline preview with no terrain blending or runtime installation.
+
+## Raised pad coordinates and provenance
 
 The control image is north-up, centred 6.5 m west of the launch marker. It covers the full 143 by 176 m plate including both trench openings. The final crop maps directly to the existing 1024 by 1168 atlas slot. Use `--osm <saved-map.json>` on the guide step to reproduce a specific snapshot. The default requests the latest OpenStreetMap extract. Review the object IDs and layout after any map update.
 
