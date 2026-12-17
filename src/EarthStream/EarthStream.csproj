@@ -43,6 +43,24 @@
     <Message Importance="high" Text="EarthStream.dll, EarthStream.Core.dll, EarthStream.Predict.dll and EarthStream.Bake.dll copied to $(ModFolder)" />
   </Target>
 
+  <!-- Release builds also pack the mod: bin\Release\net10.0\EarthStream.zip holds one EarthStream folder to unpack into
+       mods\. Only our own four DLLs go in, whatever else lies in mod\. CI and the nightly release use this zip. -->
+  <Target Name="PackageRelease" AfterTargets="CopyToModFolder" Condition="'$(Configuration)' == 'Release'">
+    <PropertyGroup>
+      <_PackageRoot>$(OutputPath)release\</_PackageRoot>
+      <_PackageZip>$(OutputPath)$(AssemblyName).zip</_PackageZip>
+    </PropertyGroup>
+    <ItemGroup>
+      <_PackageFile Include="$(ModFolder)**\*" Exclude="$(ModFolder).gitignore;$(ModFolder)**\*.dll;$(ModFolder)**\*.pdb;$(ModFolder)**\*.deps.json" />
+      <_PackageFile Include="$(ModFolder)EarthStream.dll;$(ModFolder)EarthStream.Core.dll;$(ModFolder)EarthStream.Predict.dll;$(ModFolder)EarthStream.Bake.dll" />
+    </ItemGroup>
+    <RemoveDir Directories="$(_PackageRoot)" />
+    <Copy SourceFiles="@(_PackageFile)" DestinationFiles="@(_PackageFile->'$(_PackageRoot)$(AssemblyName)\%(RecursiveDir)%(Filename)%(Extension)')" />
+    <ZipDirectory SourceDirectory="$(_PackageRoot)" DestinationFile="$(_PackageZip)" Overwrite="true" />
+    <RemoveDir Directories="$(_PackageRoot)" />
+    <Message Importance="high" Text="Release packaged: $(_PackageZip)" />
+  </Target>
+
   <!-- Opt-in copy of the whole mod folder into an explicitly named profile mod folder. -->
   <Target Name="DeployToMods" AfterTargets="CopyToModFolder" Condition="'$(DeployToMods)' == 'true'">
     <Error Condition="'$(ModDeployDir)' == ''"
