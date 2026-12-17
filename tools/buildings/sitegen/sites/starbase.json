@@ -712,12 +712,13 @@
    1549519359,
    1486731987,
    1486752422,
-   1486752423
+   1486752423,
+   1286716248
   ],
   "relations": [
    20300851
   ],
-  "why": "Both launch towers, the mounts and the trenches: the vehicle brings its own. A pad here is a concrete circle."
+  "why": "Both launch towers, the mounts and the trenches: the vehicle brings its own. A pad here is a concrete circle. Also an open grid of equipment frames the map has as an industrial building (way 1286716248)."
  },
  "basins": {
   "ways": [
@@ -1215,6 +1216,15 @@
   ],
   "fence": {
    "insetM": 1.5
+  }
+ },
+ "structureTags": {
+  "way/1240890709": {
+   "height": "6.5",
+   "roof:shape": "skillion",
+   "roof:height": "6",
+   "roof:direction": "64",
+   "why": "A wedge, not a block: the 2024 aerial shows a roof sloping from a wall along its south-west side down to its north-east corner."
   }
  }
 }

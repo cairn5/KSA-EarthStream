@@ -166,6 +166,12 @@ def collect(args) -> Collected:
     dem_set = RasterSet.from_glob(args.dem_dir, "*.tif", "usgs_1m_dem")
 
     footprints, osm_stats = osm.footprints()
+    # The site's own corrections of the map, where it is wrong about a shape: tags that replace the map's.
+    if settings.exists():
+        shapes = json.loads(settings.read_text(encoding="utf-8")).get("structureTags", {})
+        for fp in footprints:
+            if fp.key in shapes:
+                fp.tags.update({k: v for k, v in shapes[fp.key].items() if k != "why"})
     if args.site == "lc39a":
         from esbuildings import industrial as industrial_shapes
         footprints.extend(industrial_shapes.pipe_footprints(osm, site))
