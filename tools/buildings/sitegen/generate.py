@@ -1,0 +1,108 @@
+"""Synthesize a full, north-up apron from independent layout and visual references."""
+import argparse
+from pathlib import Path
+import os
+import sys
+import time
+
+
+def configure(root):
+    for name, folder in [('HF_HOME', 'hf'), ('TORCH_HOME', 'torch'), ('CUDA_CACHE_PATH', 'cuda'),
+                         ('TMP', 'tmp'), ('TEMP', 'tmp')]:
+        (root / folder).mkdir(exist_ok=True, parents=True)
+        os.environ[name] = str(root / folder)
+    os.environ['HF_HUB_OFFLINE'] = '1'
+    os.environ['HF_HUB_DISABLE_TELEMETRY'] = '1'
+
+
+def sdxl(root, guide, concrete, satellite, seed, steps, weight, style):
+    import torch
+    from diffusers import AutoencoderKL, ControlNetModel, StableDiffusionXLControlNetPipeline
+    files = root / 'fullplate'
+    kw = dict(torch_dtype=torch.float16, use_safetensors=True, local_files_only=True)
+    vae = AutoencoderKL.from_pretrained(files / 'vae', **kw)
+    edges = ControlNetModel.from_pretrained(files / 'edges', **kw)
+    pipe = StableDiffusionXLControlNetPipeline.from_pretrained(
+        files / 'base', variant='fp16', vae=vae, controlnet=edges, add_watermarker=False, **kw)
+    pipe.load_ip_adapter(str(files / 'reference'), subfolder='sdxl_models',
+                         weight_name='ip-adapter-plus_sdxl_vit-h.safetensors',
+                         image_encoder_folder='models/image_encoder', local_files_only=True)
+    pipe.set_ip_adapter_scale(style)
+    pipe.vae.enable_tiling()
+    pipe.enable_sequential_cpu_offload()
+    # Average the style features before conditioning. No reference pixels enter the starting latent.
+    with torch.inference_mode():
+        def embed(image):
+            return pipe.prepare_ip_adapter_image_embeds(image, None, torch.device("cuda"), 1, True)[0]
+        ref = .85*embed(concrete) + .15*embed(satellite)
+        return pipe(
+            prompt=('True orthographic top down aerial photograph, weathered poured concrete airport apron, '
+                    'empty industrial pavement filling the entire frame, pale warm gray slabs, dark expansion joints, '
+                    'subtle wheel streaks, worn yellow safety stripes, faded white road markings, '
+                    'scorched pavement in the centre, fine gritty mottled detail, diffuse overcast light, flat albedo'),
+            negative_prompt=('oblique view, perspective, horizon, sky, models, buildings, towers, vehicles, aircraft, '
+                             'rockets, water, vegetation, cast shadows, horizon, text, lettering, numbers, illustration, '
+                             'drawing, wireframe, black background, border, outline, poster'),
+            width=guide.width, height=guide.height, image=guide,
+            controlnet_conditioning_scale=weight, control_guidance_end=.85,
+            ip_adapter_image_embeds=[ref], num_inference_steps=steps, guidance_scale=5.2,
+            generator=torch.Generator('cpu').manual_seed(seed)).images[0]
+
+
+def klein(root, guide, concrete, satellite, seed):
+    import torch
+    from diffusers import Flux2KleinPipeline
+    pipe = Flux2KleinPipeline.from_pretrained(root/'klein4b', torch_dtype=torch.bfloat16,
+                                             local_files_only=True, use_safetensors=True)
+    pipe.enable_sequential_cpu_offload()
+    pipe.vae.enable_tiling()
+    prompt = ('Create one new photorealistic overhead pavement texture using image 1 as the exact layout plan. '
+              'Interpret the dark lines as narrow weathered expansion joints with worn yellow paint alongside. '
+              'Use image 2 for fine weathering, concrete colours and surface texture. Image 3 provides regional '
+              'satellite colour context only. The result is a straight down, orthographic aerial view of an empty '
+              'industrial launch apron. Warm light grey concrete slabs extend to all four edges. Thin black seams, '
+              'restrained faded yellow safety paint, slight central exhaust staining. Flat diffuse daylight. '
+              'Exclude vehicles, buildings, lettering, plants, perspective and shadows. Render a single seamless '
+              'ground surface with no borders or inset images.')
+    plan = guide.point(lambda value: 190 - value * .4)
+    return pipe(prompt=prompt, image=[plan, concrete, satellite.resize((256,256))],
+                width=guide.width, height=guide.height, guidance_scale=1.0, num_inference_steps=4,
+                generator=torch.Generator('cpu').manual_seed(seed)).images[0]
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('model', choices=['sdxl', 'klein'])
+    p.add_argument('--root', type=Path, default=Path('D:/KSAData/sitegen'))
+    p.add_argument('--seed', type=int, default=39)
+    p.add_argument('--steps', type=int, default=28)
+    p.add_argument('--control', type=float, default=.78)
+    p.add_argument('--style', type=float, default=.60)
+    args = p.parse_args()
+    root = args.root.resolve()
+    configure(root)
+    if args.model == 'klein':
+        sys.path.insert(0, str(root/'klein-lib'))
+    import torch
+    from PIL import Image
+    import numpy as np
+    folder = root/'lc39a'
+    inputs = [Image.open(folder/(x+'.png')).convert('RGB') for x in ('layout', 'apron', 'satellite')]
+    print(torch.cuda.get_device_name(), args.model, flush=True)
+    start = time.monotonic()
+    if args.model == 'sdxl':
+        im = sdxl(root, *inputs, args.seed, args.steps, args.control, args.style)
+    else:
+        im = klein(root, *inputs, args.seed)
+    if im.size != inputs[0].size or np.asarray(im).std() < 3:
+        raise ValueError(f'Unexpected model output {im.size}')
+    # Match the baked atlas rectangle. Keep the UV bounds independent of the model's stride.
+    x, y = im.width/2, im.height/2
+    box = (x-71.5*6.75, y-88*6.75, x+71.5*6.75, y+88*6.75)
+    out = folder/f'{args.model}-{args.seed}.png'
+    im.resize((1024,1168), Image.Resampling.LANCZOS, box=box).save(out)
+    print(out, round(time.monotonic()-start,1), 'seconds', round(torch.cuda.max_memory_allocated()/2**30,2),'GiB')
+
+
+if __name__ == '__main__':
+    main()

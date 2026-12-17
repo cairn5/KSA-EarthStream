@@ -1,0 +1,36 @@
+# LC-39A whole-plate generation
+
+Run from the repository root. This is an offline authoring tool. A run synthesizes every pixel of a candidate albedo. The launch point, mesh, collision, and existing site pack stay unchanged. Keep the models and generated imagery outside Git.
+
+## Local setup
+
+The machine used for the first run has Python 3.13.15, an RTX 3070 Ti with 8 GiB and the two existing Python environments below. The model loader uses sequential CPU offload, so keep ample system RAM available. The two bundles total about 27 GiB on disk. The downloader checks the pinned SHA-256 of every Safetensors file and Git blob IDs of auxiliary files. Review the licence files and model cards before distribution.
+
+```powershell
+$root = 'D:\KSAData\sitegen'
+$geo = 'D:\KSAData\venv\Scripts\python.exe'
+$gen = "$root\venv\Scripts\python.exe"
+$env:TMP = "$root\tmp"
+$env:TEMP = "$root\tmp"
+$env:PIP_CACHE_DIR = "$root\tmp\pip"
+& $gen tools/buildings/sitegen/fetch_models.py
+& $geo tools/buildings/sitegen/guides.py
+& $gen tools/buildings/sitegen/generate.py sdxl
+& $gen tools/buildings/sitegen/generate.py klein
+```
+
+For a fresh environment install the geospatial packages from `tools/buildings/requirements.txt` in the geographic environment. In a separate generation environment install PyTorch 2.9.1 with CUDA 12.8, Diffusers 0.36.0, Accelerate 1.12.0, Transformers 4.57.6, Pillow, NumPy, Safetensors and Requests. Install Diffusers 0.37.1 with `--target D:/KSAData/sitegen/klein-lib --no-deps` for the isolated FLUX pipeline. Model loading and inference run offline after setup. Inputs to the guide step include the NOAA tile downloaded by `tools/buildings/lc39a_surface.py`.
+
+## Coordinates and provenance
+
+The control image is north-up, centred 6.5 m west of the launch marker. It covers the full 143 by 176 m plate including both trench openings. The final crop maps directly to the existing 1024 by 1168 atlas slot. Use `--osm <saved-map.json>` on the guide step to reproduce a specific snapshot. The default requests the latest OpenStreetMap extract. Review the object IDs and layout after any map update.
+
+- [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL. The 17 December 2026 pull contains edits up to 14 December 2026. The [pad way](https://www.openstreetmap.org/way/568771622) was last edited 26 March 2024. Use the retaining wall, rail lines and pad footprint as evidence. Exclude separate building meshes from the albedo guide. The model perimeter, slab joints, ring and safety lines are design choices.
+- Contains modified Copernicus Sentinel data (2026). [Sentinel-2 L2A](https://registry.opendata.aws/sentinel-2-l2a-cogs/) scene S2A_17RNM_20261207_0_L2A supplies regional colour at 10 m per pixel. The centre of the 20 m scene classification layer was clear. Later passes had cloud or shadow near the site.
+- NOAA NGS Hurricane Milton response, 13 October 2024. A sample from the concrete approach supplies local material detail. The camera date is separate from the target layout date.
+
+## Two independent candidates
+
+[SDXL](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0) starts from noise. [ControlNet](https://huggingface.co/xinsir/controlnet-canny-sdxl-1.0) receives only edges. [IP-Adapter Plus](https://huggingface.co/h94/IP-Adapter) encodes the concrete and satellite references separately, weighted 85% and 15%. The [FP16 VAE](https://huggingface.co/madebyollin/sdxl-vae-fp16-fix) decodes the result. Adjust `--control`, `--style` or `--steps` for SDXL. [FLUX.2 klein 4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B) instead uses three image references with text instructions. Both support `--seed`.
+
+Review the placement of marks at the bridge, wall ends, rail curves and building bases. Reject invented objects or baked-in shadows. A generated marking is not evidence of a real feature. Output goes to `D:/KSAData/sitegen/lc39a/<model>-<seed>.png`. Neither pipeline deploys anything or modifies the previous texture.
