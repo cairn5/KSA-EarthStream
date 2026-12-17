@@ -1,0 +1,17 @@
+{
+  "name": "ondemand_glo30",
+  "kind": "height",
+  "format": "rgba8-deflate",
+  "pageSize": 256,
+  "gutter": 8,
+  "minLevel": 5,
+  "maxLevel": 11,
+  "priority": 50,
+  "attribution": "GEDTM30 by OpenGeoHub (CC BY 4.0). Copernicus DEM GLO-30: \u00A9 DLR e.V. 2010-2014 and \u00A9 Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved",
+  "builderVersion": "1268364714",
+  "heightCoding": {
+    "name": "h22c10",
+    "stepM": 0.005,
+    "zeroCode": 2200000
+  }
+}

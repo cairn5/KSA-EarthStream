@@ -50,6 +50,7 @@ public static class Parser
         prefetch route  --points "lat,lon;lat,lon;..." --corridor-km <km> [same options as area]
         prefetch status [--cache-root <dir>] [--mod-toml <file>]
         prefetch delete --group worldcover|aerials|vegetation|maps|all [--cache-root <dir>] [--mod-toml <file>]
+        prefetch bundle --site cape|starbase --out <mod>\Ground ... (the launch-site ground that ships with the mod; run it bare for its options)
         Other options: --cache-max-gb <n> (page cache cap, default from mod.toml or 20), --threads <n> (bake threads, default 4),
         --game-dir <dir> (the game's folder: its height map decides where open water shows, and the game only uses pages baked with it).
         Layers: s2 = Sentinel-2 (L5..L12, the default), aerial = NOAA/NAIP aerials (L11..L18; up to L16 unless --max-level is given),

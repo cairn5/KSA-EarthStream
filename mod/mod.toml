@@ -319,3 +319,7 @@ onDemandHeightsGuardAltitudeM = 1000
 # contiguous US, where published, found through the list of tiles that ships with the mod. Blends into GLO-30 over 250 m at the lidar's edge;
 # the Starbase hand-baked heights still win inside their coverage.
 onDemandHeights3dep = true
+# The ground of the Cape and Starbase (20 x 20 km, about 5 m, finer round the pads) ships with the mod in its Ground folder: there
+# from the first frame, without a network, so it is in place before a craft spawns. Needs onDemandHeights. The Cape's is lidar, so
+# it needs onDemandHeights3dep too. A full starbase_heights layer in heightsPyramid is used instead of the shipped part.
+bundledGround = true

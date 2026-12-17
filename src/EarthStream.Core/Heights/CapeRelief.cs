@@ -45,14 +45,6 @@ public static class CapeRelief
             HeightCodec.Write(rgba.Slice(i*4,4), HeightCodec.Encode(Metres(i)+datumOffset,1));
     }
 
-    // The entire probe disc must be inside the immutable, unfeathered part of
-    // the survey. A partially restored save must keep the ordinary guard.
-    public static bool ShieldsCraft(Vec3d direction, bool fullSurvey, double probeM)
-    {
-        if (!fullSurvey || !(probeM >= 0)) return false;
-        return InteriorMargin(direction) >= probeM;
-    }
-
     private static double InteriorMargin(Vec3d direction)
     {
         var delta = (direction - Up)*CubeMap.EarthRadiusMeters;

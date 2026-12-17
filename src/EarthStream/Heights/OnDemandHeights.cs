@@ -66,6 +66,11 @@ internal static class OnDemandHeights
     private static DynamicHeightLayer? _depLayer;
     private static DynamicHeightLayer? _relief;
     private static int _surveyPages;
+    /// <summary>The launch sites' ground that ships with the mod, and those of its layers that are not a streamed one's pages.</summary>
+    private static BundledGround? _bundle;
+    private static IReadOnlyList<DynamicHeightLayer> _siteLayers = [];
+    /// <summary>The list of lidar tiles cannot be read: no new 3DEP pages, but those that came with the mod stay.</summary>
+    private static bool _noLidar;
     internal static readonly double CapeDatum = NavdToKsa.OffsetM(28.608299, -80.604127);
     internal static bool FullSurvey => _relief != null && _relief.PublishedCount == _surveyPages;
     internal static bool CapeActive => _relief != null && _relief.IsPublished(
@@ -94,13 +99,20 @@ internal static class OnDemandHeights
     public static DynamicHeightLayer? Layer => _layer;
 
     /// <summary>Every on-demand height layer for the set: GLO-30, and 3DEP when <c>onDemandHeights3dep</c> (empty when off).</summary>
-    public static IReadOnlyList<DynamicHeightLayer> Layers => _relief == null ? Streamed : [.. Streamed, _relief];
-    private static IReadOnlyList<DynamicHeightLayer> Streamed => _layer == null ? [] : _depLayer == null ? [_layer] : [_layer, _depLayer];
+    public static IReadOnlyList<DynamicHeightLayer> Layers { get; private set; } = [];
+    /// <summary>Those that get new pages.</summary>
+    private static IReadOnlyList<DynamicHeightLayer> Streamed => _layer == null ? [] : _depLayer == null || _noLidar ? [_layer] : [_layer, _depLayer];
 
     private static IEnumerable<DynamicHeightLayer> Dynamics => Layers;
 
-    /// <summary>At install, once the heights are going to load. Creates the (empty) layer only when every switch is on.</summary>
-    public static void Configure(EarthStreamConfig config)
+    private static string BundleFolder(string modDir) => Path.Combine(modDir, "Ground");
+
+    /// <summary>The mod came with ground, and the settings let it be used.</summary>
+    public static bool HasBundle(EarthStreamConfig config, string modDir) =>
+        config is { BundledGround: true, OnDemand: true, OnDemandHeights: true } && BundledGround.Exists(BundleFolder(modDir));
+
+    /// <summary>At install, once the heights are going to load. Creates the layers only when every switch is on.</summary>
+    public static void Configure(EarthStreamConfig config, string modDir)
     {
         _config = config;
         if (!config.OnDemandHeights)
@@ -123,9 +135,30 @@ internal static class OnDemandHeights
             _tiles = Task.Run(() => LidarTiles.Shipped);
             Log.Info($"Heights: USGS 3DEP 1 m on demand (contiguous US) L{_depLayer.MinLevel}..L{_depLayer.MaxLevel} priority {_depLayer.Priority}, over GLO-30, under the hand-baked layers.");
         }
+        if (HasBundle(config, modDir))
+            AddBundle(config, BundleFolder(modDir));
+        DynamicHeightLayer?[] all = [_layer, _depLayer, _relief, .. _siteLayers];
+        Layers = [.. all.OfType<DynamicHeightLayer>()];
         Status = "waiting for the on-demand cache";
         Log.Info($"Heights: elevation on demand (GLO-30) L{_layer.MinLevel}..L{_layer.MaxLevel} priority {_layer.Priority} under the hand-baked layers; "
                  + $"guard {_config.OnDemandHeightsGuardM:0} m round craft at rest or below {_config.OnDemandHeightsGuardAltitudeM:0} m.");
+    }
+
+    /// <summary>Before anything reads the layers: the ground that came with the mod is in them from the start.</summary>
+    private static void AddBundle(EarthStreamConfig config, string folder)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        // A player with the whole hand-made layer keeps it.
+        _bundle = BundledGround.Open(folder, name => File.Exists(Path.Combine(config.HeightsPyramidPath, name, LayerInfo.FileName)), m => Log.Warning("Heights: " + m));
+        var own = new List<DynamicHeightLayer>();
+        foreach (string name in _bundle.Names)
+        {
+            if (name == Glo30Layer.LayerName) _bundle.AddTo(_layer!);
+            else if (name != Usgs3depLayer.LayerName) own.Add(_bundle.CreateLayer(name));
+            else if (_depLayer != null) _bundle.AddTo(_depLayer);
+        }
+        _siteLayers = own;
+        Log.Info($"Heights: launch-site ground from {folder}: {string.Join(", ", _bundle.Names.Select(n => $"{n} {_bundle.Keys(n).Count} pages"))}, in place from the start ({sw.ElapsedMilliseconds} ms).");
     }
 
     /// <summary>Main thread, every armed frame (from the G6 prefix).</summary>
@@ -232,15 +265,15 @@ internal static class OnDemandHeights
         OnDemandCache? cache = OnDemandRuntime.Cache;
         if (cache == null || !OnDemandRuntime.Active)
             return false;
-        if (_depLayer != null && !_tiles!.IsCompletedSuccessfully)
+        if (_depLayer != null && !_noLidar && !_tiles!.IsCompletedSuccessfully)
         {
             if (!_tiles.IsFaulted)
                 return false; // the list is being read
             Log.Warning($"Heights: the list of lidar tiles cannot be read, so there is no 3DEP this session: {_tiles.Exception?.InnerException?.Message}");
-            (_depLayer, _tiles) = (null, null);
+            (_noLidar, _tiles) = (true, null);
         }
         var glo = new Glo30Layer();
-        var dep = _depLayer != null ? new Usgs3depLayer() : null;
+        var dep = _depLayer != null && !_noLidar ? new Usgs3depLayer() : null;
         IOnDemandLayer[] bakeLayers = dep != null ? [glo, dep] : [glo];
         // WorldCover (the water rule's land map) goes through the imagery's group, so its blocks are fetched once.
         var scheduler = new BakeScheduler(bakeLayers, cache.Pages,
@@ -249,14 +282,14 @@ internal static class OnDemandHeights
             new BakeSchedulerOptions { Workers = Workers, Log = m => Log.Warning("Heights: elevation on demand: " + m) });
         PageCache pages = cache.Pages;
         int version = glo.BakeVersion;
-        _layer!.Loader = key =>
+        _layer!.Loader = Shipped(Glo30Layer.LayerName, key =>
         {
             if (pages.TryGet(Glo30Layer.LayerName, key, version, out CachedPage page) != PageCacheStatus.Hit)
                 return null;
             var rgba = new byte[PageLayout.PageBytes];
             PackFormat.DecodeBlob(page.Blob, page.IsConstant, rgba);
             return rgba;
-        };
+        });
         if (dep != null && _depLayer != null)
         {
             int depVersion = dep.BakeVersion;
@@ -264,7 +297,8 @@ internal static class OnDemandHeights
             var pads = body.BodyTemplate.Locations.Where(l => l.ShowGroundMarker && l.GetStaticObject() != null)
                 .Select(l => PadGround.At(new Vec3d(l.ForwardCcf.X, l.ForwardCcf.Y, l.ForwardCcf.Z).Normalized(), l.GetStaticObject()!.FootprintRadius))
                 .Where(p => (p.Dir - PadGround.CapeDirection).Length * CubeMap.EarthRadiusMeters > 30).ToList();
-            _depLayer.Loader = key =>
+            // The pages that came with the mod have been in use since the first frame, so they stay as they are.
+            _depLayer.Loader = Shipped(Usgs3depLayer.LayerName, key =>
             {
                 if (pages.TryGet(Usgs3depLayer.LayerName, key, depVersion, out CachedPage page) != PageCacheStatus.Hit)
                     return null;
@@ -272,7 +306,7 @@ internal static class OnDemandHeights
                 PackFormat.DecodeBlob(page.Blob, page.IsConstant, rgba);
                 PadGround.Apply(pads, key, rgba);
                 return rgba;
-            };
+            });
             Log.Info($"Heights: 3DEP on demand attached. {dep.Attribution}.");
         }
         _dep = dep;
@@ -283,6 +317,8 @@ internal static class OnDemandHeights
         Log.Info($"Heights: elevation on demand attached to the page cache {cache.Root} ({Workers} bake threads). {glo.Attribution}.");
         return true;
     }
+
+    private static Func<PageKey, byte[]?> Shipped(string layer, Func<PageKey, byte[]?> cached) => _bundle?.Over(layer, cached) ?? cached;
 
     private static void Stop(string why)
     {
@@ -359,7 +395,9 @@ internal static class OnDemandHeights
                 if (key.Level < d.MinLevel || key.Level > d.MaxLevel || d.IsPublished(key))
                     continue;
                 IOnDemandLayer source = d == _layer ? _glo! : _dep!;
-                if (!pages.TryKnown(d.Name, key, source.BakeVersion, d.MinLevel, out bool cached, out bool noData))
+                // A page that came with the mod and that a loaded save took back: it is here, nothing to bake.
+                bool cached = _bundle?.Holds(d.Name, key) == true, noData = false;
+                if (!cached && !pages.TryKnown(d.Name, key, source.BakeVersion, d.MinLevel, out cached, out noData))
                     return; // a bake thread holds the index: the next round asks again
                 waits |= key.Level <= SettledLevel && !noData && !HeldBack.Contains((d.Name, key)) && (cached || source.MayCover(key));
                 if (cached)
@@ -414,7 +452,8 @@ internal static class OnDemandHeights
     {
         double radius = body.MeanRadius;
         double guard = _config.OnDemandHeightsGuardM / radius;
-        var guards = new List<Vec3d>();
+        // Per layer: a craft on a higher layer's full ground does not feel the pages of a lower one.
+        var guards = Dynamics.ToDictionary(d => d.Name, _ => new List<Vec3d>());
         var others = new List<(Vehicle Vehicle, Vec3d Dir)>();
         foreach (Vehicle vehicle in Universe.CurrentSystem!.All.OfType<Vehicle>())
         {
@@ -423,12 +462,9 @@ internal static class OnDemandHeights
             var dir = new Vec3d(p.X, p.Y, p.Z).Normalized();
             if (IsAtRestOrLow(vehicle))
             {
-                // The embedded survey is itself in Dynamics, so its priority cannot
-                // exceed Dynamics.Max. FullSurvey guarantees the independent terrain
-                // sampler owns this entire disc. Keep save/restore guards unchanged.
-                if (!CapeRelief.ShieldsCraft(dir, FullSurvey, ShieldProbeM)
-                    && !Shielded(field, dir, Dynamics.Max(d => d.Priority), radius))
-                    guards.Add(dir);
+                foreach (DynamicHeightLayer d in Dynamics)
+                    if (!field.ShieldedAbove(dir, d.Priority, ShieldProbeM))
+                        guards[d.Name].Add(dir);
             }
             else if (vehicle.HasPhysicsBubble)
                 others.Add((vehicle, dir));
@@ -441,7 +477,7 @@ internal static class OnDemandHeights
         {
             if (publish.Count >= MaxPublishPerBatch)
                 break;
-            if (Near(key, guards, guard))
+            if (Near(key, guards[layerName], guard))
             {
                 held++;
                 HeldBack.Add((layerName, key));
@@ -484,8 +520,8 @@ internal static class OnDemandHeights
 
     // ---- saves ----
 
-    /// <summary>Ground directions of the craft at rest or low whose ground an on-demand page can change.</summary>
-    private static List<Vec3d> Guards(HeightField field, Celestial body)
+    /// <summary>Ground directions of the craft at rest or low whose ground a page of a layer of this priority can change.</summary>
+    private static List<Vec3d> Guards(HeightField field, Celestial body, int priority)
     {
         var guards = new List<Vec3d>();
         foreach (Vehicle vehicle in Universe.CurrentSystem!.All.OfType<Vehicle>())
@@ -493,7 +529,7 @@ internal static class OnDemandHeights
             if (!HeightRuntime.TryGroundDirection(vehicle, body, out double3 p) || !IsAtRestOrLow(vehicle))
                 continue;
             var dir = new Vec3d(p.X, p.Y, p.Z).Normalized();
-            if (!Shielded(field, dir, Dynamics.Max(d => d.Priority), body.MeanRadius))
+            if (!field.ShieldedAbove(dir, priority, ShieldProbeM))
                 guards.Add(dir);
         }
         return guards;
@@ -502,7 +538,7 @@ internal static class OnDemandHeights
     /// <summary>The published pages round the craft at rest or low: the ground a save made now stands on.</summary>
     public static IReadOnlyList<(string Layer, PageKey Key)> GroundUnderCraft(HeightField field, Celestial body)
     {
-        List<Vec3d> guards = Guards(field, body);
+        List<Vec3d> guards = Guards(field, body, Dynamics.Max(d => d.Priority));
         double guard = _config.OnDemandHeightsGuardM / body.MeanRadius;
         return Dynamics.SelectMany(d => d.PublishedKeys().Select(k => (d.Name, Key: PageKey.FromValue(k))))
             .Where(p => Near(p.Key, guards, guard)).ToList();
@@ -520,27 +556,29 @@ internal static class OnDemandHeights
                 ((IAsyncResult)_tiles).AsyncWaitHandle.WaitOne(5000); // under the loading screen, and done long before
             TryAttach(body);
         }
-        List<Vec3d> guards = Guards(field, body);
         double guard = _config.OnDemandHeightsGuardM / body.MeanRadius;
         var changed = new List<PageKey>();
-        int missing = 0, kept = 0;
-        foreach (DynamicHeightLayer d in Dynamics)
+        int missing = 0, kept = 0, crafts = 0;
+        // From the top: a craft that stands on a higher layer's full ground again keeps it whatever lies below, so that stays.
+        foreach (DynamicHeightLayer d in Dynamics.OrderByDescending(d => d.Priority))
         {
+            List<Vec3d> guards = Guards(field, body, d.Priority);
+            crafts = Math.Max(crafts, guards.Count);
             var want = new HashSet<ulong>();
             foreach (var (layer, key) in saved)
             {
                 if (layer != d.Name || !Near(key, guards, guard))
                     continue;
-                if (d.IsPublished(key) || ((d == _relief || _cache != null) && d.Loader(key) != null))
+                if (d.IsPublished(key) || d.Loader(key) != null)
                     want.Add(key.Value);
                 else
                     missing++;
             }
             kept += want.Count;
             List<PageKey> remove = d.PublishedKeys().Where(k => !want.Contains(k)).Select(PageKey.FromValue).Where(k => Near(k, guards, guard)).ToList();
-            // Older saves may stand on stock ground. Reintroduce the survey through the normal guard.
-            if (d == _relief)
-                foreach (PageKey key in remove)
+            // Older saves may stand on stock ground. What came with the mod comes back once the craft has gone.
+            foreach (PageKey key in remove)
+                if (d == _relief || _bundle?.Holds(d.Name, key) == true)
                     Pending.Add((d.Name, key));
             changed.AddRange(d.Replace(remove, want.Select(PageKey.FromValue)));
         }
@@ -551,7 +589,7 @@ internal static class OnDemandHeights
             foreach (Vehicle vehicle in Universe.CurrentSystem!.All.OfType<Vehicle>())
                 ((_updateState?.GetValue(vehicle) as VehicleUpdateState)?.Bubble)?.TerrainGrid.Invalidate();
         }
-        return $"{guards.Count} craft at rest or low outside the hand-baked ground, {kept} real pages under them, {changed.Count} pages changed"
+        return $"{crafts} craft at rest or low outside the hand-baked ground, {kept} real pages under them, {changed.Count} pages changed"
             + (missing > 0 ? $"; {missing} pages of the save are no longer in the cache, so its craft may stand wrong" : "");
     }
 
@@ -569,18 +607,6 @@ internal static class OnDemandHeights
         }
         double radar = vehicle.GetRadarAltitude();
         return !double.IsFinite(radar) || radar < _config.OnDemandHeightsGuardAltitudeM;
-    }
-
-    /// <summary>A hand-baked layer has full coverage at the craft and round it: no on-demand page can change its ground.</summary>
-    private static bool Shielded(HeightField field, Vec3d dir, int priority, double radius)
-    {
-        if (!field.FullyCoveredAbove(dir, priority))
-            return false;
-        var east = Vec3d.Cross(Math.Abs(dir.Z) < 0.9 ? new Vec3d(0, 0, 1) : new Vec3d(1, 0, 0), dir).Normalized();
-        var north = Vec3d.Cross(dir, east);
-        double d = ShieldProbeM / radius;
-        return field.FullyCoveredAbove(dir + east * d, priority) && field.FullyCoveredAbove(dir - east * d, priority)
-            && field.FullyCoveredAbove(dir + north * d, priority) && field.FullyCoveredAbove(dir - north * d, priority);
     }
 
     /// <summary>The page's centre direction and the largest angle from it to a payload corner.</summary>

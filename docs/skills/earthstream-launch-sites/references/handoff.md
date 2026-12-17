@@ -1,25 +1,57 @@
 # Handoff, 17 December 2026
 
-## Priority handover - bundled terrain before spawn (17 December 2026)
+## Bundled launch-site ground: built, not flown (17 December 2026, evening)
 
-**Start here.** Oliver approved building offline elevation for the Cape and Starbase. Each needs **20 km x 20 km at 5 m sample spacing plus 1 m across the launch complexes**. He wants stable ground from the start and suggested a 50 m x 50 m immediate lookup beneath a vehicle if a full preload is impractical. He dislikes moving the ground, craft or camera after spawning. No fresh deployment or game-run approval. The prior deploy request was interrupted and paused. The live profile still reports 09f2098. Use branch codex/lc39a in the worktree from SKILL.md, including f773bcb. The prior "next flight" below is now secondary.
+**Start here.** The ground of the Cape and Starbase now ships with the mod in `mod/Ground` (46 MB) and is in use from the arming frame, without a network. It is tested offline only. **It is not deployed and has not been in the game.** The main profile still has 09f2098, so f773bcb has not flown either. Both need a fresh yes.
 
-**Progress at this checkpoint** - discovery and source downloads complete, working tree clean before this documentation update. No new pack baker, regional packs, early sampling hook or integration tests yet. The existing Cape 1 m resource and Starbase hand bake are real. The 222 passing tests below apply to the existing guard fix only.
+### What was asked, and what is there
 
-### Inputs already on Oliver's disk
+Oliver asked for 20 x 20 km at 5 m, and 1 m across the launch complexes, with nothing moving after a spawn.
 
-- Data root `D:/KSAData`. Use `D:/KSAData/venv/Scripts/python.exe`. USGS National Map product metadata snapshots are `raw/launch-surveys/cape.json` and `starbase.json`. Seven new TIFFs under `raw/launch-surveys` finished and matched catalogue byte counts. Combine with the **eighth**, `raw/lc39a/dem/ground.tif` (x53y317). These are FL_Peninsular_FDEM_2018_D19_DRRA, EPSG:26917, 1 m, NAVD88 metres, nodata -999999. No need to download again. Check masks, overlaps, missing x54y318 and coastline. Do not treat missing cells as measured sea floor. Keep sources and intermediate files outside Git.
-- Cape centre 28.60829876577433, -80.60412690984597. Existing 1023^2 1 m grid is shifted south 64 m, stored as compressed NAVD88 centimetres. Preserve exact registration, datum conversion and independent launch bridge. Reuse tools/buildings/lc39a_relief.py projection. Check secondary pads within the region when defining fine extents.
-- Starbase Pad A marker 25.996143841726674, -97.15441574026951 (UTM 14N approximately 684729, 2876561). Five Lower Rio Grande 1 m TIFFs in `raw/elevation/usgs_1m`. Existing memory-mapped fused ground stack in `work/heights/stack` contains fine 1/2/4/8 m and coarse 16 m+ arrays. Import esbaker.heights from tools/baker. Use ground_georef().forward(lon,lat), GroundStack.sample and waterclass.recarve with flattened coordinate arrays. The stack already includes KSA datum and water treatment. Check stack.json bounds, especially eastward coverage where coarse fallback is possible. Inspect tools/baker/config/heights_starbase.toml and flatten_starbase.json for existing 2.90 m Pad A calibration. Preserve established launch support and check Pad B coverage. Document where sources are older or coarser than the grid.
-- Previous Cape 10 km square trial used 10 cm quantization, 256^2 zlib tiles, about 1.24 MiB at 5 m. This is an estimate only. Measure actual pack size, RAM and first-query latency. A 4001^2 signed 16-bit regional grid costs about 30.5 MiB decoded per site. Use compressed random-access tiles or local page generation if appropriate. Keep altitude precision higher for the fine tier.
+| | Cape | Starbase |
+|---|---|---|
+| Source | USGS 1 m lidar, 30 m ground below it | the hand-made `starbase_heights`, cut out |
+| Square | 20 x 20 km at L13: 5.5 m east-west, 4.9 m north-south | the same: 5.7 x 5.2 m where the layer has lidar |
+| Fine | L15 (1.4 x 1.2 m) round LC-39A, LC-39B, SLC-41, SLC-40, SLC-37; LC-39A keeps its embedded 1.0 m survey on top | L15 round Pads A and B and the production site |
+| Coarser parts | no lidar over open water (42 % of the square) | about 42 % of the square is at 11 or 23 m: the sea and Mexico |
+| Layers | `ondemand_3dep` 440 pages, `ondemand_glo30` 52 | `starbase_heights` 338 pages, fading out 10.0 to 10.5 km from Pad A |
 
-### Startup path actually checked
+L15 is the finest level the height atlas has, so 1.0 m everywhere would need another grid like the survey's.
 
-1. Inspect `C:/Users/Oliver/Code/KSAsource.cs` around 284117-284186 and 13344. Vehicle.GetInitialKinematicStateForLocation asks **four accurate bottom-corner heights**, takes their maximum and separately adds GetLaunchPadHeightAtDirCcf. This is also used by teleport. The default accurate argument is true. Check for double pad offsets before detachment. Do not replace four samples with a centre-only guess.
-2. `src/EarthStream/Heights/HeightRuntime.cs` Install starts a background Load. EnsureEntry waits before inserting the terrain modifier. HeightModifier.Evaluate currently returns stock while Field is null or inactive. TryArm activates it later at the first solver frame after shader checks. Investigate supplying local samples for spawn before arming, with explicit fail-soft behaviour if arming fails. Do not assume all game spawn calls happen before arming. Preserve safe mode, saved-ground guards, other bodies and existing craft.
-3. Keep launch queries free of network waits. Prioritize local fine data and at least the vehicle footprint with interpolation gutters. A 50 m box is a suggested stopgap, expand for larger footprints. Avoid loading every regional page at maximum detail. Consider using lazy pages through HeightPageStore/ClipmapComposer. L5-9 are pinned, normal per-level windows are 1024^2. The existing dedicated Cape GPU region in tile 11 has only 1023 rows free beneath metadata. A second full grid cannot simply be appended there. No GPU layout choice has been committed.
-4. Review OnDemandHeights.Configure and HeightRuntime.Load. Today the Cape layer depends on onDemand, onDemandHeights and onDemandHeights3dep. The runtime also expects a local pyramid with a height layer. Ensure bundled data works with network unavailable. Check interactions with Starbase priority 100, Cape 61, streamed 3DEP 60 and GLO-30 50. A local layer must not prevent lower priority pages outside it from publishing.
-5. Offline tests should exercise cold start, four corners before/after arming, CPU/render continuity at 1 m to 5 m to ordinary streaming, nodata, water, datum, old saves, outside sites and memory use. Follow workflow.md checks. Do not deploy or run the game without a new yes. Update this handoff with actual outputs and evidence before the next takeover.
+### How it works
+
+- **No new format and no early sampling hook.** The Cape's pages are the very ones the game bakes for itself, under the same layer names, published in `OnDemandHeights.Configure`. Streaming finds them there and adds only finer ones beside them. `BundledGround` (Core) opens the folder; its pages win over the page cache for good.
+- **Why no hook before arming:** all 12 logs that reached arming show exactly one height call between the load and arming, and a spawn makes at least four. Craft are placed after arming. If a game update changes that, the arming line in the log says so ("N more before arming").
+- **Starbase** is a layer of its own (priority 100). It is left out when `heightsPyramid` has the full `starbase_heights`, as on Oliver's PC, so nothing changes there for him. Without a pyramid folder the heights now install all the same.
+- **Guards are per layer now.** A craft holds back a page only if that page's layer can change the ground it stands on (`HeightField.ShieldedAbove`). This replaces the Cape exception of f773bcb, and 30 m pages no longer wait for a craft on lidar.
+- **Saves:** a note still names every page near the craft. A load restores the layers from the top down, so a craft on the LC-39A survey no longer has the coast round it taken away. Shipped pages that an old save takes back return once the craft has gone.
+- Setting `bundledGround` (on). Needs `onDemand`, `onDemandHeights`, and `onDemandHeights3dep` for the Cape's lidar.
+
+### Evidence
+
+- All 5 page files kept from the 16:31 flight are identical to the shipped pages, so the page numbers in players' caches are unchanged.
+- 2108 random land points at the Cape against the raw lidar: median +0.03 m (the datum step), 5th to 95th percentile -0.10 to +0.17 m.
+- Pad A reads 2.90 m. The crop equals the full layer at the same level everywhere inside the square.
+- Four corners from a cold start: under 1 ms. Only the page indexes stay in memory (16 bytes a page).
+- Core 230, Bake 220, Predict 74, Driver 121, Python 284 and ShaderCheck pass. `BundledGroundTests` reads the shipped files.
+
+### Rebuild
+
+Only when the lidar or 30 m bake changes (compare `builderVersion` in `layer.json` with the cache's) or the sites in `tools/EarthStream.Prefetch/Bundle.cs` do. About 70 s for the Cape and 6 s for Starbase. Never give it the game's cache folder.
+
+```powershell
+$tool = 'tools/EarthStream.Prefetch'
+dotnet run --project $tool -- bundle --site starbase --out mod/Ground --layer D:/KSAData/pyramid_h1/starbase_heights
+dotnet run --project $tool -- bundle --site cape --out mod/Ground --cache-root D:/KSAData/work/ground-bundle/cache --local D:/KSAData/raw/launch-surveys --local USGS_1M_17_x53y317_FL_Peninsular_FDEM_2018_D19_DRRA.tif=D:/KSAData/raw/lc39a/dem/ground.tif
+```
+
+### To see in the game
+
+1. The log says "launch-site ground from ... in place from the start", with the page counts.
+2. LC-39A from the view of the cliff screenshot: no wall at the edge of the facility, at once and after a minute. "held" should stay near 0 in the status line.
+3. A craft at LC-39A does not move in its first minute, nor one put down at SLC-40 from the map.
+4. With the network off and an empty `cache_test`: the same ground at the Cape.
+5. An old save at LC-39A: the craft stands as it was saved, and the coast round it is there.
 
 ## Previous incident and deployed baseline
 
@@ -34,6 +66,8 @@ The main profile under `~/Documents/My Games/Kitten Space Agency` was verified a
 - 09f2098 removed the cut and synthetic mound and embedded the larger survey. Offline results were 221 core tests, 132 Python tests and ShaderCheck passing. The new in-game image supersedes that as evidence of a remaining seam. The datum at the launch marker is 3.44 m NAVD88 on the trench floor, 14.14 m at 18 m east and 1.44 m at 80 m east. The 14.1 m game support applies to a separate 16 by 32 m bridge. See `D:/KSAData/sitegen/lc39a/survey-section.png`.
 
 ## Latest diagnosis and next test
+
+*Written before the bundled ground. Its guard exception is now the general rule above.*
 
 **f773bcb is pushed, offline tested and awaiting deployment.** The main profile still has 09f2098. The 16:31:18 flight (PID 5184) confirmed survey upload, 3.46 m bare earth and coverage 1.0 at launch. By 16:34:09 the elevation log showed 41.6 MB fetched, 451 3DEP pages published, 177 baked, 17 no-data, zero failed and 249 pending, all 249 held. No logged 403 or 429. This points to publication rather than a provider ban. Copies of the flight log, the screenshot and sampled ESPG files live outside Git in `D:/KSAData/sitegen/cape-evidence-wmiwiko0`. CRC-checked 3DEP L15 at 480, 495, 511, 530 and 750 m east measured 1.79, 2.61, 1.63, -0.30 and 0.21 game metres, all full coverage. A cached page need not be published at runtime.
 

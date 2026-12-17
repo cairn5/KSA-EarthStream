@@ -34,12 +34,12 @@ public static class PadGroundTests
         var field = new HeightField(set, new HeightPageStore(set)) { Active = true };
         Assert.True(!field.FullyCoveredAbove(dir,61));
         Assert.True(field.FullyCoveredAbove(dir,60));
-        Assert.True(CapeRelief.ShieldsCraft(dir,true,100));
-        Assert.True(!CapeRelief.ShieldsCraft(dir,false,100));
-        Assert.True(!CapeRelief.ShieldsCraft(Offset(381,0),true,100));
-        Assert.True(!CapeRelief.ShieldsCraft(Offset(0,317),true,100));
-        Assert.True(!CapeRelief.ShieldsCraft(Offset(0,-445),true,100));
-        Assert.True(!CapeRelief.ShieldsCraft(dir * -1,true,100));
+        Assert.True(field.ShieldedAbove(dir,60,100));
+        Assert.True(!field.ShieldedAbove(dir,61,100));
+        Assert.True(!field.ShieldedAbove(Offset(400,0),60,100));
+        Assert.True(!field.ShieldedAbove(Offset(0,340),60,100));
+        Assert.True(!field.ShieldedAbove(Offset(0,-465),60,100));
+        Assert.True(!field.ShieldedAbove(dir * -1,60,100));
         var outside = Offset(530,0);
         Assert.True(!field.TrySample(outside,out _,out float c) || c == 0);
         Assert.True(field.TrySample(dir,out float before,out _));

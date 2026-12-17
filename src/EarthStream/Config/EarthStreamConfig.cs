@@ -246,6 +246,12 @@ public sealed record EarthStreamConfig
     public bool OnDemandHeights3dep { get; init; }
 
     /// <summary>
+    /// The launch sites' ground that ships with the mod (its <c>Ground</c> folder: the Cape and Starbase, 20 x 20 km), in use from the
+    /// first frame and without a network. Needs <see cref="OnDemandHeights"/>.
+    /// </summary>
+    public bool BundledGround { get; init; } = true;
+
+    /// <summary>
     /// Trajectory prediction and prefetch (M5b, research 07): while the controlled vehicle can reach the ground, a
     /// worker predicts its path and impact and the pages there are streamed ahead of arrival.
     /// </summary>
@@ -758,6 +764,9 @@ public sealed record EarthStreamConfig
                     break;
                 case "onDemandHeights":   // section 10.8
                     config = config with { OnDemandHeights = ReadBool(key, value, config.OnDemandHeights, warnings) };
+                    break;
+                case "bundledGround":
+                    config = config with { BundledGround = ReadBool(key, value, config.BundledGround, warnings) };
                     break;
                 case "onDemandHeights3dep":   // section 10.9
                     config = config with { OnDemandHeights3dep = ReadBool(key, value, config.OnDemandHeights3dep, warnings) };

@@ -38,6 +38,7 @@ public static class Cli
                 output.WriteLine(Parser.Usage);
                 return args.Length == 0 ? ExitUsage : ExitOk;
             }
+            if (args[0] == "bundle") return await Bundle.RunAsync(args[1..], DefaultGameDir, output, ct).ConfigureAwait(false);
             var a = Parser.Parse(args);
             ModSettings settings;
             try { settings = ModSettings.Load(a.ModToml); }

@@ -161,7 +161,7 @@ internal static class HeightRuntime
     /// The pyramid root the imagery should open: the heights root (sea kept, sea-bed fill) while the heights are armed,
     /// else the plain one. Only meaningful once <see cref="Settled"/>.
     /// </summary>
-    public static string ImageryRoot(EarthStreamConfig config) => _armed ? config.HeightsPyramidPath : config.PyramidPath;
+    public static string ImageryRoot(EarthStreamConfig config) => _armed && Directory.Exists(config.HeightsPyramidPath) ? config.HeightsPyramidPath : config.PyramidPath;
 
     // ---- install ---------------------------------------------------------------------------------------------------
 
@@ -183,7 +183,8 @@ internal static class HeightRuntime
 
         string libraryPath = Path.Combine(modDir, HeightPatch.LibraryRelativePath);
         string root = config.HeightsPyramidPath;
-        if (!File.Exists(libraryPath) || !Directory.Exists(root))
+        // The ground that ships with the mod is enough by itself.
+        if (!File.Exists(libraryPath) || (!Directory.Exists(root) && !OnDemandHeights.HasBundle(config, modDir)))
         {
             Status = !File.Exists(libraryPath) ? $"off ({libraryPath} is missing)" : $"off (heightsPyramid {root} does not exist)";
             Log.Warning($"Heights not installed: {Status}; the ground stays stock.");
@@ -210,7 +211,7 @@ internal static class HeightRuntime
         _templateOf = AccessTools.FieldRefAccess<CelestialTerrain, CelestialTemplate>(template!);
 
         // 10.8: elevation on demand joins the layer set only with onDemandHeights = true (and onDemand).
-        OnDemandHeights.Configure(config);
+        OnDemandHeights.Configure(config, modDir);
 
         // Catalog and pinned pages (about 100 pages) load now, beside the game's own loading; G1 waits for the result.
         _load = Task.Run(() => Load(root));
@@ -241,7 +242,7 @@ internal static class HeightRuntime
         try
         {
             List<PackLayer> height = catalog.OfKind(LayerInfo.KindHeight).ToList();
-            if (height.Count == 0)
+            if (height.Count == 0 && OnDemandHeights.Layers.Count == 0)
                 throw new InvalidDataException($"no height layer under {root}");
             // 10.8: with no on-demand layer this is the step 1 set exactly.
             HeightLayerSet layers = OnDemandHeights.Layers is { Count: > 0 } onDemand ? HeightLayerSet.Open(height, onDemand) : HeightLayerSet.Open(height);
@@ -684,6 +685,13 @@ internal static class HeightRuntime
         }
         _composerThread = new Thread(ComposerLoop) { IsBackground = true, Name = "EarthStream height composer", Priority = ThreadPriority.BelowNormal };
         _composerThread.Start();
+        // Ground that is there already is read now, not while a craft is being put on it.
+        foreach (LocationReference location in body.BodyTemplate.Locations)
+        {
+            var dir = new Vec3d(location.ForwardCcf.X, location.ForwardCcf.Y, location.ForwardCcf.Z);
+            if (loaded.Field.FinestLevelAt(dir) > JumpLevel)
+                loaded.Store.Prewarm(dir, PrewarmRadiusM);
+        }
 
         long extra = EvaluatesAtArming - EvaluatesAtLoad;
         Log.Info($"Heights: armed. Slot {slot}, atlas handle {gpu.Handle}, splices {HeightPipelines.Summary()}, "
