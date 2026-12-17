@@ -144,7 +144,7 @@ public static class PhotoCars
             bool free = true;
             for (int dy = -1; dy <= 1 && free; dy++)
                 for (int dx = -1; dx <= 1 && free; dx++)
-                    if (near.TryGetValue((gx + dx, gy + dy), out var others)) free = !others.Exists(o => Touch(o, x, y, heading));
+                    if (near.TryGetValue((gx + dx, gy + dy), out var others)) free = !AnyTouches(others, x, y, heading);
             if (!free) continue;
             uint roll = unchecked((seed ^ (uint)k) * 2654435761u) >> 16;
             int paint = Paint(k, ways[t]);
@@ -201,6 +201,13 @@ public static class PhotoCars
                 return (q.R - r) * (q.R - r) + (q.G - g) * (q.G - g) + (q.B - b) * (q.B - b);
             });
         }
+    }
+
+    private static bool AnyTouches(List<Prop> others, double x, double y, double heading)
+    {
+        foreach (Prop o in others)
+            if (Touch(o, x, y, heading)) return true;
+        return false;
     }
 
     /// <summary>Whether a car at this place would stand in <paramref name="o"/>: boxes of 4.5 by 2.1 m, with a little room.</summary>

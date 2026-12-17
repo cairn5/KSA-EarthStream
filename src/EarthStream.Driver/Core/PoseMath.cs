@@ -41,8 +41,20 @@ public static class PoseMath
             Longitude = lon - 360.0 * Math.Floor((lon + 180.0) / 360.0),
             Heading = Mix(start.Heading, to.Heading),
             Pitch = Mix(start.Pitch, to.Pitch),
+            OrbitM = Mix(start.OrbitM, to.OrbitM),
         };
         return (pose, datum);
+    }
+
+    /// <summary>Where the camera stands for a pose that circles its point (<see cref="Pose.OrbitM"/>), on a sphere of <paramref name="radiusM"/>.</summary>
+    public static (Pose Pose, double DatumAltitudeM) Orbit(Pose pose, double datumM, double radiusM)
+    {
+        if (!(pose.OrbitM > 0)) return (pose, datumM);
+        double pitch = SafePitch(pose.Pitch) * Math.PI / 180, heading = pose.Heading * Math.PI / 180, lat = pose.Latitude * Math.PI / 180;
+        double back = pose.OrbitM * Math.Cos(pitch) / radiusM * 180 / Math.PI;
+        double lon = pose.Longitude - back * Math.Sin(heading) / Math.Max(0.01, Math.Cos(lat));
+        return (pose with { Latitude = Math.Clamp(pose.Latitude - back * Math.Cos(heading), -90, 90), Longitude = lon, OrbitM = 0 },
+            datumM - pose.OrbitM * Math.Sin(pitch));
     }
 
     /// <summary>The value below which a fraction <paramref name="q"/> of the sorted samples lie (0 when empty).</summary>

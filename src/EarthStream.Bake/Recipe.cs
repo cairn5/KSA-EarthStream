@@ -19,6 +19,8 @@ public static partial class Recipe
     /// <para>16 Dec: coarse pages far north, which failed before: GLO-30 reads only the tile's part of a page, the water rule takes wide pages in
     /// quarters (118 height pages and 60 of Sentinel-2, aerials and plants, 55 S to 80 N, identical). Compared again when it was merged with the lidar's own number: 164 pages, 25 of them lidar, identical;
     /// two in northern Norway and Svalbard that failed before are made.</para>
+    /// <para>16 Dec: the datum shift without arrays (4 million shifts there and back, bit for bit) and more city tiles kept in memory
+    /// (184 pages of the two imagery layers, plants, heights and lidar, and 16 city tiles of four cities, identical; roads and lamps use no datum shift).</para>
     /// </summary>
     private static readonly Dictionary<int, int> SameAs = new()
     {
@@ -27,6 +29,9 @@ public static partial class Recipe
         [1976114700] = 145632535, [1193487731] = 1576895132, [1861680787] = 1214208608, [1534892293] = 1479347873, [470243513] = 1214208608,
         [1348538863] = 1005369299, [444876022] = 248882271, [1068413572] = 1576895132, [571579132] = 1214208608,
         [626529052] = 1885387536, [124942242] = 1214208608, [797543087] = 210108781,
+        [907854037] = 1005369299, [1997728273] = 248882271, [613082676] = 505411730, [363017250] = 1586751499,
+        [1336358651] = 145632535, [1477131400] = 1885387536, [1383158930] = 1214208608, [1118514894] = 210108781,
+        [1624444342] = 1479347873,
     };
 
     private static readonly string[] Page = ["Bake/Bake/", "Bake/Geo/", "Bake/Tiff/", "Core/CubeMap", "Core/PageGeometry", "Core/PageKey", "Core/PageLayout", "Core/Packs/PackFormat"];

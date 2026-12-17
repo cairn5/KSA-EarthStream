@@ -53,6 +53,8 @@ internal static class HeightRuntime
     private const double PrewarmRadiusM = 300;
     private const double PadPrewarmRangeM = 20_000;
     private const int PrewarmEveryFrames = 30;
+    /// <summary>The camera's height up to which the windows follow it: a mountain of 4 km is about 2 pixels high from there.</summary>
+    private const double PlanBelowM = 2_000_000;
     private const int FloatingWatchEveryFrames = 120;
     /// <summary>Frames G6 waits for a required pipeline variant it has not seen at all before giving up.</summary>
     private const int VariantWaitFrames = 600;
@@ -91,7 +93,8 @@ internal static class HeightRuntime
     private static readonly (int X, int Y, bool Valid)[] GpuLevels = new (int, int, bool)[LevelCount];
     private static readonly List<Tile> Ready = new();
     private static readonly Stack<byte[]> FreeBuffers = new();
-    private static readonly byte[]?[] JumpBuffers = new byte[]?[2];
+    /// <summary>The camera jumped: the composer makes the finest pinned level first, from memory alone.</summary>
+    private static bool _jumped;
     // 10.8: on-demand elevation pages published after a tile was composed make it stale (all 0 while it is off).
     private static int _publishEpoch;
     private static readonly int[] StaleEpoch = new int[LevelCount];
@@ -113,7 +116,7 @@ internal static class HeightRuntime
         public int Level, Face, OriginX, OriginY;
         /// <summary>10.8: the publish epoch the tile was composed at; older than its level's stale epoch = compose again.</summary>
         public int Epoch;
-        public bool Covered, Jump;
+        public bool Covered;
         public byte[] Rgba = [];
     }
 
@@ -505,8 +508,9 @@ internal static class HeightRuntime
         {
             Span<int> tiles = stackalloc int[HeightGpu.TilesPerFrame];
             int count = 0;
-            bool header;
-            lock (WindowGate)
+            bool header = false;
+            if (Monitor.TryEnter(WindowGate)) // else next frame, as in PlanWindows
+            try
             {
                 while (Ready.Count > 0 && count < HeightGpu.TilesPerFrame)
                 {
@@ -525,8 +529,7 @@ internal static class HeightRuntime
                         Applied[n] = (tile.OriginX, tile.OriginY, tile.Epoch >= StaleEpoch[n]);
                         _headerDirty = true;
                     }
-                    if (!tile.Jump)
-                        FreeBuffers.Push(tile.Rgba);
+                    FreeBuffers.Push(tile.Rgba);
                 }
                 header = _headerDirty && _armed;
                 if (header)
@@ -534,6 +537,10 @@ internal static class HeightRuntime
                     ClipmapLayout.WriteHeader(gpu.HeaderStaging(frameIndex), BuildHeader());
                     _headerDirty = false;
                 }
+            }
+            finally
+            {
+                Monitor.Exit(WindowGate);
             }
             gpu.Record(commandBuffer, frameIndex, tiles[..count], header);
             if (count > 0)
@@ -746,7 +753,10 @@ internal static class HeightRuntime
             return;
         var cameraDir = new Vec3d(cameraCcf.X, cameraCcf.Y, cameraCcf.Z);
         int face = CubeMap.DirectionToFaceUv(cameraDir, out double u, out double v);
-        PlanWindows(loaded, face, u, v);
+        // From far out no hill shows, and the windows would run after a camera that goes round the Earth. Left where they are, the
+        // ground round the craft is still there when the map view is closed.
+        if (_plan == null || cameraDir.Length - body.MeanRadius < PlanBelowM)
+            PlanWindows(loaded, face, u, v);
 
         if (_frame % PrewarmEveryFrames == 1)
             Prewarm(loaded.Store, body, cameraDir);
@@ -770,7 +780,9 @@ internal static class HeightRuntime
 
     private static void PlanWindows(Loaded loaded, int face, double u, double v)
     {
-        lock (WindowGate)
+        // The composer holds it for moments, but it may be put aside with it while every core bakes: next frame, then.
+        if (!Monitor.TryEnter(WindowGate)) return;
+        try
         {
             ClipmapPlan plan = ClipmapWindows.Plan(loaded.Layers, face, u, v, _plan);
             bool faceChanged = _plan == null || _plan.WindowFace != plan.WindowFace;
@@ -780,8 +792,9 @@ internal static class HeightRuntime
             {
                 var level = plan.Levels[n];
                 bool wanted = level.Anchored || plan.CameraOnWindowFace;
-                // Another face's texels, a jump, or a camera off the window face: the old window must not be read.
-                bool drop = faceChanged || (!level.Anchored && (plan.Jump || !plan.CameraOnWindowFace));
+                // Another face's texels, or a camera off the window face: the old window must not be read. After a jump on the
+                // same face it still shows the right ground where it lies, until its successor is there.
+                bool drop = faceChanged || (!level.Anchored && !plan.CameraOnWindowFace);
                 if (drop)
                 {
                     if (GpuLevels[n].Valid)
@@ -797,39 +810,15 @@ internal static class HeightRuntime
             if (faceChanged)
                 _headerDirty = true;
 
-            if (plan.Jump)
-            {
-                // The main thread fills the gap from pinned pages, with no IO: the finest pinned level under the
-                // camera, and the coarsest level if nothing is valid yet. Everything else follows from the worker.
-                Ready.RemoveAll(t => t.Jump);
-                int jump = JumpLevel - ClipmapLayout.MinLevel;
-                if (plan.CameraOnWindowFace && !plan.Levels[jump].Anchored && JumpLevel <= loaded.Layers.MaxLevel)
-                    ComposeJump(loaded, plan, JumpLevel, 0);
-                if (!GpuLevels[0].Valid && Desired[0].Wanted)
-                    ComposeJump(loaded, plan, ClipmapLayout.MinLevel, 1);
-            }
+            // Never composed here: a tile takes 100 ms and more, and a camera going round the Earth in the map view jumps all the time.
+            _jumped |= plan.Jump;
             if (missing)
                 Wake.Set();
         }
-    }
-
-    private static void ComposeJump(Loaded loaded, ClipmapPlan plan, int level, int buffer)
-    {
-        int n = level - ClipmapLayout.MinLevel;
-        byte[] rgba = JumpBuffers[buffer] ??= new byte[ClipmapLayout.TileBytes];
-        // Pinned pages only: with an on-demand layer (never pinned) the tile is a stopgap, composed again in full.
-        var tile = new Tile { Level = level, Face = plan.WindowFace, OriginX = plan.Levels[n].OriginX, OriginY = plan.Levels[n].OriginY, Jump = true, Rgba = rgba,
-            Epoch = loaded.Layers.HasDynamic ? -1 : 0 };
-        tile.Covered = loaded.Composer.ComposeTile(level, tile.Face, tile.OriginX, tile.OriginY, rgba, pinnedOnly: true);
-        Ready.RemoveAll(t => t.Level == level && ReturnBuffer(t));
-        Ready.Insert(0, tile);
-    }
-
-    private static bool ReturnBuffer(Tile tile)
-    {
-        if (!tile.Jump)
-            FreeBuffers.Push(tile.Rgba);
-        return true;
+        finally
+        {
+            Monitor.Exit(WindowGate);
+        }
     }
 
     /// <summary>
@@ -845,10 +834,24 @@ internal static class HeightRuntime
         {
             Tile? job = null;
             HashSet<PageKey>? changed = null;
+            bool jump = false;
             lock (WindowGate)
             {
                 if (_plan != null && FreeBuffers.Count > 0)
                 {
+                    if (_jumped)
+                    {
+                        // The gap under the camera first. With an on-demand layer (never pinned) a stopgap, composed again in full.
+                        _jumped = false;
+                        int n = JumpLevel - ClipmapLayout.MinLevel;
+                        if (_plan.CameraOnWindowFace && !_plan.Levels[n].Anchored && JumpLevel <= _loaded!.Layers.MaxLevel)
+                        {
+                            jump = true;
+                            job = new Tile { Level = JumpLevel, Face = _plan.WindowFace, OriginX = Desired[n].X, OriginY = Desired[n].Y, Rgba = FreeBuffers.Pop(),
+                                Epoch = _loaded!.Layers.HasDynamic ? -1 : _publishEpoch };
+                            _composing = (JumpLevel, job.OriginX, job.OriginY);
+                        }
+                    }
                     // First the windows the camera has moved on from, then those with new pages in them.
                     for (int i = 0; i < 2 * LevelCount && job == null; i++)
                     {
@@ -877,10 +880,13 @@ internal static class HeightRuntime
             {
                 int n = job.Level - ClipmapLayout.MinLevel;
                 ComposedTile? old = changed == null ? null : last[n]!.Value.Tile;
-                job.Covered = composer.ComposeTile(job.Level, job.Face, job.OriginX, job.OriginY, job.Rgba, pinnedOnly: false, old, changed);
-                byte[] keep = last[n]?.Tile.Rgba ?? new byte[ClipmapLayout.TileBytes];
-                job.Rgba.AsSpan(0, ClipmapLayout.TileBytes).CopyTo(keep);
-                last[n] = (job.Face, job.Epoch, new ComposedTile(job.OriginX, job.OriginY, job.Covered, keep));
+                job.Covered = composer.ComposeTile(job.Level, job.Face, job.OriginX, job.OriginY, job.Rgba, pinnedOnly: jump, old, changed);
+                if (!jump)
+                {
+                    byte[] keep = last[n]?.Tile.Rgba ?? new byte[ClipmapLayout.TileBytes];
+                    job.Rgba.AsSpan(0, ClipmapLayout.TileBytes).CopyTo(keep);
+                    last[n] = (job.Face, job.Epoch, new ComposedTile(job.OriginX, job.OriginY, job.Covered, keep));
+                }
             }
             catch (Exception ex)
             {

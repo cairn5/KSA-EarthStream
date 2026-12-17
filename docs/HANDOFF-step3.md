@@ -155,6 +155,23 @@ Measured on tonight-sweep with an empty cache; single flights vary by several ms
 - If it has to be zero: bake in a process of its own.
 - `frameProbe` with `predictTelemetry` logs what is being made, by type and size, and the stages of long pauses.
 
+## Stutter while the camera swings (16 Dec)
+
+Scenario `spin` (`scripts/scenarios-spin.json`): the map view spun round the Earth, then fast circles round a point in Houston from 200 m, 2 km and 20 km. Map view is new in the test driver (`"map": true`), and so is circling a point (`"orbit": metres`).
+
+| | Mod off | Before | After |
+|---|---|---|---|
+| Map view, slowest frame | 22 ms | 322 ms, a third of the frames over 25 ms | 22 to 25 ms |
+| Circle at 20 km, slowest 1 % | 14 ms | 25 ms | 20 to 23 ms |
+| Circle at 20 km, collector's pauses in 6 s | | 600 ms | 115 ms |
+
+- **Map view.** Each time the ground under the camera jumped, the height windows were filled in on the main thread, 100 to 160 ms a tile. The composer thread does it now. After a jump on the same cube face the old windows stay until the new ones come. Above 2,000 km they do not follow the camera at all, so the ground round the craft is still there when the map closes.
+- **Collector.** Objects made for nothing: `Landmark.Is` made one for every building against every mast (what a lambda captures is made when its method begins, not where the lambda is), the car finder one per cell, the datum shift three arrays per texel.
+- **City tiles.** Only 16 were kept, while the reach since the houses go out to 8 km needs about 60: the same ones were read again and again. Now 80.
+- **Blocks the camera races past** are not begun (`RacesPast`): it would cross their whole range in 2 s, or it is faster than 1.5 km/s and the block only changes shape.
+- **Locks.** The main thread no longer waits for the composer or the page selection; it takes its turn a frame later.
+- **To see what a slow frame did:** start the game with `KSA_PROFILE_SPIKE_MS=16`, `KSA_PROFILE_SPIKE_MAX=3000` and `KSA_PROFILE_SPIKE_OUT=<folder>` (`run-windowed.ps1 -EnvVars`). The game then writes a table of its own zones for every frame slower than that. A pause of the collector shows as a few ms in a zone that is different every time.
+
 ## How to work here
 
 - **Gate (offline, no asking needed):** `dotnet build EarthStream.slnx -p:DeployToMods=false` (0 warnings, TreatWarningsAsErrors), Bake, Core, Driver (`src/EarthStream.Driver/Tests`), Predict tests (`dotnet run --project ...`), `dotnet run --project tools/ShaderCheck -- --selftest`, pytest (`D:\KSAData\venv\Scripts\python.exe -m pytest tools/baker tools/buildings/tests tools/roofs/tests`).

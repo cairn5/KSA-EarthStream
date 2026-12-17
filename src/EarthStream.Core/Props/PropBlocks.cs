@@ -36,7 +36,12 @@ public static class PropBlocks
                 var (u0, v0, u1, v1) = Box(ring);
                 if (u0 < x1 && u1 > x0 && v0 < y1 && v1 > y0) solid.Add(ring);
             }
-            bool Blocked(double x, double y) => solid.Exists(r => ParkingLayout.Inside([r], x, y));
+            bool Blocked(double x, double y)
+            {
+                foreach (var r in solid)
+                    if (ParkingLayout.Crossed(r, x, y)) return true;
+                return false;
+            }
             (int R, int G, int B)? Seen(double x, double y) => photo?.Invoke(Place(x, y));
             var cars = photo == null ? null : PhotoCars.Find(rings, Seen, solid.Count == 0 ? null : Blocked, park.Seed);
             cars ??= ParkingLayout.Fill(rings, park.Seed, blocked: solid.Count == 0 ? null : Blocked);

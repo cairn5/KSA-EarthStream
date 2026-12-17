@@ -1,0 +1,165 @@
+{
+  "description": "Hitches when the camera is swung round quickly, in the map view and in flight. The camera circles what it looks at, as dragging the mouse does. Every sweep is flown twice: the first has new places to load, the second is camera motion alone. Run with -SafeMode true too, for the game's own baseline.",
+  "defaults": {
+    "body": "Earth",
+    "altitudeReference": "terrain",
+    "timing": {"bootFrames": 240, "holdFrames": 30, "settleFrames": 60, "warmFrames": 5, "screenshotScale": 1, "screenshotFlags": "", "bootTimeoutSeconds": 200, "stepTimeoutSeconds": 60, "fileTimeoutSeconds": 30, "warpTimeoutSeconds": 90}
+  },
+  "scenarios": [
+    {
+      "name": "spin",
+      "description": "Map view spins and tumbles round the Earth, then fast circles round a point in Houston from 200 m, 2 km and 20 km, and a swinging zoom out.",
+      "poses": [
+        {
+          "name": "map-spin-first",
+          "lat": 0,
+          "lon": 0,
+          "altitudeReference": "datum",
+          "map": true,
+          "alt": 16000000,
+          "heading": 0,
+          "pitch": -20,
+          "sweep": {"heading": 720, "seconds": 8}
+        },
+        {
+          "name": "map-spin-again",
+          "lat": 0,
+          "lon": 0,
+          "altitudeReference": "datum",
+          "map": true,
+          "alt": 16000000,
+          "heading": 0,
+          "pitch": -20,
+          "sweep": {"heading": 720, "seconds": 8}
+        },
+        {
+          "name": "map-tumble-first",
+          "lat": 0,
+          "lon": 0,
+          "altitudeReference": "datum",
+          "map": true,
+          "alt": 12000000,
+          "heading": 0,
+          "pitch": -80,
+          "sweep": {"heading": 540, "pitch": 70, "seconds": 6}
+        },
+        {
+          "name": "map-tumble-again",
+          "lat": 0,
+          "lon": 0,
+          "altitudeReference": "datum",
+          "map": true,
+          "alt": 12000000,
+          "heading": 0,
+          "pitch": -80,
+          "sweep": {"heading": 540, "pitch": 70, "seconds": 6}
+        },
+        {
+          "name": "map-near-first",
+          "lat": 0,
+          "lon": 0,
+          "altitudeReference": "datum",
+          "map": true,
+          "alt": 7500000,
+          "heading": 0,
+          "pitch": -25,
+          "sweep": {"heading": 360, "seconds": 8}
+        },
+        {
+          "name": "map-near-again",
+          "lat": 0,
+          "lon": 0,
+          "altitudeReference": "datum",
+          "map": true,
+          "alt": 7500000,
+          "heading": 0,
+          "pitch": -25,
+          "sweep": {"heading": 360, "seconds": 8}
+        },
+        {
+          "name": "orbit-200m-first",
+          "lat": 29.755,
+          "lon": -95.366,
+          "alt": 50,
+          "orbit": 200,
+          "heading": 0,
+          "pitch": -10,
+          "waitOnDemandIdleSeconds": 60,
+          "sweep": {"heading": 1080, "seconds": 8}
+        },
+        {
+          "name": "orbit-200m-again",
+          "lat": 29.755,
+          "lon": -95.366,
+          "alt": 50,
+          "orbit": 200,
+          "heading": 0,
+          "pitch": -10,
+          "sweep": {"heading": 1080, "seconds": 8}
+        },
+        {
+          "name": "orbit-2km-first",
+          "lat": 29.755,
+          "lon": -95.366,
+          "alt": 50,
+          "orbit": 2000,
+          "heading": 0,
+          "pitch": -15,
+          "waitOnDemandIdleSeconds": 60,
+          "sweep": {"heading": 720, "pitch": -40, "seconds": 6}
+        },
+        {
+          "name": "orbit-2km-again",
+          "lat": 29.755,
+          "lon": -95.366,
+          "alt": 50,
+          "orbit": 2000,
+          "heading": 0,
+          "pitch": -15,
+          "sweep": {"heading": 720, "pitch": -40, "seconds": 6}
+        },
+        {
+          "name": "orbit-20km-first",
+          "lat": 29.755,
+          "lon": -95.366,
+          "alt": 50,
+          "orbit": 20000,
+          "heading": 0,
+          "pitch": -20,
+          "waitOnDemandIdleSeconds": 60,
+          "sweep": {"heading": 720, "seconds": 6}
+        },
+        {
+          "name": "orbit-20km-again",
+          "lat": 29.755,
+          "lon": -95.366,
+          "alt": 50,
+          "orbit": 20000,
+          "heading": 0,
+          "pitch": -20,
+          "sweep": {"heading": 720, "seconds": 6}
+        },
+        {
+          "name": "zoom-first",
+          "lat": 29.755,
+          "lon": -95.366,
+          "alt": 50,
+          "orbit": 300,
+          "heading": 0,
+          "pitch": -30,
+          "sweep": {"orbit": 60000, "heading": 180, "seconds": 3}
+        },
+        {
+          "name": "zoom-again",
+          "lat": 29.755,
+          "lon": -95.366,
+          "alt": 50,
+          "orbit": 300,
+          "heading": 0,
+          "pitch": -30,
+          "sweep": {"orbit": 60000, "heading": 180, "seconds": 3}
+        }
+      ]
+    }
+  ]
+}
