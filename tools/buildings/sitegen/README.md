@@ -54,3 +54,13 @@ After generating facility seed 45, keep the same site inputs and run these comma
 The output directory is `lc39a/pbr-45` under the data root. The 4096 square maps share the north-up facility bounds. FLUX generates the colour and relief references at 1 m per pixel. The bake rasterizes the mapped classes at 25 cm per pixel and adds seeded detail. Only filtered local variation in the AI relief contributes to displacement. The peak cosmetic offsets are 44 mm for vegetation, 22 mm for gravel, 7 mm for asphalt, 4 mm for hardstands and zero for water. These are artistic choices. All outputs are offline assets. Never add this height channel to terrain or collision.
 
 Load albedo as sRGB. Load other maps as linear data. Use OpenGL tangent normals (+Y north), perceptual roughness and zero metalness. Decode unsigned 16-bit displacement using the formula in material.json after conversion to float. The preview uses an overhead camera and angled light with GGX highlights. Review for residual shadows and invented objects before runtime use.
+
+## Runtime material
+
+Run `& $geo tools/buildings/sitegen/pack.py` after the bake. The game reads
+`<dataRoot>/sitegen/lc39a/facility.esmat` near LC-39A. This local asset stays outside Git.
+It contains a 16-byte LC39/version/size/layer header, two 4096-square RGBA8 mip chains
+through 1x1, and a SHA-256 digest over the payload. Layer 0 stores sRGB colour and linear
+roughness. Layer 1 stores normal XY, signed cosmetic displacement centred on 128, and a spare byte.
+The GPU allocation is about 171 MiB within 40 km and releases beyond 60 km. The shader uses
+the height for a bounded parallax offset. Remove the pack before starting to use streamed imagery alone.

@@ -43,7 +43,7 @@
 #define ES_SLOT_CHECKER_0       7   // 1 m cells:   xy anchor cell fraction, z parity (u + 2 v), w cells per uv
 #define ES_SLOT_CHECKER_1       8   // 10 m cells
 #define ES_SLOT_CHECKER_2       9   // 100 m cells
-#define ES_SLOT_VT_HANDLES      10  // bindless handles: x albedo pool, y reserved pool, z indirection tables, w night pool (ES_NO_HANDLE = none)
+#define ES_SLOT_VT_HANDLES      10  // bindless handles: x albedo pool, y facility array, z indirection tables, w facility fade (ES_NO_HANDLE = none)
 #define ES_SLOT_VT_PARAMS       11  // x coarsest table level, y finest table level, z level bias, w table size (pages)
 #define ES_SLOT_VT_BLEND        12  // x/y levels over which biome detail fades out, z luminance match strength, w colour gain
 #define ES_SLOT_VT_FACES        13  // xyz face held by clip face slot 0/1/2 (-1 = unused), w overall imagery opacity
@@ -276,6 +276,7 @@ struct EsVtSample
     float wantedLevel;  // level the pixel footprint asks for
     float detailKeep;   // how much of the stock biome detail tiling to keep, 1 = all
     float materialKeep; // how much of the stock biome normal / roughness / metal / AO to keep, 1 = all
+    vec4 site;          // east/north normal, roughness, facility weight
     bool evaluated;     // the VT ran for this fragment (block active, on the clip face)
 };
 
@@ -287,6 +288,7 @@ EsVtSample EsNoVt()
     s.wantedLevel = -1.0;
     s.detailKeep = 1.0;
     s.materialKeep = 1.0;
+    s.site = vec4(0.0);
     s.evaluated = false;
     return s;
 }
@@ -565,6 +567,38 @@ float EsPageFeather(EsVtContext c, int level, ivec2 page, vec2 local)
     return 1.0 - max(max(x, y), xy);
 }
 
+// Local, north-up LC-39A plate. The high/low anchor subtraction preserves sub-metre offsets.
+const vec3 esCapeEast = vec3(.986583923117, .163254900836, 0.0);
+const vec3 esCapeNorth = vec3(-.0781695517368, .47239514787, .877913632113);
+const vec3 esCapeUp = vec3(.143323702953, -.866135475328, .478819020664);
+
+void EsFacility(inout EsVtSample s, vec3 delta, vec2 uv, vec2 dx, vec2 dy, vec4 handles, vec3 gain, float visible)
+{
+    if (handles.y < 0.0 || handles.w <= 0.0)
+        return;
+    float footprint = max(length(dx),length(dy))*1024.0;
+    float edge = 0.5 - max(abs(uv.x-.5),abs(uv.y-.5));
+    float weight = smoothstep(.004,.035,edge) * (1.0-smoothstep(3.0,12.0,footprint))
+                   * handles.w * visible;
+    if (weight <= 0.0 || dot(delta,delta) > .000001)
+        return;
+    int id = int(handles.y+.5);
+    vec4 relief = textureGrad(sampler2DArray(globalTextureArrays[id],linearRepeatSampler),vec3(uv,1),dx,dy);
+    // One bounded visual parallax step. Physics, depth and the terrain mesh are unchanged.
+    vec3 eye = normalize((uboPlanet.cce2CcfMatrix * vec4(-inWorldPosition.xyz,0)).xyz);
+    float height = (relief.b*255.0-128.0)*(.05/128.0);
+    vec2 offset = vec2(dot(eye,esCapeEast),-dot(eye,esCapeNorth))*height/max(.25,dot(eye,esCapeUp));
+    vec4 surface = textureGrad(sampler2DArray(globalTextureArrays[id],linearRepeatSampler),
+                              vec3(uv+offset/1024.0,0),dx,dy);
+    vec3 albedo = mix(surface.rgb/12.92,pow((surface.rgb+.055)/1.055,vec3(2.4)),
+                      greaterThan(surface.rgb,vec3(.04045)));
+    s.color.rgb = mix(s.color.rgb,albedo*gain,weight);
+    s.color.a = max(s.color.a,weight);
+    s.detailKeep *= 1.0-weight;
+    s.materialKeep *= 1.0-weight;
+    s.site = vec4((relief.rg*255.0-128.0)/127.5, surface.a, weight);
+}
+
 EsVtSample EsSampleVirtualTexture(vec3 stockColor, vec3 sphereTextureNormal)
 {
     EsVtSample s = EsNoVt();
@@ -602,6 +636,19 @@ EsVtSample EsSampleVirtualTexture(vec3 stockColor, vec3 sphereTextureNormal)
     c.duvdx = fc.duvdx;
     c.duvdy = fc.duvdy;
 
+    // Derivatives must precede any divergent table lookup.
+    vec3 siteDelta = vec3(0.0);
+    vec2 siteUv = vec2(0.0), siteDx = vec2(0.0), siteDy = vec2(0.0);
+    if (handles.y >= 0.0)
+    {
+        siteDelta = (v.anchorDirHi - esCapeUp)
+            + (EsSlot(ES_SLOT_ANCHOR_DIR_LO).xyz - vec3(-1.647239e-9, 2.691278e-9, 8.021847e-9))
+            + EsAnchoredDelta(v, inWorldPosition.xyz);
+        vec2 en = vec2(dot(siteDelta,esCapeEast),dot(siteDelta,esCapeNorth))*6371000.0;
+        siteUv = (vec2(512.0,448.0)+vec2(en.x,-en.y))/1024.0;
+        siteDx = dFdx(siteUv);
+        siteDy = dFdy(siteUv);
+    }
     float wanted = EsWantedLevel(c) + params.z;
     s.wantedLevel = wanted;
     s.evaluated = true;
@@ -700,6 +747,7 @@ EsVtSample EsSampleVirtualTexture(vec3 stockColor, vec3 sphereTextureNormal)
     // with sand and dunes, which is what made on-demand water brown in game.
     s.detailKeep = min(s.detailKeep, 1.0 - EsWaterLike(s.color.rgb) * s.color.a);
     s.materialKeep = mix(1.0, s.detailKeep, clamp(blend2.z, 0.0, 1.0));
+    EsFacility(s,siteDelta,siteUv,siteDx,siteDy,handles,gain,visible);
     return s;
 }
 
@@ -714,7 +762,10 @@ vec3 EsSuppressNormal(vec3 detailWorldNormal, vec3 meshTextureNormal, EsVtSample
     if (vt.materialKeep >= 0.999)
         return detailWorldNormal;
     vec3 meshWorld = normalize(meshTextureNormal * mat3(pushConsts.textureMatrix));
-    return normalize(mix(meshWorld, detailWorldNormal, vt.materialKeep));
+    vec3 base = normalize(mix(meshWorld, detailWorldNormal, vt.materialKeep));
+    if (vt.site.w <= 0.0) return base;
+    vec3 slope = (esCapeEast*vt.site.x + esCapeNorth*vt.site.y) * mat3(uboPlanet.cce2CcfMatrix);
+    return normalize(base + vt.site.w*slope);
 }
 
 // Hook: after the material ao blend. The biome roughness / metal / AO go to the stock far-field defaults
@@ -724,6 +775,8 @@ void EsSuppressMaterial(inout float roughness, inout float metallic, inout float
     roughness = mix(0.95, roughness, vt.materialKeep);
     metallic = mix(0.04, metallic, vt.materialKeep);
     ao = mix(1.0, ao, vt.materialKeep);
+    roughness = mix(roughness, vt.site.z, vt.site.w);
+    metallic *= 1.0-vt.site.w;
 }
 
 // ---- Night lights (design 11 section 5) ----

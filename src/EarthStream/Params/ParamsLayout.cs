@@ -37,7 +37,7 @@ public static class ParamsLayout
     public const int SlotChecker0 = 7;
     public const int SlotChecker1 = 8;
     public const int SlotChecker2 = 9;
-    /// <summary>x albedo pool, y reserved second pool, z indirection tables, w night pool (bindless handles).</summary>
+    /// <summary>x albedo pool, y LC-39A material, z indirection tables, w LC-39A fade.</summary>
     public const int SlotVtHandles = 10;
     /// <summary>x coarsest table level, y finest table level, z level bias (+ = sharper), w table size in pages.</summary>
     public const int SlotVtParams = 11;

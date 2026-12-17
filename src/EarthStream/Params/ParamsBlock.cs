@@ -146,7 +146,7 @@ public static class ParamsBuilder
 
     private static void WriteVt(ParamsBlock block, VtBlockState vt)
     {
-        block.SetFloat4(ParamsLayout.SlotVtHandles, vt.PoolHandle, ParamsLayout.NoHandle, vt.TableHandle, ParamsLayout.NoHandle);
+        block.SetFloat4(ParamsLayout.SlotVtHandles, vt.PoolHandle, vt.FacilityHandle, vt.TableHandle, vt.FacilityFade);
         block.SetFloat4(ParamsLayout.SlotVtParams, VtBlockState.MinLevel, vt.MaxLevel, vt.LevelBias, VtBlockState.TableSize);
         block.SetFloat4(ParamsLayout.SlotVtBlend, vt.DetailFadeStartLevel, vt.DetailFadeEndLevel, vt.ColourMatch, vt.ColourGain);
         block.SetFloat4(ParamsLayout.SlotVtFaces, vt.SlotFaces[0], vt.SlotFaces[1], vt.SlotFaces[2], vt.Opacity);
@@ -244,6 +244,8 @@ public sealed class VtBlockState
 
     /// <summary>GPU resources exist, the first tables are uploaded and the camera is over the streamed body.</summary>
     public bool Ready { get; set; }
+    public int FacilityHandle { get; set; } = -1;
+    public float FacilityFade { get; set; } = -1;
     public int PoolHandle { get; set; } = -1;
     public int TableHandle { get; set; } = -1;
 

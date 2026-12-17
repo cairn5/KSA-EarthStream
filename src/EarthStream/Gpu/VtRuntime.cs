@@ -58,6 +58,7 @@ internal static class VtRuntime
     private static CoverageFillSource? _source;
     private static SitePhotoSource? _photos;
     private static VtGpu? _gpu;
+    private static FacilityGpu? _facility;
 
     /// <summary>What the UpdateUvOffsets postfix copies into each viewport's block this frame.</summary>
     public static VtBlockState Block { get; } = new();
@@ -158,6 +159,15 @@ internal static class VtRuntime
         }
     }
 
+    private static void ReleaseFacility()
+    {
+        Block.FacilityHandle = -1;
+        Block.FacilityFade = -1;
+        var old = _facility;
+        _facility = null;
+        old?.Dispose();
+    }
+
     private static void Frame(PlanetRenderer renderer, CommandBuffer commandBuffer, int frameIndex)
     {
         if (!PlanetShaderSwap.IsActive || !ParamsChannel.Healthy)
@@ -241,6 +251,19 @@ internal static class VtRuntime
         // Record uploads every dirty table in this same command buffer, so once the clip stack has a face its
         // tables are on the GPU before any draw of this frame reads them.
         _gpu!.Record(commandBuffer, frameIndex, update, engine.Clip);
+        if (over && _config.Body == "Earth")
+        {
+            var ccf = new Vec3d(cameraCcf.X, cameraCcf.Y, cameraCcf.Z);
+            double distance = (ccf - EarthStream.Core.Heights.PadGround.CapeDirection * body!.MeanRadius).Length;
+            if (distance < 40000)
+            {
+                _facility ??= new FacilityGpu();
+                Block.FacilityHandle = _facility.Record(commandBuffer, frameIndex, _config.DataRoot);
+                Block.FacilityFade = _facility.Fade;
+            }
+            else if (distance > 60000 && _facility != null)
+                ReleaseFacility();
+        }
         Publish(engine, over && engine.Clip.Face >= 0);
         Clutter.VegetationRuntime.Record(commandBuffer, frameIndex);
         uploadProbe.Dispose();
@@ -474,6 +497,7 @@ internal static class VtRuntime
             {
                 Block.PoolHandle = -1;
                 Block.TableHandle = -1;
+                Try(ReleaseFacility);
                 Try(gpu.Dispose);
             }
             else
