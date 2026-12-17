@@ -45,14 +45,28 @@ public static class CapeRelief
             HeightCodec.Write(rgba.Slice(i*4,4), HeightCodec.Encode(Metres(i)+datumOffset,1));
     }
 
+    // The entire probe disc must be inside the immutable, unfeathered part of
+    // the survey. A partially restored save must keep the ordinary guard.
+    public static bool ShieldsCraft(Vec3d direction, bool fullSurvey, double probeM)
+    {
+        if (!fullSurvey || !(probeM >= 0)) return false;
+        return InteriorMargin(direction) >= probeM;
+    }
+
+    private static double InteriorMargin(Vec3d direction)
+    {
+        var delta = (direction - Up)*CubeMap.EarthRadiusMeters;
+        if (Vec3d.Dot(delta,delta) > 750*750) return double.NegativeInfinity;
+        double east = Vec3d.Dot(delta, East), north = Vec3d.Dot(delta, North);
+        return 480 - Math.Max(Math.Abs(east),Math.Abs(north+SouthOffset));
+    }
+
     public static bool TryInterior(Vec3d direction, out double height)
     {
         height = 0;
+        if (InteriorMargin(direction) < 0) return false;
         var delta = (direction - Up)*CubeMap.EarthRadiusMeters;
-        if (Vec3d.Dot(delta,delta) > 750*750) return false;
-        double east = Vec3d.Dot(delta, East), north = Vec3d.Dot(delta, North);
-        if (Math.Max(Math.Abs(east),Math.Abs(north+SouthOffset)) > 480) return false;
-        height = Survey(east,north);
+        height = Survey(Vec3d.Dot(delta,East),Vec3d.Dot(delta,North));
         return true;
     }
 

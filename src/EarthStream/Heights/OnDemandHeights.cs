@@ -423,8 +423,11 @@ internal static class OnDemandHeights
             var dir = new Vec3d(p.X, p.Y, p.Z).Normalized();
             if (IsAtRestOrLow(vehicle))
             {
-                // Its terrain tiles are left alone either way: shielded, its ground cannot change.
-                if (!Shielded(field, dir, Dynamics.Max(d => d.Priority), radius))
+                // The embedded survey is itself in Dynamics, so its priority cannot
+                // exceed Dynamics.Max. FullSurvey guarantees the independent terrain
+                // sampler owns this entire disc. Keep save/restore guards unchanged.
+                if (!CapeRelief.ShieldsCraft(dir, FullSurvey, ShieldProbeM)
+                    && !Shielded(field, dir, Dynamics.Max(d => d.Priority), radius))
                     guards.Add(dir);
             }
             else if (vehicle.HasPhysicsBubble)

@@ -22,6 +22,36 @@ public static class PadGroundTests
     }
 
     [Test]
+    public static void CapeProtectsTheCraftWhileLowerPriorityPagesFillTheCoast()
+    {
+        var dir = PadGround.CapeDirection;
+        var east = Vec3d.Cross(new Vec3d(0,0,1),dir).Normalized();
+        var north = Vec3d.Cross(dir,east);
+        Vec3d Offset(double e, double n) => (dir+(east*e+north*n)/CubeMap.EarthRadiusMeters).Normalized();
+        var survey = CapeRelief.Create(61, 0);
+        var coast = new DynamicHeightLayer("coast",15,15,60,_ => Flat(1.75,1));
+        var set = HeightLayerSet.Open([], [survey,coast]);
+        var field = new HeightField(set, new HeightPageStore(set)) { Active = true };
+        Assert.True(!field.FullyCoveredAbove(dir,61));
+        Assert.True(field.FullyCoveredAbove(dir,60));
+        Assert.True(CapeRelief.ShieldsCraft(dir,true,100));
+        Assert.True(!CapeRelief.ShieldsCraft(dir,false,100));
+        Assert.True(!CapeRelief.ShieldsCraft(Offset(381,0),true,100));
+        Assert.True(!CapeRelief.ShieldsCraft(Offset(0,317),true,100));
+        Assert.True(!CapeRelief.ShieldsCraft(Offset(0,-445),true,100));
+        Assert.True(!CapeRelief.ShieldsCraft(dir * -1,true,100));
+        var outside = Offset(530,0);
+        Assert.True(!field.TrySample(outside,out _,out float c) || c == 0);
+        Assert.True(field.TrySample(dir,out float before,out _));
+        coast.Publish([PageKey.FromDirection(dir,15),PageKey.FromDirection(outside,15)]);
+        Assert.True(field.TrySample(dir,out float after,out _));
+        Assert.Near(before,after,.001);
+        Assert.True(field.TrySample(outside,out float h,out float coverage));
+        Assert.Near(1.75,h,.001);
+        Assert.Near(1,coverage,.001);
+    }
+
+    [Test]
     public static void SurveyNeverIncludesBridgeOrArtificialExcavation()
     {
         var layer = CapeRelief.Create(61, 0);
