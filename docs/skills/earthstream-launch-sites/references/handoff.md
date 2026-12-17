@@ -2,6 +2,8 @@
 
 ## Starbase in use, cars and fence (17 December 2026, night)
 
+Later (23:00, 48338f4): the H of equipment frames left out and the triangle made a wedge; flown on the test profile and the building set installed on the main profile. Previous set: `D:/KSAData/backups/before-48338f4-20261217/buildings/starbase_merged2`.
+
 Starbase was redone from a newer picture Oliver sent (lined up on the map; layout only, no pixels used): paving in the north, dirt in the south and the southern block, a sandy haul road round them, worn ground with stains and faint tracks drawn by the model (seed 61), cars on the roadside cars of the streamed photo, two car parks, 34 containers, and a chain-link fence with gates. Flown by day on the test profile (`D:/KSAData/screens/20261217-223715-smoke`), no errors. Not flown at night. **On the main profile since 22:42 (bf3e49a)**, at Oliver's yes: the mod and `sitegen/starbase`. To go back: `~/KSA-ModBackups/EarthStream-before-bf3e49a-20261217/EarthStream` as the mod folder and `D:/KSAData/backups/before-bf3e49a-20261217/sitegen/starbase` as `D:/KSAData/sitegen/starbase`. Starbase's levelled ground was not redone for the new east edge (up to 20 m wider there).
 
 Also new: Mods > EarthStream in the game's menu, cache sliders in the on-demand window (saved in `<cacheRoot>/user-settings.json`), and a release README. Not yet seen in the game by eye: the menu entry (the log says it is added). Before release: a LICENSE file, and a newer city picture for the README (`docs/images/city.jpg` is from 15 Dec).
