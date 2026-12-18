@@ -1,0 +1,108 @@
+{
+ "osm": "way/1488732177",
+ "name": "",
+ "building": "static_caravan",
+ "man_made": null,
+ "area_m2": 17.5,
+ "perimeter_m": 18.2,
+ "circularity": 0.662,
+ "fallback": "no lidar points on the footprint (built or changed after Jan-Feb 2023, demolished, or open structure): LoD1 prism",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     681804.283,
+     2875832.147
+    ],
+    [
+     681804.224,
+     2875834.894
+    ],
+    [
+     681810.581,
+     2875835.016
+    ],
+    [
+     681810.64,
+     2875832.269
+    ],
+    [
+     681804.283,
+     2875832.147
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 13,
+  "used": 0,
+  "class6": 0,
+  "class1": 0,
+  "removed": {
+   "near_ground": 13
+  },
+  "density_per_m2": 0.0,
+  "ground_points": 18947,
+  "occupancy": 0.0,
+  "height_p95_above_ground_m": 0.0
+ },
+ "ground": {
+  "navd88_m": 1.85,
+  "min_navd88_m": 1.78,
+  "source": "lidar_class2",
+  "dem_navd88_m": 1.841,
+  "foundation_navd88_m": -0.72
+ },
+ "ortho_window_6343": [
+  681803.0,
+  2875831.0,
+  681811.75,
+  2875836.25
+ ],
+ "height_source": "lod1:default",
+ "kind": "prism",
+ "roof_type": "fallback",
+ "fallback_code": "no_lidar",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 12,
+  "volume_m3": 106.0
+ },
+ "lod1_height_m": 3.5,
+ "heights": {
+  "ridge_navd88_m": 5.35,
+  "ridge_above_ground_m": 3.5,
+  "roof_min_above_ground_m": 3.5,
+  "eave_navd88_m": 5.35,
+  "eave_above_ground_m": 3.5
+ },
+ "storey_m": 3.5,
+ "priority": 1,
+ "seconds": 0.01,
+ "faces": null,
+ "centroid": {
+  "e": 681807.432,
+  "n": 2875833.582,
+  "lat": 25.98994665000306,
+  "lon": -97.18367994999969
+ },
+ "trim": {
+  "ground": 1.850000023841858,
+  "band": "residential_wall",
+  "axis": [
+   0.9998173600781104,
+   0.01911142293075641
+  ],
+  "origin": [
+   681807.4319286059,
+   2875833.5817600894
+  ],
+  "tank": false,
+  "eave": 5.350000023841858
+ },
+ "roof_ortho": "roof_ortho/way_1488732177.jpg"
+}

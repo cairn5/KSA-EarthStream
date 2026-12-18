@@ -1,0 +1,179 @@
+{
+ "osm": "way/1254512812",
+ "name": "",
+ "building": "yes",
+ "man_made": "storage_tank",
+ "area_m2": 146.8,
+ "perimeter_m": 43.1,
+ "circularity": 0.991,
+ "fallback": "no lidar points on the footprint (built or changed after Jan-Feb 2023, demolished, or open structure): tank from footprint",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     681228.478,
+     2875319.502
+    ],
+    [
+     681226.418,
+     2875318.609
+    ],
+    [
+     681224.167,
+     2875318.434
+    ],
+    [
+     681221.986,
+     2875318.98
+    ],
+    [
+     681220.097,
+     2875320.184
+    ],
+    [
+     681218.701,
+     2875321.937
+    ],
+    [
+     681217.93,
+     2875324.109
+    ],
+    [
+     681217.918,
+     2875326.414
+    ],
+    [
+     681218.669,
+     2875328.585
+    ],
+    [
+     681220.106,
+     2875330.389
+    ],
+    [
+     681222.061,
+     2875331.635
+    ],
+    [
+     681224.307,
+     2875332.153
+    ],
+    [
+     681226.614,
+     2875331.908
+    ],
+    [
+     681228.7,
+     2875330.929
+    ],
+    [
+     681230.314,
+     2875329.367
+    ],
+    [
+     681231.333,
+     2875327.375
+    ],
+    [
+     681231.654,
+     2875325.153
+    ],
+    [
+     681231.254,
+     2875322.953
+    ],
+    [
+     681230.15,
+     2875320.999
+    ],
+    [
+     681228.478,
+     2875319.502
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 439,
+  "used": 3,
+  "class6": 0,
+  "class1": 3,
+  "removed": {
+   "near_ground": 436
+  },
+  "density_per_m2": 0.02,
+  "ground_points": 22649,
+  "occupancy": 0.016,
+  "height_p95_above_ground_m": 1.07
+ },
+ "ground": {
+  "navd88_m": 2.74,
+  "min_navd88_m": 2.61,
+  "source": "lidar_class2",
+  "dem_navd88_m": 2.737,
+  "foundation_navd88_m": 0.11
+ },
+ "ortho_window_6343": [
+  681216.75,
+  2875317.25,
+  681232.75,
+  2875333.25
+ ],
+ "height_source": "lod1:default",
+ "eave_navd88_m": 16.08113066735346,
+ "kind": "cylinder",
+ "roof_type": "fallback",
+ "fallback_code": "no_lidar",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 602,
+  "volume_m3": 2459.6
+ },
+ "lod1_height_m": 15.05,
+ "cylinder": {
+  "centre_6343": [
+   681224.7434499571,
+   2875325.2861113204
+  ],
+  "radius_m": 6.835,
+  "circle_source": "footprint",
+  "cap": "dome",
+  "cap_rise_m": 1.709
+ },
+ "heights": {
+  "ridge_navd88_m": 17.79,
+  "ridge_above_ground_m": 15.05,
+  "roof_min_above_ground_m": 13.341,
+  "eave_navd88_m": 16.081,
+  "eave_above_ground_m": 13.341
+ },
+ "storey_m": 3.335,
+ "priority": 0,
+ "seconds": 0.08,
+ "faces": null,
+ "centroid": {
+  "e": 681224.743,
+  "n": 2875325.286,
+  "lat": 25.985432068134557,
+  "lon": -97.1895691947798
+ },
+ "trim": {
+  "ground": 2.740000009536743,
+  "band": "industrial_wall",
+  "axis": [
+   -0.9969837371249326,
+   -0.07761074608843296
+  ],
+  "origin": [
+   681224.7434499571,
+   2875325.2861113204
+  ],
+  "tank": true,
+  "eave": 16.08113066735346
+ },
+ "roof_ortho": "roof_ortho/way_1254512812.jpg"
+}

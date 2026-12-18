@@ -1,0 +1,108 @@
+{
+ "osm": "way/1488732184",
+ "name": "",
+ "building": "static_caravan",
+ "man_made": null,
+ "area_m2": 14.6,
+ "perimeter_m": 16.1,
+ "circularity": 0.707,
+ "fallback": "no lidar points on the footprint (built or changed after Jan-Feb 2023, demolished, or open structure): LoD1 prism",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     681773.838,
+     2875806.44
+    ],
+    [
+     681773.799,
+     2875809.198
+    ],
+    [
+     681779.095,
+     2875809.283
+    ],
+    [
+     681779.134,
+     2875806.525
+    ],
+    [
+     681773.838,
+     2875806.44
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 1,
+  "used": 0,
+  "class6": 0,
+  "class1": 0,
+  "removed": {
+   "near_ground": 1
+  },
+  "density_per_m2": 0.0,
+  "ground_points": 17572,
+  "occupancy": 0.0,
+  "height_p95_above_ground_m": 0.0
+ },
+ "ground": {
+  "navd88_m": 1.77,
+  "min_navd88_m": 1.73,
+  "source": "lidar_class2",
+  "dem_navd88_m": 1.771,
+  "foundation_navd88_m": -0.77
+ },
+ "ortho_window_6343": [
+  681772.75,
+  2875805.25,
+  681780.25,
+  2875810.5
+ ],
+ "height_source": "lod1:default",
+ "kind": "prism",
+ "roof_type": "fallback",
+ "fallback_code": "no_lidar",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 12,
+  "volume_m3": 88.2
+ },
+ "lod1_height_m": 3.5,
+ "heights": {
+  "ridge_navd88_m": 5.27,
+  "ridge_above_ground_m": 3.5,
+  "roof_min_above_ground_m": 3.5,
+  "eave_navd88_m": 5.27,
+  "eave_above_ground_m": 3.5
+ },
+ "storey_m": 3.5,
+ "priority": 1,
+ "seconds": 0.01,
+ "faces": null,
+ "centroid": {
+  "e": 681776.467,
+  "n": 2875807.862,
+  "lat": 25.989718400001994,
+  "lon": -97.18399274999979
+ },
+ "trim": {
+  "ground": 1.7699999809265137,
+  "band": "residential_wall",
+  "axis": [
+   -0.9998726014788418,
+   -0.01596185490264674
+  ],
+  "origin": [
+   681776.4665228956,
+   2875807.861521684
+  ],
+  "tank": false,
+  "eave": 5.269999980926514
+ },
+ "roof_ortho": "roof_ortho/way_1488732184.jpg"
+}

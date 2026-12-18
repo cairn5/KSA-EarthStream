@@ -1,0 +1,176 @@
+{
+ "osm": "way/1240886763",
+ "name": "",
+ "building": "yes",
+ "man_made": "storage_tank",
+ "area_m2": 5.0,
+ "perimeter_m": 8.0,
+ "circularity": 0.991,
+ "fallback": "lidar roof tops out 1.7 m above ground (vehicles or containers on the lot in early 2023, built later): LoD1 prism",
+ "notes": [
+  "cylinder rejected: no usable top profile",
+  "1 small plane(s) far above the roof dropped as clutter"
+ ],
+ "footprint_6343": [
+  [
+   [
+    [
+     681444.782,
+     2875662.454
+    ],
+    [
+     681444.848,
+     2875662.011
+    ],
+    [
+     681444.754,
+     2875661.589
+    ],
+    [
+     681444.519,
+     2875661.209
+    ],
+    [
+     681444.172,
+     2875660.938
+    ],
+    [
+     681443.754,
+     2875660.8
+    ],
+    [
+     681443.303,
+     2875660.816
+    ],
+    [
+     681442.9,
+     2875660.976
+    ],
+    [
+     681442.596,
+     2875661.238
+    ],
+    [
+     681442.391,
+     2875661.567
+    ],
+    [
+     681442.296,
+     2875661.954
+    ],
+    [
+     681442.32,
+     2875662.342
+    ],
+    [
+     681442.476,
+     2875662.71
+    ],
+    [
+     681442.722,
+     2875663.012
+    ],
+    [
+     681443.059,
+     2875663.228
+    ],
+    [
+     681443.438,
+     2875663.321
+    ],
+    [
+     681443.839,
+     2875663.305
+    ],
+    [
+     681444.242,
+     2875663.133
+    ],
+    [
+     681444.577,
+     2875662.839
+    ],
+    [
+     681444.782,
+     2875662.454
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 49,
+  "used": 31,
+  "class6": 0,
+  "class1": 31,
+  "removed": {
+   "near_ground": 17,
+   "statistical": 1
+  },
+  "density_per_m2": 6.19,
+  "ground_points": 14246,
+  "occupancy": 1.0,
+  "height_p95_above_ground_m": 1.76
+ },
+ "ground": {
+  "navd88_m": 2.44,
+  "min_navd88_m": 2.32,
+  "source": "lidar_class2",
+  "dem_navd88_m": 2.417,
+  "foundation_navd88_m": -0.18
+ },
+ "ortho_window_6343": [
+  681441.25,
+  2875659.75,
+  681446.0,
+  2875664.5
+ ],
+ "low_faces": {
+  "share": 1.0,
+  "ridge_above_ground_m": 1.72
+ },
+ "height_source": "lod1:ndsm",
+ "kind": "prism",
+ "roof_type": "fallback",
+ "fallback_code": "low_roof_2023",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 72,
+  "volume_m3": 21.7
+ },
+ "lod1_height_m": 1.71,
+ "heights": {
+  "ridge_navd88_m": 4.15,
+  "ridge_above_ground_m": 1.71,
+  "roof_min_above_ground_m": 1.71,
+  "eave_navd88_m": 4.15,
+  "eave_above_ground_m": 1.71
+ },
+ "storey_m": 1.71,
+ "priority": 0,
+ "seconds": 0.07,
+ "faces": null,
+ "centroid": {
+  "e": 681443.567,
+  "n": 2875662.059,
+  "lat": 25.988444193243723,
+  "lon": -97.18733738882868
+ },
+ "trim": {
+  "ground": 2.440000057220459,
+  "band": "industrial_wall",
+  "axis": [
+   0.9214006221451305,
+   -0.38861406756648204
+  ],
+  "origin": [
+   681443.5671361383,
+   2875662.0593963508
+  ],
+  "tank": false,
+  "eave": 4.150000057220459
+ },
+ "roof_ortho": "roof_ortho/way_1240886763.jpg"
+}

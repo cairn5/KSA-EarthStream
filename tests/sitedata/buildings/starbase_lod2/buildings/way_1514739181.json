@@ -1,0 +1,108 @@
+{
+ "osm": "way/1514739181",
+ "name": "",
+ "building": "static_caravan",
+ "man_made": null,
+ "area_m2": 33.2,
+ "perimeter_m": 29.8,
+ "circularity": 0.472,
+ "fallback": "no lidar points on the footprint (built or changed after Jan-Feb 2023, demolished, or open structure): LoD1 prism",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     682211.263,
+     2876229.398
+    ],
+    [
+     682205.01,
+     2876239.803
+    ],
+    [
+     682207.364,
+     2876241.199
+    ],
+    [
+     682213.617,
+     2876230.793
+    ],
+    [
+     682211.263,
+     2876229.398
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 913,
+  "used": 1,
+  "class6": 0,
+  "class1": 1,
+  "removed": {
+   "near_ground": 912
+  },
+  "density_per_m2": 0.03,
+  "ground_points": 13319,
+  "occupancy": 0.0,
+  "height_p95_above_ground_m": 0.97
+ },
+ "ground": {
+  "navd88_m": 1.37,
+  "min_navd88_m": 1.25,
+  "source": "lidar_class2",
+  "dem_navd88_m": 1.38,
+  "foundation_navd88_m": -1.25
+ },
+ "ortho_window_6343": [
+  682204.0,
+  2876228.25,
+  682214.75,
+  2876242.25
+ ],
+ "height_source": "lod1:default",
+ "kind": "prism",
+ "roof_type": "fallback",
+ "fallback_code": "no_lidar",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 12,
+  "volume_m3": 203.3
+ },
+ "lod1_height_m": 3.5,
+ "heights": {
+  "ridge_navd88_m": 4.87,
+  "ridge_above_ground_m": 3.5,
+  "roof_min_above_ground_m": 3.5,
+  "eave_navd88_m": 4.87,
+  "eave_above_ground_m": 3.5
+ },
+ "storey_m": 3.5,
+ "priority": 2,
+ "seconds": 0.02,
+ "faces": null,
+ "centroid": {
+  "e": 682209.314,
+  "n": 2876235.298,
+  "lat": 25.993521799998263,
+  "lon": -97.1796107499856
+ },
+ "trim": {
+  "ground": 1.3700000047683716,
+  "band": "residential_wall",
+  "axis": [
+   -0.5150970441264222,
+   0.8571318656614177
+  ],
+  "origin": [
+   682209.3135202545,
+   2876235.298245573
+  ],
+  "tank": false,
+  "eave": 4.870000004768372
+ },
+ "roof_ortho": "roof_ortho/way_1514739181.jpg"
+}

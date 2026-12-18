@@ -1,0 +1,111 @@
+{
+ "osm": "way/1342586872",
+ "name": "",
+ "building": "house",
+ "man_made": null,
+ "area_m2": 54.0,
+ "perimeter_m": 33.8,
+ "circularity": 0.595,
+ "fallback": "lidar covers only 13% of the footprint (built or changed after Jan-Feb 2023, demolished, or open structure): LoD1 prism",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     682014.765,
+     2876269.364
+    ],
+    [
+     682022.89,
+     2876259.727
+    ],
+    [
+     682019.604,
+     2876256.978
+    ],
+    [
+     682011.469,
+     2876266.626
+    ],
+    [
+     682014.765,
+     2876269.364
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 344,
+  "used": 99,
+  "class6": 0,
+  "class1": 99,
+  "removed": {
+   "near_ground": 244,
+   "statistical": 1,
+   "spikes": 0,
+   "above_gap": 0
+  },
+  "density_per_m2": 1.83,
+  "ground_points": 16838,
+  "occupancy": 0.132,
+  "height_p95_above_ground_m": 2.37
+ },
+ "ground": {
+  "navd88_m": 1.55,
+  "min_navd88_m": 1.36,
+  "source": "lidar_class2",
+  "dem_navd88_m": 1.629,
+  "foundation_navd88_m": -1.14
+ },
+ "ortho_window_6343": [
+  682010.25,
+  2876255.75,
+  682024.0,
+  2876270.5
+ ],
+ "height_source": "lod1:ndsm",
+ "kind": "prism",
+ "roof_type": "fallback",
+ "fallback_code": "low_lidar_coverage",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 12,
+  "volume_m3": 422.0
+ },
+ "lod1_height_m": 5.12,
+ "heights": {
+  "ridge_navd88_m": 6.67,
+  "ridge_above_ground_m": 5.12,
+  "roof_min_above_ground_m": 5.12,
+  "eave_navd88_m": 6.67,
+  "eave_above_ground_m": 5.12
+ },
+ "storey_m": 2.56,
+ "priority": 2,
+ "seconds": 0.03,
+ "faces": null,
+ "centroid": {
+  "e": 682017.181,
+  "n": 2876263.173,
+  "lat": 25.993797523838182,
+  "lon": -97.18152562937976
+ },
+ "trim": {
+  "ground": 1.5499999523162842,
+  "band": "residential_wall",
+  "axis": [
+   0.6445735986956209,
+   -0.7645422655841707
+  ],
+  "origin": [
+   682017.1813961782,
+   2876263.173479191
+  ],
+  "tank": false,
+  "eave": 6.669999952316284
+ },
+ "roof_ortho": "roof_ortho/way_1342586872.jpg"
+}

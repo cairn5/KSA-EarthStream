@@ -1,0 +1,106 @@
+{
+ "osm": "way/1252202364",
+ "name": "",
+ "building": "yes",
+ "man_made": null,
+ "area_m2": 15.3,
+ "perimeter_m": 16.0,
+ "circularity": 0.753,
+ "fallback": "no lidar points on the footprint (built or changed after Jan-Feb 2023, demolished, or open structure): LoD1 prism",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     682146.741,
+     2876111.162
+    ],
+    [
+     682145.087,
+     2876108.447
+    ],
+    [
+     682140.966,
+     2876110.938
+    ],
+    [
+     682142.631,
+     2876113.653
+    ],
+    [
+     682146.741,
+     2876111.162
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 0,
+  "used": 0,
+  "class6": 0,
+  "class1": 0,
+  "removed": {},
+  "density_per_m2": 0.0,
+  "ground_points": 18740,
+  "occupancy": 0.0,
+  "height_p95_above_ground_m": 0.0
+ },
+ "ground": {
+  "navd88_m": 1.84,
+  "min_navd88_m": 1.73,
+  "source": "lidar_class2",
+  "dem_navd88_m": 1.774,
+  "foundation_navd88_m": -0.77
+ },
+ "ortho_window_6343": [
+  682139.75,
+  2876107.25,
+  682147.75,
+  2876114.75
+ ],
+ "height_source": "lod1:default",
+ "kind": "prism",
+ "roof_type": "fallback",
+ "fallback_code": "no_lidar",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 12,
+  "volume_m3": 116.6
+ },
+ "lod1_height_m": 5.0,
+ "heights": {
+  "ridge_navd88_m": 6.84,
+  "ridge_above_ground_m": 5.0,
+  "roof_min_above_ground_m": 5.0,
+  "eave_navd88_m": 6.84,
+  "eave_above_ground_m": 5.0
+ },
+ "storey_m": 2.5,
+ "priority": 2,
+ "seconds": 0.02,
+ "faces": null,
+ "centroid": {
+  "e": 682143.855,
+  "n": 2876111.05,
+  "lat": 25.992408649629922,
+  "lon": -97.1802817331453
+ },
+ "trim": {
+  "ground": 1.840000033378601,
+  "band": "industrial_wall",
+  "axis": [
+   0.8551879271722382,
+   -0.518318057971021
+  ],
+  "origin": [
+   682143.8553919545,
+   2876111.0499005867
+  ],
+  "tank": false,
+  "eave": 6.840000033378601
+ },
+ "roof_ortho": "roof_ortho/way_1252202364.jpg"
+}

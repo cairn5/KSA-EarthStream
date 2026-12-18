@@ -1,0 +1,108 @@
+{
+ "osm": "way/1201582208",
+ "name": "",
+ "building": "warehouse",
+ "man_made": null,
+ "area_m2": 115.6,
+ "perimeter_m": 43.4,
+ "circularity": 0.77,
+ "fallback": "no lidar points on the footprint (built or changed after Jan-Feb 2023, demolished, or open structure): LoD1 prism",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     681119.335,
+     2875148.048
+    ],
+    [
+     681125.629,
+     2875154.927
+    ],
+    [
+     681134.827,
+     2875146.611
+    ],
+    [
+     681128.533,
+     2875139.732
+    ],
+    [
+     681119.335,
+     2875148.048
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 5,
+  "used": 0,
+  "class6": 0,
+  "class1": 0,
+  "removed": {
+   "near_ground": 5
+  },
+  "density_per_m2": 0.0,
+  "ground_points": 24761,
+  "occupancy": 0.0,
+  "height_p95_above_ground_m": 0.0
+ },
+ "ground": {
+  "navd88_m": 3.43,
+  "min_navd88_m": 2.79,
+  "source": "lidar_class2",
+  "dem_navd88_m": 3.47,
+  "foundation_navd88_m": 0.29
+ },
+ "ortho_window_6343": [
+  681118.25,
+  2875138.5,
+  681136.0,
+  2875156.0
+ ],
+ "height_source": "lod1:default",
+ "kind": "prism",
+ "roof_type": "fallback",
+ "fallback_code": "no_lidar",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 12,
+  "volume_m3": 1403.7
+ },
+ "lod1_height_m": 9.0,
+ "heights": {
+  "ridge_navd88_m": 12.43,
+  "ridge_above_ground_m": 9.0,
+  "roof_min_above_ground_m": 9.0,
+  "eave_navd88_m": 12.43,
+  "eave_above_ground_m": 9.0
+ },
+ "storey_m": 3.0,
+ "priority": 1,
+ "seconds": 0.02,
+ "faces": null,
+ "centroid": {
+  "e": 681127.081,
+  "n": 2875147.33,
+  "lat": 25.98383815000703,
+  "lon": -97.19056904999236
+ },
+ "trim": {
+  "ground": 3.430000066757202,
+  "band": "industrial_wall",
+  "axis": [
+   -0.7417965636284388,
+   0.6706249758166181
+  ],
+  "origin": [
+   681127.0808722074,
+   2875147.3295103125
+  ],
+  "tank": false,
+  "eave": 12.430000066757202
+ },
+ "roof_ortho": "roof_ortho/way_1201582208.jpg"
+}

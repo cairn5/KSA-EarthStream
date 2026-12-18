@@ -1,0 +1,165 @@
+{
+ "mergeVersion": "2.0",
+ "built": "2026-12-17T22:49:07Z",
+ "inputs": {
+  "lod1Specs": 552,
+  "lod2Metas": 551,
+  "lod2Dir": "D:\\KSAData\\buildings\\starbase_lod2",
+  "lod1Covered": 11,
+  "replacedByParts": 1,
+  "outsideDem": 4
+ },
+ "heightSources": {
+  "default": 283,
+  "osm_height": 39,
+  "osm_levels": 2,
+  "ndsm": 185,
+  "footprint": 43
+ },
+ "counts": {
+  "excluded": 4,
+  "lod1": 405,
+  "lod2": 147,
+  "skipped": 4,
+  "replaced": 1
+ },
+ "union": 561,
+ "buildingsWritten": 552,
+ "lod2Fallbacks": {
+  "lod2-fallback:low_lidar_coverage": 109,
+  "lod2-fallback:tank_lidar_mismatch": 14,
+  "lod2-fallback:too_few_points": 1,
+  "lod2-fallback:no_lidar": 220,
+  "lod2-fallback:low_roof_2023": 43,
+  "lod2-fallback:fit_failed": 6,
+  "lod2-poor-fit:rmse_inlier 1.23 m": 1,
+  "lod2-fallback:lattice_prism": 1
+ },
+ "tiles": 20,
+ "triangles": {
+  "L0": 106030,
+  "L1": 15586
+ },
+ "bytes": 7796388,
+ "windingAgreement": 0.99973,
+ "validationProblems": [],
+ "validationProblemCount": 0,
+ "validationWarnings": [
+  {
+   "mesh": "EarthStream_SB_way_1201582201_L0",
+   "warnings": [
+    "2 triangles wound against their normals"
+   ]
+  },
+  {
+   "mesh": "EarthStream_SB_way_1225344788_L0",
+   "warnings": [
+    "3 triangles wound against their normals"
+   ]
+  },
+  {
+   "mesh": "EarthStream_SB_way_1201582197_L0",
+   "warnings": [
+    "1 triangles wound against their normals"
+   ]
+  },
+  {
+   "mesh": "EarthStream_SB_relation_20322867_L0",
+   "warnings": [
+    "8 triangles wound against their normals"
+   ]
+  },
+  {
+   "mesh": "EarthStream_SB_way_561986961_L0",
+   "warnings": [
+    "1 triangles wound against their normals"
+   ]
+  },
+  {
+   "mesh": "EarthStream_SB_way_561986964_L0",
+   "warnings": [
+    "1 triangles wound against their normals"
+   ]
+  },
+  {
+   "mesh": "EarthStream_SB_way_561986978_L0",
+   "warnings": [
+    "1 triangles wound against their normals"
+   ]
+  },
+  {
+   "mesh": "EarthStream_SB_way_1225334091_L0",
+   "warnings": [
+    "1 triangles wound against their normals"
+   ]
+  },
+  {
+   "mesh": "EarthStream_SB_way_561986947_L0",
+   "warnings": [
+    "1 triangles wound against their normals"
+   ]
+  },
+  {
+   "mesh": "EarthStream_SB_way_561986954_L0",
+   "warnings": [
+    "1 triangles wound against their normals"
+   ]
+  },
+  {
+   "mesh": "EarthStream_SB_way_561986967_L0",
+   "warnings": [
+    "2 triangles wound against their normals"
+   ]
+  },
+  {
+   "mesh": "EarthStream_SB_way_561986968_L0",
+   "warnings": [
+    "1 triangles wound against their normals"
+   ]
+  },
+  {
+   "mesh": "EarthStream_SB_way_1193021634_L0",
+   "warnings": [
+    "1 triangles wound against their normals"
+   ]
+  },
+  {
+   "mesh": "EarthStream_SB_way_1225334079_L0",
+   "warnings": [
+    "1 triangles wound against their normals"
+   ]
+  },
+  {
+   "mesh": "EarthStream_SB_way_1226655165_L0",
+   "warnings": [
+    "1 triangles wound against their normals"
+   ]
+  },
+  {
+   "mesh": "EarthStream_SB_way_1252202345_L0",
+   "warnings": [
+    "3 triangles wound against their normals"
+   ]
+  },
+  {
+   "mesh": "EarthStream_SB_way_561982687_L0",
+   "warnings": [
+    "1 triangles wound against their normals"
+   ]
+  },
+  {
+   "mesh": "EarthStream_SB_way_829388222_L0",
+   "warnings": [
+    "3 triangles wound against their normals"
+   ]
+  }
+ ],
+ "problems": [],
+ "excludedHere": {
+  "way/1286716248": "id: Both launch towers, the mounts and the trenches: the vehicle brings its own. A pad here is a concrete circle. Also an open grid of equipment frames the map has as an industrial building (way 1286716248).",
+  "way/1304017043": "id: Both launch towers, the mounts and the trenches: the vehicle brings its own. A pad here is a concrete circle. Also an open grid of equipment frames the map has as an industrial building (way 1286716248).",
+  "way/1207227015": "id: Both launch towers, the mounts and the trenches: the vehicle brings its own. A pad here is a concrete circle. Also an open grid of equipment frames the map has as an industrial building (way 1286716248).",
+  "relation/20300851": "id: Both launch towers, the mounts and the trenches: the vehicle brings its own. A pad here is a concrete circle. Also an open grid of equipment frames the map has as an industrial building (way 1286716248)."
+ },
+ "seconds": 26.4
+}

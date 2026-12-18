@@ -1,0 +1,108 @@
+{
+ "osm": "way/1289314054",
+ "name": "",
+ "building": "yes",
+ "man_made": null,
+ "area_m2": 17.7,
+ "perimeter_m": 19.8,
+ "circularity": 0.567,
+ "fallback": "no lidar points on the footprint (built or changed after Jan-Feb 2023, demolished, or open structure): LoD1 prism",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     681292.6,
+     2875384.377
+    ],
+    [
+     681298.025,
+     2875389.637
+    ],
+    [
+     681299.661,
+     2875387.965
+    ],
+    [
+     681294.236,
+     2875382.704
+    ],
+    [
+     681292.6,
+     2875384.377
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 1,
+  "used": 0,
+  "class6": 0,
+  "class1": 0,
+  "removed": {
+   "near_ground": 1
+  },
+  "density_per_m2": 0.0,
+  "ground_points": 16592,
+  "occupancy": 0.0,
+  "height_p95_above_ground_m": 0.0
+ },
+ "ground": {
+  "navd88_m": 2.56,
+  "min_navd88_m": 2.46,
+  "source": "lidar_class2",
+  "dem_navd88_m": 2.552,
+  "foundation_navd88_m": -0.04
+ },
+ "ortho_window_6343": [
+  681291.5,
+  2875381.5,
+  681300.75,
+  2875390.75
+ ],
+ "height_source": "lod1:default",
+ "kind": "prism",
+ "roof_type": "fallback",
+ "fallback_code": "no_lidar",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 12,
+  "volume_m3": 187.3
+ },
+ "lod1_height_m": 8.0,
+ "heights": {
+  "ridge_navd88_m": 10.56,
+  "ridge_above_ground_m": 8.0,
+  "roof_min_above_ground_m": 8.0,
+  "eave_navd88_m": 10.56,
+  "eave_above_ground_m": 8.0
+ },
+ "storey_m": 2.667,
+ "priority": 1,
+ "seconds": 0.03,
+ "faces": null,
+ "centroid": {
+  "e": 681296.131,
+  "n": 2875386.171,
+  "lat": 25.985972650002402,
+  "lon": -97.18884790000553
+ },
+ "trim": {
+  "ground": 2.559999942779541,
+  "band": "industrial_wall",
+  "axis": [
+   -0.7178967317398588,
+   -0.6961496121935494
+  ],
+  "origin": [
+   681296.1305377636,
+   2875386.1709119347
+  ],
+  "tank": false,
+  "eave": 10.559999942779541
+ },
+ "roof_ortho": "roof_ortho/way_1289314054.jpg"
+}

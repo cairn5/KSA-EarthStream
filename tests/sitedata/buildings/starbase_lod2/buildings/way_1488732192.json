@@ -1,0 +1,108 @@
+{
+ "osm": "way/1488732192",
+ "name": "",
+ "building": "static_caravan",
+ "man_made": null,
+ "area_m2": 21.9,
+ "perimeter_m": 21.6,
+ "circularity": 0.588,
+ "fallback": "no lidar points on the footprint (built or changed after Jan-Feb 2023, demolished, or open structure): LoD1 prism",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     681761.004,
+     2875796.035
+    ],
+    [
+     681758.643,
+     2875797.332
+    ],
+    [
+     681762.56,
+     2875804.433
+    ],
+    [
+     681764.931,
+     2875803.147
+    ],
+    [
+     681761.004,
+     2875796.035
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 5,
+  "used": 0,
+  "class6": 0,
+  "class1": 0,
+  "removed": {
+   "near_ground": 5
+  },
+  "density_per_m2": 0.0,
+  "ground_points": 19256,
+  "occupancy": 0.0,
+  "height_p95_above_ground_m": 0.0
+ },
+ "ground": {
+  "navd88_m": 1.79,
+  "min_navd88_m": 1.56,
+  "source": "lidar_class2",
+  "dem_navd88_m": 1.788,
+  "foundation_navd88_m": -0.94
+ },
+ "ortho_window_6343": [
+  681757.5,
+  2875795.0,
+  681766.0,
+  2875805.5
+ ],
+ "height_source": "lod1:default",
+ "kind": "prism",
+ "roof_type": "fallback",
+ "fallback_code": "no_lidar",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 12,
+  "volume_m3": 136.3
+ },
+ "lod1_height_m": 3.5,
+ "heights": {
+  "ridge_navd88_m": 5.29,
+  "ridge_above_ground_m": 3.5,
+  "roof_min_above_ground_m": 3.5,
+  "eave_navd88_m": 5.29,
+  "eave_above_ground_m": 3.5
+ },
+ "storey_m": 3.5,
+ "priority": 1,
+ "seconds": 0.04,
+ "faces": null,
+ "centroid": {
+  "e": 681761.785,
+  "n": 2875800.237,
+  "lat": 25.989651429532444,
+  "lon": -97.18414041751252
+ },
+ "trim": {
+  "ground": 1.7899999618530273,
+  "band": "residential_wall",
+  "axis": [
+   0.48298410815806303,
+   0.8756291174160212
+  ],
+  "origin": [
+   681761.7854796776,
+   2875800.2372646793
+  ],
+  "tank": false,
+  "eave": 5.289999961853027
+ },
+ "roof_ortho": "roof_ortho/way_1488732192.jpg"
+}

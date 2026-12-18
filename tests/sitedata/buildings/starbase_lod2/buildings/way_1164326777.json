@@ -1,0 +1,191 @@
+{
+ "osm": "way/1164326777",
+ "name": "",
+ "building": "yes",
+ "man_made": null,
+ "area_m2": 10.3,
+ "perimeter_m": 14.2,
+ "circularity": 0.641,
+ "fallback": null,
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     681727.367,
+     2875829.993
+    ],
+    [
+     681728.627,
+     2875831.584
+    ],
+    [
+     681732.636,
+     2875828.46
+    ],
+    [
+     681731.376,
+     2875826.869
+    ],
+    [
+     681727.367,
+     2875829.993
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 356,
+  "used": 282,
+  "class6": 0,
+  "class1": 282,
+  "removed": {
+   "near_ground": 70,
+   "statistical": 4,
+   "spikes": 0,
+   "above_gap": 0
+  },
+  "density_per_m2": 27.34,
+  "ground_points": 13921,
+  "occupancy": 0.8,
+  "height_p95_above_ground_m": 2.84
+ },
+ "ground": {
+  "navd88_m": 1.89,
+  "min_navd88_m": 1.59,
+  "source": "lidar_class2",
+  "dem_navd88_m": 1.889,
+  "foundation_navd88_m": -0.91
+ },
+ "ortho_window_6343": [
+  681726.25,
+  2875825.75,
+  681733.75,
+  2875832.75
+ ],
+ "low_faces": {
+  "share": 0.0,
+  "ridge_above_ground_m": 2.64
+ },
+ "eave_navd88_m": 4.53000020980835,
+ "kind": "building",
+ "roof_type": "flat",
+ "fallback_code": null,
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 12,
+  "volume_m3": 56.1
+ },
+ "planes": [
+  {
+   "id": 0,
+   "points": 183,
+   "slope_deg": 0.0,
+   "aspect_deg": null,
+   "rmse_m": 0.04,
+   "abc": [
+    0.0,
+    0.0,
+    4.53000020980835
+   ],
+   "area_m2": 10.31,
+   "plane_eq": "z = a*E + b*N + c (EPSG:6343, NAVD88)"
+  }
+ ],
+ "roof_info": {
+  "levels": 1
+ },
+ "params": "house",
+ "partition": {
+  "faces": 1,
+  "step_edges": 0,
+  "raster_res_m": 0.25,
+  "snapped_vertices": 0,
+  "snap_reverted": false,
+  "faces_made_flat_by_sanity_check": 0,
+  "continuous_pairs": 0,
+  "step_pairs": 0,
+  "coverage_repair": {
+   "gaps_filled": 0,
+   "gap_area_m2": 0.0,
+   "overlap_removed_m2": 0.0
+  },
+  "thin_faces_merged": 0
+ },
+ "flat_alternative_within_0_5m": 1.0,
+ "fit": {
+  "n": 16,
+  "rmse_m": 0.162,
+  "rmse_inlier_m": 0.162,
+  "mae_m": 0.119,
+  "p90_abs_m": 0.3,
+  "within_0_5m": 1.0,
+  "bias_m": 0.065
+ },
+ "heights": {
+  "ridge_navd88_m": 4.53,
+  "ridge_above_ground_m": 2.64,
+  "roof_min_above_ground_m": 2.64,
+  "eave_navd88_m": 4.53,
+  "eave_above_ground_m": 2.64
+ },
+ "storey_m": 2.64,
+ "priority": 1,
+ "seconds": 0.2,
+ "faces": [
+  {
+   "abc": [
+    0.0,
+    0.0,
+    4.53000020980835
+   ],
+   "exterior": [
+    [
+     681728.627,
+     2875831.584
+    ],
+    [
+     681727.367,
+     2875829.993
+    ],
+    [
+     681731.376,
+     2875826.869
+    ],
+    [
+     681732.636,
+     2875828.46
+    ],
+    [
+     681728.627,
+     2875831.584
+    ]
+   ],
+   "holes": []
+  }
+ ],
+ "centroid": {
+  "e": 681730.002,
+  "n": 2875829.226,
+  "lat": 25.989917050001047,
+  "lon": -97.18445379999766
+ },
+ "trim": {
+  "ground": 1.8899999856948853,
+  "band": "industrial_wall",
+  "axis": [
+   -0.7887488996370549,
+   0.6147155222713474
+  ],
+  "origin": [
+   681730.0016492897,
+   2875829.226323648
+  ],
+  "tank": false,
+  "eave": 4.53000020980835
+ },
+ "roof_ortho": "roof_ortho/way_1164326777.jpg"
+}

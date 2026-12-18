@@ -1,0 +1,108 @@
+{
+ "osm": "way/1265948688",
+ "name": "",
+ "building": "yes",
+ "man_made": null,
+ "area_m2": 25.9,
+ "perimeter_m": 28.1,
+ "circularity": 0.412,
+ "fallback": "no lidar points on the footprint (built or changed after Jan-Feb 2023, demolished, or open structure): LoD1 prism",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     681084.968,
+     2875095.829
+    ],
+    [
+     681082.786,
+     2875095.777
+    ],
+    [
+     681082.551,
+     2875107.651
+    ],
+    [
+     681084.724,
+     2875107.692
+    ],
+    [
+     681084.968,
+     2875095.829
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 201,
+  "used": 0,
+  "class6": 0,
+  "class1": 0,
+  "removed": {
+   "near_ground": 201
+  },
+  "density_per_m2": 0.0,
+  "ground_points": 19285,
+  "occupancy": 0.0,
+  "height_p95_above_ground_m": 0.0
+ },
+ "ground": {
+  "navd88_m": 1.93,
+  "min_navd88_m": 0.87,
+  "source": "lidar_class2",
+  "dem_navd88_m": 1.83,
+  "foundation_navd88_m": -1.63
+ },
+ "ortho_window_6343": [
+  681081.5,
+  2875094.75,
+  681086.0,
+  2875108.75
+ ],
+ "height_source": "lod1:ndsm",
+ "kind": "prism",
+ "roof_type": "fallback",
+ "fallback_code": "no_lidar",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 12,
+  "volume_m3": 184.1
+ },
+ "lod1_height_m": 3.56,
+ "heights": {
+  "ridge_navd88_m": 5.49,
+  "ridge_above_ground_m": 3.56,
+  "roof_min_above_ground_m": 3.56,
+  "eave_navd88_m": 5.49,
+  "eave_above_ground_m": 3.56
+ },
+ "storey_m": 3.56,
+ "priority": 1,
+ "seconds": 0.03,
+ "faces": null,
+ "centroid": {
+  "e": 681083.757,
+  "n": 2875101.733,
+  "lat": 25.983432033641908,
+  "lon": -97.19100797639098
+ },
+ "trim": {
+  "ground": 1.9299999475479126,
+  "band": "industrial_wall",
+  "axis": [
+   -0.0197365551887002,
+   0.9998052152240872
+  ],
+  "origin": [
+   681083.7570576433,
+   2875101.7327098977
+  ],
+  "tank": false,
+  "eave": 5.489999947547913
+ },
+ "roof_ortho": "roof_ortho/way_1265948688.jpg"
+}

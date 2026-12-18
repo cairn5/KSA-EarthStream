@@ -1,0 +1,124 @@
+{
+ "osm": "way/1254512826",
+ "name": "",
+ "building": "house",
+ "man_made": null,
+ "area_m2": 411.5,
+ "perimeter_m": 82.7,
+ "circularity": 0.756,
+ "fallback": "no lidar points on the footprint (built or changed after Jan-Feb 2023, demolished, or open structure): LoD1 prism",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     681658.445,
+     2875951.746
+    ],
+    [
+     681641.782,
+     2875963.348
+    ],
+    [
+     681643.245,
+     2875965.418
+    ],
+    [
+     681641.425,
+     2875966.689
+    ],
+    [
+     681649.025,
+     2875977.487
+    ],
+    [
+     681650.896,
+     2875976.183
+    ],
+    [
+     681652.673,
+     2875978.712
+    ],
+    [
+     681669.286,
+     2875967.154
+    ],
+    [
+     681658.445,
+     2875951.746
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 3580,
+  "used": 1,
+  "class6": 0,
+  "class1": 1,
+  "removed": {
+   "near_ground": 3579
+  },
+  "density_per_m2": 0.0,
+  "ground_points": 23729,
+  "occupancy": 0.003,
+  "height_p95_above_ground_m": 1.05
+ },
+ "ground": {
+  "navd88_m": 1.28,
+  "min_navd88_m": 0.97,
+  "source": "lidar_class2",
+  "dem_navd88_m": 1.249,
+  "foundation_navd88_m": -1.53
+ },
+ "ortho_window_6343": [
+  681640.25,
+  2875950.5,
+  681670.5,
+  2875979.75
+ ],
+ "height_source": "lod1:default",
+ "kind": "prism",
+ "roof_type": "fallback",
+ "fallback_code": "no_lidar",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 28,
+  "volume_m3": 3419.3
+ },
+ "lod1_height_m": 5.5,
+ "heights": {
+  "ridge_navd88_m": 6.78,
+  "ridge_above_ground_m": 5.5,
+  "roof_min_above_ground_m": 5.5,
+  "eave_navd88_m": 6.78,
+  "eave_above_ground_m": 5.5
+ },
+ "storey_m": 2.75,
+ "priority": 1,
+ "seconds": 0.06,
+ "faces": null,
+ "centroid": {
+  "e": 681654.868,
+  "n": 2875965.684,
+  "lat": 25.991158039703045,
+  "lon": -97.18518519238052
+ },
+ "trim": {
+  "ground": 1.2799999713897705,
+  "band": "residential_wall",
+  "axis": [
+   -0.8206735382074668,
+   0.5713973605872165
+  ],
+  "origin": [
+   681654.867710783,
+   2875965.6837488967
+  ],
+  "tank": false,
+  "eave": 6.7799999713897705
+ },
+ "roof_ortho": "roof_ortho/way_1254512826.jpg"
+}

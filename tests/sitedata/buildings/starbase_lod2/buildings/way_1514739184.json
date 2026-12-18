@@ -1,0 +1,108 @@
+{
+ "osm": "way/1514739184",
+ "name": "",
+ "building": "static_caravan",
+ "man_made": null,
+ "area_m2": 33.2,
+ "perimeter_m": 29.7,
+ "circularity": 0.472,
+ "fallback": "no lidar points on the footprint (built or changed after Jan-Feb 2023, demolished, or open structure): LoD1 prism",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     682199.326,
+     2876211.492
+    ],
+    [
+     682193.073,
+     2876221.887
+    ],
+    [
+     682195.427,
+     2876223.294
+    ],
+    [
+     682201.68,
+     2876212.888
+    ],
+    [
+     682199.326,
+     2876211.492
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 1,
+  "used": 0,
+  "class6": 0,
+  "class1": 0,
+  "removed": {
+   "near_ground": 1
+  },
+  "density_per_m2": 0.0,
+  "ground_points": 21447,
+  "occupancy": 0.0,
+  "height_p95_above_ground_m": 0.0
+ },
+ "ground": {
+  "navd88_m": 1.33,
+  "min_navd88_m": 1.19,
+  "source": "lidar_class2",
+  "dem_navd88_m": 1.285,
+  "foundation_navd88_m": -1.31
+ },
+ "ortho_window_6343": [
+  682192.0,
+  2876210.25,
+  682202.75,
+  2876224.5
+ ],
+ "height_source": "lod1:default",
+ "kind": "prism",
+ "roof_type": "fallback",
+ "fallback_code": "no_lidar",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 12,
+  "volume_m3": 204.1
+ },
+ "lod1_height_m": 3.5,
+ "heights": {
+  "ridge_navd88_m": 4.83,
+  "ridge_above_ground_m": 3.5,
+  "roof_min_above_ground_m": 3.5,
+  "eave_navd88_m": 4.83,
+  "eave_above_ground_m": 3.5
+ },
+ "storey_m": 3.5,
+ "priority": 2,
+ "seconds": 0.03,
+ "faces": null,
+ "centroid": {
+  "e": 682197.376,
+  "n": 2876217.392,
+  "lat": 25.993361691868618,
+  "lon": -97.17973245877158
+ },
+ "trim": {
+  "ground": 1.3300000429153442,
+  "band": "residential_wall",
+  "axis": [
+   0.5151154963775573,
+   -0.8571207764321798
+  ],
+  "origin": [
+   682197.3757483158,
+   2876217.3920273874
+  ],
+  "tank": false,
+  "eave": 4.830000042915344
+ },
+ "roof_ortho": "roof_ortho/way_1514739184.jpg"
+}

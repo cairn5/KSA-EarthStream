@@ -1,0 +1,170 @@
+{
+ "osm": "way/561986945",
+ "name": "Starbase City Hall",
+ "building": "yes",
+ "man_made": null,
+ "area_m2": 497.5,
+ "perimeter_m": 97.8,
+ "circularity": 0.653,
+ "fallback": "solid build error (GEOSException: TopologyException: side location conflict at -7.0506658407263618 2.8076197993934033. This can occur if the input geometry is invalid.): flat roof at p90",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     682007.581,
+     2876171.085
+    ],
+    [
+     682028.308,
+     2876157.468
+    ],
+    [
+     682018.324,
+     2876142.437
+    ],
+    [
+     681992.524,
+     2876159.374
+    ],
+    [
+     681997.074,
+     2876166.229
+    ],
+    [
+     682002.148,
+     2876162.899
+    ],
+    [
+     682007.581,
+     2876171.085
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 15715,
+  "used": 15514,
+  "class6": 15303,
+  "class1": 211,
+  "removed": {
+   "near_ground": 87,
+   "statistical": 114,
+   "spikes": 0,
+   "above_gap": 0
+  },
+  "density_per_m2": 31.19,
+  "ground_points": 32519,
+  "occupancy": 0.984,
+  "height_p95_above_ground_m": 4.07
+ },
+ "ground": {
+  "navd88_m": 1.87,
+  "min_navd88_m": 1.54,
+  "source": "lidar_class2",
+  "dem_navd88_m": 1.942,
+  "foundation_navd88_m": -0.96
+ },
+ "ortho_window_6343": [
+  681991.5,
+  2876141.25,
+  682029.5,
+  2876172.25
+ ],
+ "low_faces": {
+  "share": 0.0,
+  "ridge_above_ground_m": 4.37
+ },
+ "kind": "building",
+ "roof_type": "fallback",
+ "fallback_code": "fit_failed",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 20,
+  "volume_m3": 3367.9
+ },
+ "flat_height_navd88_m": 5.81,
+ "fit": {
+  "n": 1765,
+  "rmse_m": 0.732,
+  "rmse_inlier_m": 0.663,
+  "mae_m": 0.603,
+  "p90_abs_m": 1.03,
+  "within_0_5m": 0.425,
+  "bias_m": -0.59
+ },
+ "heights": {
+  "ridge_navd88_m": 5.81,
+  "ridge_above_ground_m": 3.94,
+  "roof_min_above_ground_m": 3.94,
+  "eave_navd88_m": 5.81,
+  "eave_above_ground_m": 3.94
+ },
+ "storey_m": 3.94,
+ "priority": 2,
+ "seconds": 0.63,
+ "faces": [
+  {
+   "abc": [
+    0.0,
+    0.0,
+    5.809999942779541
+   ],
+   "exterior": [
+    [
+     682007.581,
+     2876171.085
+    ],
+    [
+     682028.308,
+     2876157.468
+    ],
+    [
+     682018.324,
+     2876142.437
+    ],
+    [
+     681992.524,
+     2876159.374
+    ],
+    [
+     681997.074,
+     2876166.229
+    ],
+    [
+     682002.148,
+     2876162.899
+    ],
+    [
+     682007.581,
+     2876171.085
+    ]
+   ],
+   "holes": []
+  }
+ ],
+ "centroid": {
+  "e": 682011.384,
+  "n": 2876157.199,
+  "lat": 25.992841795884846,
+  "lon": -97.181598247541
+ },
+ "trim": {
+  "ground": 1.8700000047683716,
+  "band": "industrial_wall",
+  "axis": [
+   0.8357721854513809,
+   -0.5490763644756737
+  ],
+  "origin": [
+   682011.384419695,
+   2876157.1985249845
+  ],
+  "tank": false,
+  "eave": 5.809999942779541
+ },
+ "roof_ortho": "roof_ortho/way_561986945.jpg"
+}

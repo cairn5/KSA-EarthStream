@@ -1,0 +1,108 @@
+{
+ "osm": "way/1342586874",
+ "name": "",
+ "building": "house",
+ "man_made": null,
+ "area_m2": 54.1,
+ "perimeter_m": 33.8,
+ "circularity": 0.595,
+ "fallback": "no lidar points on the footprint (built or changed after Jan-Feb 2023, demolished, or open structure): LoD1 prism",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     682022.826,
+     2876280.878
+    ],
+    [
+     682030.951,
+     2876271.229
+    ],
+    [
+     682027.654,
+     2876268.491
+    ],
+    [
+     682019.53,
+     2876278.128
+    ],
+    [
+     682022.826,
+     2876280.878
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 344,
+  "used": 9,
+  "class6": 0,
+  "class1": 9,
+  "removed": {
+   "near_ground": 335
+  },
+  "density_per_m2": 0.17,
+  "ground_points": 17880,
+  "occupancy": 0.105,
+  "height_p95_above_ground_m": 1.13
+ },
+ "ground": {
+  "navd88_m": 1.49,
+  "min_navd88_m": 1.33,
+  "source": "lidar_class2",
+  "dem_navd88_m": 1.462,
+  "foundation_navd88_m": -1.17
+ },
+ "ortho_window_6343": [
+  682018.5,
+  2876267.25,
+  682032.0,
+  2876282.0
+ ],
+ "height_source": "lod1:default",
+ "kind": "prism",
+ "roof_type": "fallback",
+ "fallback_code": "no_lidar",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 12,
+  "volume_m3": 441.2
+ },
+ "lod1_height_m": 5.5,
+ "heights": {
+  "ridge_navd88_m": 6.99,
+  "ridge_above_ground_m": 5.5,
+  "roof_min_above_ground_m": 5.5,
+  "eave_navd88_m": 6.99,
+  "eave_above_ground_m": 5.5
+ },
+ "storey_m": 2.75,
+ "priority": 2,
+ "seconds": 0.01,
+ "faces": null,
+ "centroid": {
+  "e": 682025.239,
+  "n": 2876274.683,
+  "lat": 25.993900388398696,
+  "lon": -97.1814435589736
+ },
+ "trim": {
+  "ground": 1.4900000095367432,
+  "band": "residential_wall",
+  "axis": [
+   0.6441301381854552,
+   -0.7649159202691408
+  ],
+  "origin": [
+   682025.2392394443,
+   2876274.6829609014
+  ],
+  "tank": false,
+  "eave": 6.990000009536743
+ },
+ "roof_ortho": "roof_ortho/way_1342586874.jpg"
+}

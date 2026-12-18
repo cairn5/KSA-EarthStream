@@ -67,7 +67,7 @@ The full credits are shown in the "EarthStream on-demand" window in game.
 
 ## Builds and checks
 
-CI (`.github/workflows/ci.yml`) runs on every pull request and every push to `main`: the C# offline tests, the launch-site and building Python tests, and a build of the mod against the game's reference assemblies (it needs the `KSAREFS_ID` and `KSAREFS_KEY` repository secrets, and is skipped without them). Tests that read the local data root skip themselves on CI.
+CI (`.github/workflows/ci.yml`) runs on every pull request and every push to `main`: the C# offline tests, the launch-site and building Python tests, and a build of the mod against the game's reference assemblies (it needs the `KSAREFS_ID` and `KSAREFS_KEY` repository secrets, and is skipped without them). `tests/sitedata` (about 14 MB) stands in for the data root, so the building tests run on real launch-site data. Tests that need more of the data root skip themselves on CI.
 
 CI makes no release. The release zip carries the launch sites' ground plates and building sets, which live in the data root rather than in git, so it is packed locally with `tools/release/pack_release.ps1`.
 

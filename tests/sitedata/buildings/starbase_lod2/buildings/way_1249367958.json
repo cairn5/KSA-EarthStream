@@ -1,0 +1,180 @@
+{
+ "osm": "way/1249367958",
+ "name": "HLS Nosecone",
+ "building": "yes",
+ "man_made": null,
+ "area_m2": 71.5,
+ "perimeter_m": 30.1,
+ "circularity": 0.991,
+ "fallback": "lidar covers only 7% of the footprint (built or changed after Jan-Feb 2023, demolished, or open structure): tank from footprint",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     681248.547,
+     2875402.569
+    ],
+    [
+     681247.278,
+     2875401.687
+    ],
+    [
+     681245.782,
+     2875401.246
+    ],
+    [
+     681244.229,
+     2875401.313
+    ],
+    [
+     681242.719,
+     2875401.89
+    ],
+    [
+     681241.482,
+     2875402.937
+    ],
+    [
+     681240.672,
+     2875404.333
+    ],
+    [
+     681240.36,
+     2875405.913
+    ],
+    [
+     681240.598,
+     2875407.512
+    ],
+    [
+     681241.359,
+     2875408.94
+    ],
+    [
+     681242.546,
+     2875410.032
+    ],
+    [
+     681244.029,
+     2875410.684
+    ],
+    [
+     681245.649,
+     2875410.795
+    ],
+    [
+     681247.217,
+     2875410.373
+    ],
+    [
+     681248.501,
+     2875409.516
+    ],
+    [
+     681249.449,
+     2875408.288
+    ],
+    [
+     681249.95,
+     2875406.821
+    ],
+    [
+     681249.962,
+     2875405.281
+    ],
+    [
+     681249.481,
+     2875403.812
+    ],
+    [
+     681248.547,
+     2875402.569
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 66,
+  "used": 49,
+  "class6": 0,
+  "class1": 49,
+  "removed": {
+   "near_ground": 16,
+   "statistical": 1
+  },
+  "density_per_m2": 0.68,
+  "ground_points": 22438,
+  "occupancy": 0.069,
+  "height_p95_above_ground_m": 4.4
+ },
+ "ground": {
+  "navd88_m": 2.04,
+  "min_navd88_m": 1.69,
+  "source": "lidar_class2",
+  "dem_navd88_m": 2.049,
+  "foundation_navd88_m": -0.81
+ },
+ "ortho_window_6343": [
+  681239.25,
+  2875400.0,
+  681251.0,
+  2875412.0
+ ],
+ "height_source": "lod1:default",
+ "eave_navd88_m": 7.039999961853027,
+ "kind": "cylinder",
+ "roof_type": "fallback",
+ "fallback_code": "low_lidar_coverage",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 120,
+  "volume_m3": 557.5
+ },
+ "lod1_height_m": 5.0,
+ "cylinder": {
+  "centre_6343": [
+   681245.1922832845,
+   2875406.0162441414
+  ],
+  "radius_m": 4.772,
+  "circle_source": "footprint",
+  "cap": "flat",
+  "cap_rise_m": 0.0
+ },
+ "heights": {
+  "ridge_navd88_m": 7.04,
+  "ridge_above_ground_m": 5.0,
+  "roof_min_above_ground_m": 5.0,
+  "eave_navd88_m": 7.04,
+  "eave_above_ground_m": 5.0
+ },
+ "storey_m": 2.5,
+ "priority": 1,
+ "seconds": 0.05,
+ "faces": null,
+ "centroid": {
+  "e": 681245.192,
+  "n": 2875406.016,
+  "lat": 25.98615812975542,
+  "lon": -97.18935382657556
+ },
+ "trim": {
+  "ground": 2.0399999618530273,
+  "band": "industrial_wall",
+  "axis": [
+   -0.9504892171787616,
+   0.3107575389703445
+  ],
+  "origin": [
+   681245.1922832845,
+   2875406.0162441414
+  ],
+  "tank": true,
+  "eave": 7.039999961853027
+ },
+ "roof_ortho": "roof_ortho/way_1249367958.jpg"
+}

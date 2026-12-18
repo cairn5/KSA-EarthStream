@@ -1,0 +1,108 @@
+{
+ "osm": "way/1423029330",
+ "name": "",
+ "building": "house",
+ "man_made": null,
+ "area_m2": 400.6,
+ "perimeter_m": 80.1,
+ "circularity": 0.784,
+ "fallback": "no lidar points on the footprint (built or changed after Jan-Feb 2023, demolished, or open structure): LoD1 prism",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     681796.825,
+     2876190.79
+    ],
+    [
+     681814.287,
+     2876179.399
+    ],
+    [
+     681803.296,
+     2876163.291
+    ],
+    [
+     681786.212,
+     2876174.876
+    ],
+    [
+     681796.825,
+     2876190.79
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 7086,
+  "used": 2,
+  "class6": 0,
+  "class1": 2,
+  "removed": {
+   "near_ground": 7084
+  },
+  "density_per_m2": 0.0,
+  "ground_points": 19726,
+  "occupancy": 0.0,
+  "height_p95_above_ground_m": 1.75
+ },
+ "ground": {
+  "navd88_m": 1.71,
+  "min_navd88_m": 1.14,
+  "source": "lidar_class2",
+  "dem_navd88_m": 1.736,
+  "foundation_navd88_m": -1.36
+ },
+ "ortho_window_6343": [
+  681785.0,
+  2876162.25,
+  681815.5,
+  2876192.0
+ ],
+ "height_source": "lod1:default",
+ "kind": "prism",
+ "roof_type": "fallback",
+ "fallback_code": "no_lidar",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 12,
+  "volume_m3": 3433.6
+ },
+ "lod1_height_m": 5.5,
+ "heights": {
+  "ridge_navd88_m": 7.21,
+  "ridge_above_ground_m": 5.5,
+  "roof_min_above_ground_m": 5.5,
+  "eave_navd88_m": 7.21,
+  "eave_above_ground_m": 5.5
+ },
+ "storey_m": 2.75,
+ "priority": 2,
+ "seconds": 0.06,
+ "faces": null,
+ "centroid": {
+  "e": 681800.191,
+  "n": 2876177.084,
+  "lat": 25.99304777368153,
+  "lon": -97.18370458620193
+ },
+ "trim": {
+  "ground": 1.7100000381469727,
+  "band": "residential_wall",
+  "axis": [
+   -0.8276468691504725,
+   0.5612491959775271
+  ],
+  "origin": [
+   681800.1912897283,
+   2876177.0839651283
+  ],
+  "tank": false,
+  "eave": 7.210000038146973
+ },
+ "roof_ortho": "roof_ortho/way_1423029330.jpg"
+}

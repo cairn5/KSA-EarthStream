@@ -1,0 +1,117 @@
+{
+ "osm": "way/1265948702",
+ "name": "Starbase Medical Building",
+ "building": "yes",
+ "man_made": null,
+ "area_m2": 312.7,
+ "perimeter_m": 72.5,
+ "circularity": 0.748,
+ "fallback": "lidar roof tops out 2.4 m above ground (vehicles or containers on the lot in early 2023, built later): LoD1 prism",
+ "notes": [
+  "2 small plane(s) far above the roof dropped as clutter"
+ ],
+ "footprint_6343": [
+  [
+   [
+    [
+     682068.374,
+     2876099.047
+    ],
+    [
+     682076.302,
+     2876110.769
+    ],
+    [
+     682094.667,
+     2876098.482
+    ],
+    [
+     682086.749,
+     2876086.76
+    ],
+    [
+     682068.374,
+     2876099.047
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 7507,
+  "used": 5034,
+  "class6": 0,
+  "class1": 5034,
+  "removed": {
+   "near_ground": 2366,
+   "statistical": 107,
+   "spikes": 0,
+   "above_gap": 0
+  },
+  "density_per_m2": 16.1,
+  "ground_points": 23485,
+  "occupancy": 0.648,
+  "height_p95_above_ground_m": 1.59
+ },
+ "ground": {
+  "navd88_m": 1.73,
+  "min_navd88_m": 1.59,
+  "source": "lidar_class2",
+  "dem_navd88_m": 1.742,
+  "foundation_navd88_m": -0.91
+ },
+ "ortho_window_6343": [
+  682067.25,
+  2876085.75,
+  682095.75,
+  2876112.0
+ ],
+ "low_faces": {
+  "share": 1.0,
+  "ridge_above_ground_m": 2.44
+ },
+ "height_source": "lod1:default",
+ "kind": "prism",
+ "roof_type": "fallback",
+ "fallback_code": "low_roof_2023",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 12,
+  "volume_m3": 2388.7
+ },
+ "lod1_height_m": 5.0,
+ "heights": {
+  "ridge_navd88_m": 6.73,
+  "ridge_above_ground_m": 5.0,
+  "roof_min_above_ground_m": 5.0,
+  "eave_navd88_m": 6.73,
+  "eave_above_ground_m": 5.0
+ },
+ "storey_m": 2.5,
+ "priority": 2,
+ "seconds": 0.19,
+ "faces": null,
+ "centroid": {
+  "e": 682081.522,
+  "n": 2876098.764,
+  "lat": 25.99230560056601,
+  "lon": -97.1809059335558
+ },
+ "trim": {
+  "ground": 1.7300000190734863,
+  "band": "industrial_wall",
+  "axis": [
+   0.8311452835082704,
+   -0.5560553189224583
+  ],
+  "origin": [
+   682081.5222101181,
+   2876098.764343299
+  ],
+  "tank": false,
+  "eave": 6.730000019073486
+ },
+ "roof_ortho": "roof_ortho/way_1265948702.jpg"
+}

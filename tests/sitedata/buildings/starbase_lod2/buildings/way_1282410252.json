@@ -1,0 +1,108 @@
+{
+ "osm": "way/1282410252",
+ "name": "Vaporizer",
+ "building": "industrial",
+ "man_made": null,
+ "area_m2": 3.9,
+ "perimeter_m": 7.9,
+ "circularity": 0.784,
+ "fallback": "no lidar points on the footprint (built or changed after Jan-Feb 2023, demolished, or open structure): LoD1 prism",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     681150.454,
+     2875371.938
+    ],
+    [
+     681151.865,
+     2875373.453
+    ],
+    [
+     681153.265,
+     2875372.165
+    ],
+    [
+     681151.854,
+     2875370.65
+    ],
+    [
+     681150.454,
+     2875371.938
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 9,
+  "used": 1,
+  "class6": 0,
+  "class1": 1,
+  "removed": {
+   "near_ground": 8
+  },
+  "density_per_m2": 0.25,
+  "ground_points": 11024,
+  "occupancy": 0.0,
+  "height_p95_above_ground_m": 1.11
+ },
+ "ground": {
+  "navd88_m": 2.59,
+  "min_navd88_m": 2.15,
+  "source": "lidar_class2",
+  "dem_navd88_m": 2.509,
+  "foundation_navd88_m": -0.35
+ },
+ "ortho_window_6343": [
+  681149.25,
+  2875369.5,
+  681154.5,
+  2875374.5
+ ],
+ "height_source": "lod1:ndsm",
+ "kind": "prism",
+ "roof_type": "fallback",
+ "fallback_code": "no_lidar",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 12,
+  "volume_m3": 20.3
+ },
+ "lod1_height_m": 2.21,
+ "heights": {
+  "ridge_navd88_m": 4.8,
+  "ridge_above_ground_m": 2.21,
+  "roof_min_above_ground_m": 2.21,
+  "eave_navd88_m": 4.8,
+  "eave_above_ground_m": 2.21
+ },
+ "storey_m": 2.21,
+ "priority": 1,
+ "seconds": 0.01,
+ "faces": null,
+ "centroid": {
+  "e": 681151.859,
+  "n": 2875372.051,
+  "lat": 25.98586325000023,
+  "lon": -97.19029055000006
+ },
+ "trim": {
+  "ground": 2.5899999141693115,
+  "band": "industrial_wall",
+  "axis": [
+   -0.6814370752025966,
+   -0.7318767058318847
+  ],
+  "origin": [
+   681151.8593959373,
+   2875372.051440732
+  ],
+  "tank": false,
+  "eave": 4.7999999141693115
+ },
+ "roof_ortho": "roof_ortho/way_1282410252.jpg"
+}

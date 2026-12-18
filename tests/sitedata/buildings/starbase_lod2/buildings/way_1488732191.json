@@ -1,0 +1,108 @@
+{
+ "osm": "way/1488732191",
+ "name": "",
+ "building": "static_caravan",
+ "man_made": null,
+ "area_m2": 21.9,
+ "perimeter_m": 21.6,
+ "circularity": 0.588,
+ "fallback": "no lidar points on the footprint (built or changed after Jan-Feb 2023, demolished, or open structure): LoD1 prism",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     681754.269,
+     2875796.495
+    ],
+    [
+     681751.898,
+     2875797.792
+    ],
+    [
+     681755.824,
+     2875804.893
+    ],
+    [
+     681758.196,
+     2875803.608
+    ],
+    [
+     681754.269,
+     2875796.495
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 6,
+  "used": 0,
+  "class6": 0,
+  "class1": 0,
+  "removed": {
+   "near_ground": 6
+  },
+  "density_per_m2": 0.0,
+  "ground_points": 18115,
+  "occupancy": 0.0,
+  "height_p95_above_ground_m": 0.0
+ },
+ "ground": {
+  "navd88_m": 1.82,
+  "min_navd88_m": 1.55,
+  "source": "lidar_class2",
+  "dem_navd88_m": 1.86,
+  "foundation_navd88_m": -0.95
+ },
+ "ortho_window_6343": [
+  681750.75,
+  2875795.25,
+  681759.25,
+  2875806.0
+ ],
+ "height_source": "lod1:default",
+ "kind": "prism",
+ "roof_type": "fallback",
+ "fallback_code": "no_lidar",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 12,
+  "volume_m3": 137.4
+ },
+ "lod1_height_m": 3.5,
+ "heights": {
+  "ridge_navd88_m": 5.32,
+  "ridge_above_ground_m": 3.5,
+  "roof_min_above_ground_m": 3.5,
+  "eave_navd88_m": 5.32,
+  "eave_above_ground_m": 3.5
+ },
+ "storey_m": 3.5,
+ "priority": 1,
+ "seconds": 0.04,
+ "faces": null,
+ "centroid": {
+  "e": 681755.046,
+  "n": 2875800.696,
+  "lat": 25.98965641302592,
+  "lon": -97.18420765449216
+ },
+ "trim": {
+  "ground": 1.8200000524520874,
+  "band": "residential_wall",
+  "axis": [
+   -0.48332662388150954,
+   -0.8754401034035976
+  ],
+  "origin": [
+   681755.0462041405,
+   2875800.6958074593
+  ],
+  "tank": false,
+  "eave": 5.320000052452087
+ },
+ "roof_ortho": "roof_ortho/way_1488732191.jpg"
+}

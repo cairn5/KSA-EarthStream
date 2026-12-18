@@ -1,0 +1,109 @@
+{
+ "osm": "way/1265948695",
+ "name": "",
+ "building": "yes",
+ "man_made": null,
+ "area_m2": 24.6,
+ "perimeter_m": 22.1,
+ "circularity": 0.634,
+ "fallback": "lidar covers only 0% of the footprint (built or changed after Jan-Feb 2023, demolished, or open structure): LoD1 prism",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     681206.616,
+     2875326.822
+    ],
+    [
+     681200.606,
+     2875332.013
+    ],
+    [
+     681202.637,
+     2875334.357
+    ],
+    [
+     681208.657,
+     2875329.155
+    ],
+    [
+     681206.616,
+     2875326.822
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 306,
+  "used": 22,
+  "class6": 0,
+  "class1": 22,
+  "removed": {
+   "near_ground": 284,
+   "statistical": 0
+  },
+  "density_per_m2": 0.89,
+  "ground_points": 13712,
+  "occupancy": 0.0,
+  "height_p95_above_ground_m": 1.76
+ },
+ "ground": {
+  "navd88_m": 2.8,
+  "min_navd88_m": 2.7,
+  "source": "lidar_class2",
+  "dem_navd88_m": 2.82,
+  "foundation_navd88_m": 0.2
+ },
+ "ortho_window_6343": [
+  681199.5,
+  2875325.75,
+  681209.75,
+  2875335.5
+ ],
+ "height_source": "lod1:default",
+ "kind": "prism",
+ "roof_type": "fallback",
+ "fallback_code": "low_lidar_coverage",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 12,
+  "volume_m3": 261.2
+ },
+ "lod1_height_m": 8.0,
+ "heights": {
+  "ridge_navd88_m": 10.8,
+  "ridge_above_ground_m": 8.0,
+  "roof_min_above_ground_m": 8.0,
+  "eave_navd88_m": 10.8,
+  "eave_above_ground_m": 8.0
+ },
+ "storey_m": 2.667,
+ "priority": 1,
+ "seconds": 0.01,
+ "faces": null,
+ "centroid": {
+  "e": 681204.629,
+  "n": 2875330.588,
+  "lat": 25.985482430339584,
+  "lon": -97.18976932438413
+ },
+ "trim": {
+  "ground": 2.799999952316284,
+  "band": "industrial_wall",
+  "axis": [
+   0.7566822439644038,
+   -0.6537828245442018
+  ],
+  "origin": [
+   681204.6290162983,
+   2875330.5876418045
+  ],
+  "tank": false,
+  "eave": 10.799999952316284
+ },
+ "roof_ortho": "roof_ortho/way_1265948695.jpg"
+}

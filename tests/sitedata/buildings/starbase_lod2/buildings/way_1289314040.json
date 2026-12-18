@@ -1,0 +1,108 @@
+{
+ "osm": "way/1289314040",
+ "name": "Vaporizer",
+ "building": "yes",
+ "man_made": null,
+ "area_m2": 4.5,
+ "perimeter_m": 8.4,
+ "circularity": 0.785,
+ "fallback": "no lidar points on the footprint (built or changed after Jan-Feb 2023, demolished, or open structure): LoD1 prism",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     681268.988,
+     2875298.336
+    ],
+    [
+     681267.416,
+     2875299.743
+    ],
+    [
+     681268.846,
+     2875301.303
+    ],
+    [
+     681270.408,
+     2875299.895
+    ],
+    [
+     681268.988,
+     2875298.336
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 35,
+  "used": 0,
+  "class6": 0,
+  "class1": 0,
+  "removed": {
+   "near_ground": 35
+  },
+  "density_per_m2": 0.0,
+  "ground_points": 15949,
+  "occupancy": 0.0,
+  "height_p95_above_ground_m": 0.0
+ },
+ "ground": {
+  "navd88_m": 2.68,
+  "min_navd88_m": 2.47,
+  "source": "lidar_class2",
+  "dem_navd88_m": 2.648,
+  "foundation_navd88_m": -0.03
+ },
+ "ortho_window_6343": [
+  681266.25,
+  2875297.25,
+  681271.5,
+  2875302.5
+ ],
+ "height_source": "lod1:ndsm",
+ "kind": "prism",
+ "roof_type": "fallback",
+ "fallback_code": "no_lidar",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 12,
+  "volume_m3": 32.9
+ },
+ "lod1_height_m": 4.69,
+ "heights": {
+  "ridge_navd88_m": 7.37,
+  "ridge_above_ground_m": 4.69,
+  "roof_min_above_ground_m": 4.69,
+  "eave_navd88_m": 7.37,
+  "eave_above_ground_m": 4.69
+ },
+ "storey_m": 2.345,
+ "priority": 1,
+ "seconds": 0.02,
+ "faces": null,
+ "centroid": {
+  "e": 681268.914,
+  "n": 2875299.819,
+  "lat": 25.98519669944355,
+  "lon": -97.18913163331256
+ },
+ "trim": {
+  "ground": 2.680000066757202,
+  "band": "industrial_wall",
+  "axis": [
+   -0.6733542205959228,
+   -0.7393200211042964
+  ],
+  "origin": [
+   681268.9137320314,
+   2875299.819281296
+  ],
+  "tank": false,
+  "eave": 7.3700000667572025
+ },
+ "roof_ortho": "roof_ortho/way_1289314040.jpg"
+}
