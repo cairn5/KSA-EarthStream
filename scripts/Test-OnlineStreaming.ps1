@@ -1,7 +1,9 @@
 # Run from this release checkout with PowerShell. Never reuse a profile or clear an existing cache.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$zip = Join-Path $root 'out/EarthStream-2026.12.18.zip'
+# The newest release zip in out/ (EarthStream-<version>.zip, beside its .sha256).
+$zip = (Get-ChildItem (Join-Path $root 'out') -Filter 'EarthStream-*.zip' | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
+if (-not $zip) { throw 'No EarthStream-<version>.zip in out/.' }
 if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne ((Get-Content "$zip.sha256" -Raw) -split '\s+')[0]) { throw 'Release checksum mismatch.' }
 Add-Type -AssemblyName System.Net.Http
 $client = [System.Net.Http.HttpClient]::new()
