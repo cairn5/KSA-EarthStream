@@ -93,6 +93,81 @@ public static class PadGroundTests
         }
     }
 
+    // The game's launch pads on Earth (Content/Core/Astronomicals.xml), all on CoreLaunchPadA (footprint 108.3 m).
+    private static readonly (string Name, double Lat, double Lon)[] StockPads =
+    [
+        ("Baikonur Site 1", 45.920278, 63.342222),
+        ("VSFB LC-4", 34.6320535004723, -120.6106513816658),
+        ("GSC ELA-4", 5.264709828776202, -52.792203100187855),
+        ("Mahia LC-1A", -39.26157579085742, 177.86515315917015),
+    ];
+
+    [Test]
+    public static void EveryStockPadWithoutItsOwnSiteHasALevel()
+    {
+        foreach (var (name, lat, lon) in StockPads)
+            Assert.True(PadGround.At(CubeMap.LatLonToDirection(lat, lon), 108.3).LevelM is not null, name);
+        Assert.True(PadGround.At(PadGround.CapeDirection, 108.3).LevelM is null, "LC-39A keeps its survey");
+        Assert.True(PadGround.At(CubeMap.LatLonToDirection(25.996143841726674, -97.15441574026951), 108.3).LevelM is null, "Starbase keeps its own ground");
+    }
+
+    [Test]
+    public static void AStockPadStandsOnLevelGroundInTheBaseAndLidarLayersAlike()
+    {
+        foreach (var (name, lat, lon) in StockPads)
+        {
+            var dir = CubeMap.LatLonToDirection(lat, lon);
+            PadGround pad = PadGround.At(dir, 108.3);
+            double level = pad.LevelM!.Value;
+            var east = Vec3d.Cross(new Vec3d(0, 0, 1), dir).Normalized();
+            var north = Vec3d.Cross(dir, east);
+            for (int lv = 10; lv <= 15; lv++)
+            {
+                // Ground 20 m above the level on one page and 15 m below on another: under the pad both say the level. Its edge
+                // only on pages fine enough (GLO-30 ends at L11): a coarse texel there reaches into the blend.
+                foreach (var (m, bearing) in new[] { (0.0, 0.0), (60, 0.5), (100, 2), (108, 4) })
+                {
+                    if (m > 60 && lv < 11) continue;
+                    double tol = m > 60 ? 0.5 : 0.02; // a 20 m step, a 20 m texel: a few cm in 1 m of real slope
+                    var at = (dir + (east * Math.Cos(bearing) + north * Math.Sin(bearing)) * (m / CubeMap.EarthRadiusMeters)).Normalized();
+                    var key = PageKey.FromDirection(at, lv);
+                    byte[] glo = Flat(level + 20, 1), lidar = Flat(level - 15, 1);
+                    PadGround.Apply([pad], key, glo, levelledOnly: true);
+                    PadGround.Apply([pad], key, lidar);
+                    var (gh, gc) = At(glo, key, at);
+                    var (lh, _) = At(lidar, key, at);
+                    Assert.Near(level, gh, tol, $"{name} base ground L{lv}, {m} m out");
+                    Assert.Near(1, gc, 1e-3, $"{name} base coverage L{lv}");
+                    Assert.Near(level, lh, tol, $"{name} lidar L{lv}, {m} m out");
+                }
+                // Past the blend the real ground is untouched.
+                var far = (dir + east * (260 / CubeMap.EarthRadiusMeters)).Normalized();
+                var farKey = PageKey.FromDirection(far, lv);
+                byte[] outside = Flat(level + 20, 1);
+                PadGround.Apply([pad], farKey, outside, levelledOnly: true);
+                Assert.Near(level + 20, At(outside, farKey, far).Height, 0.02, $"{name} beyond the blend L{lv}");
+                // Halfway through the blend: between the two.
+                var mid = (dir + east * ((108.3 + PadGround.MarginM + PadGround.BlendM / 2) / CubeMap.EarthRadiusMeters)).Normalized();
+                var midKey = PageKey.FromDirection(mid, lv);
+                byte[] blend = Flat(level + 20, 1);
+                PadGround.Apply([pad], midKey, blend, levelledOnly: true);
+                double h = At(blend, midKey, mid).Height;
+                Assert.True(h > level + 2 && h < level + 18, $"{name} blend L{lv}: {h:0.00}");
+            }
+        }
+    }
+
+    [Test]
+    public static void TheBaseGroundIsLeftAloneAtAPadOfUnknownLevel()
+    {
+        var dir = CubeMap.LatLonToDirection(40, -100);
+        PadGround pad = PadGround.At(dir, 100);
+        var key = PageKey.FromDirection(dir, 11);
+        byte[] page = Flat(700, 1);
+        PadGround.Apply([pad], key, page, levelledOnly: true);
+        Assert.True(page.AsSpan().SequenceEqual(Flat(700, 1)), "no level, no change");
+    }
+
     private static byte[] Flat(double height, double cover)
     {
         var rgba = new byte[PageLayout.PageBytes];

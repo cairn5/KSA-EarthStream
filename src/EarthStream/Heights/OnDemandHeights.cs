@@ -282,21 +282,22 @@ internal static class OnDemandHeights
             new BakeSchedulerOptions { Workers = Workers, Log = m => Log.Warning("Heights: elevation on demand: " + m) });
         PageCache pages = cache.Pages;
         int version = glo.BakeVersion;
+        // The game's pads stand on level ground (PadGround), in every layer alike. The Cape keeps its surveyed grade.
+        var pads = body.BodyTemplate.Locations.Where(l => l.ShowGroundMarker && l.GetStaticObject() != null)
+            .Select(l => PadGround.At(new Vec3d(l.ForwardCcf.X, l.ForwardCcf.Y, l.ForwardCcf.Z).Normalized(), l.GetStaticObject()!.FootprintRadius))
+            .Where(p => (p.Dir - PadGround.CapeDirection).Length * CubeMap.EarthRadiusMeters > 30).ToList();
         _layer!.Loader = Shipped(Glo30Layer.LayerName, key =>
         {
             if (pages.TryGet(Glo30Layer.LayerName, key, version, out CachedPage page) != PageCacheStatus.Hit)
                 return null;
             var rgba = new byte[PageLayout.PageBytes];
             PackFormat.DecodeBlob(page.Blob, page.IsConstant, rgba);
+            PadGround.Apply(pads, key, rgba, levelledOnly: true);
             return rgba;
         });
         if (dep != null && _depLayer != null)
         {
             int depVersion = dep.BakeVersion;
-            // Preserve surveyed grade at the Cape even on the lower priority 3DEP path.
-            var pads = body.BodyTemplate.Locations.Where(l => l.ShowGroundMarker && l.GetStaticObject() != null)
-                .Select(l => PadGround.At(new Vec3d(l.ForwardCcf.X, l.ForwardCcf.Y, l.ForwardCcf.Z).Normalized(), l.GetStaticObject()!.FootprintRadius))
-                .Where(p => (p.Dir - PadGround.CapeDirection).Length * CubeMap.EarthRadiusMeters > 30).ToList();
             // The pages that came with the mod have been in use since the first frame, so they stay as they are.
             _depLayer.Loader = Shipped(Usgs3depLayer.LayerName, key =>
             {
