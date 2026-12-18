@@ -1,0 +1,126 @@
+name: CI
+
+# Checks only. The release zip is packed on Oliver's PC with tools/release/pack_release.ps1, because the launch
+# sites' ground plates and building sets live in the data root (D:\KSAData), not in git. So CI builds no package.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+  NUGET_XMLDOC_MODE: skip
+
+jobs:
+  # Everything that needs neither the game nor its reference assemblies. On Windows, like the
+  # game: some tests check Windows paths. Tests that read the data root skip themselves here.
+  test:
+    name: offline tests
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install .NET SDK
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Core
+        run: dotnet run -c Release --project tests/EarthStream.Core.Tests
+
+      - name: Bake
+        run: dotnet run -c Release --project tests/EarthStream.Bake.Tests
+
+      - name: Predict
+        run: dotnet test -c Release tests/EarthStream.Predict.Tests
+
+      - name: Driver
+        run: dotnet test -c Release src/EarthStream.Driver/Tests
+
+  # The mod and its tools compiled against the game: a check that every hook still binds by name.
+  mod:
+    name: mod build
+    # Fork pull requests get no secrets, so they cannot fetch the KSA reference assemblies.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      HAS_REFS_KEY: ${{ secrets.KSAREFS_ID != '' }}
+    steps:
+      - name: Reference assemblies key
+        if: env.HAS_REFS_KEY != 'true'
+        shell: pwsh
+        run: Write-Output "::notice::KSAREFS_ID and KSAREFS_KEY are not set, so the mod build is skipped."
+
+      - name: Check out source
+        if: env.HAS_REFS_KEY == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install .NET SDK
+        if: env.HAS_REFS_KEY == 'true'
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: 10.0.x
+
+      # The reference assemblies stay in the runner's temp folder: they must never be uploaded
+      # as an artifact or cached. They are the ones KSA-AdvancedFlightComputer publishes, from the
+      # same bucket.
+      - name: Fetch KSA reference assemblies
+        if: env.HAS_REFS_KEY == 'true'
+        shell: pwsh
+        env:
+          B2_APPLICATION_KEY_ID: ${{ secrets.KSAREFS_ID }}
+          B2_APPLICATION_KEY: ${{ secrets.KSAREFS_KEY }}
+          B2_BUCKET: ksarefs
+        run: >-
+          ./build/ci/fetch-ksa-refs.ps1
+          -Destination '${{ runner.temp }}/ksa-refs'
+
+      # The mod, the test driver and the checking tools. Compiled only: they run inside the game, or
+      # need its native libraries and content.
+      - name: Build
+        if: env.HAS_REFS_KEY == 'true'
+        shell: pwsh
+        run: |
+          foreach ($project in 'src/EarthStream/EarthStream.csproj', 'src/EarthStream.Driver/EarthStream.Driver.csproj',
+                               'tools/ShaderCheck/ShaderCheck.csproj', 'tools/biomes/PlantCheck/PlantCheck.csproj',
+                               'tools/props/PropCheck/PropCheck.csproj') {
+            dotnet build $project -c Release -p:DeployToMods=false "-p:KsaDir=${{ runner.temp }}/ksa-refs"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+
+  python:
+    name: python tools
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Compile every script
+        run: python -m compileall -q tools tests
+
+      - name: Install the tools' packages
+        run: python -m pip install -r tools/buildings/requirements.txt
+
+      - name: Launch-site and building tests
+        run: python -m pytest -q tools/buildings/sitegen tools/buildings/tests

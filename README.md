@@ -65,6 +65,12 @@ If a game update breaks something, `safeMode = true` loads only the shader swap 
 
 The full credits are shown in the "EarthStream on-demand" window in game.
 
+## Builds and checks
+
+CI (`.github/workflows/ci.yml`) runs on every pull request and every push to `main`: the C# offline tests, the launch-site and building Python tests, and a build of the mod against the game's reference assemblies (it needs the `KSAREFS_ID` and `KSAREFS_KEY` repository secrets, and is skipped without them). Tests that read the local data root skip themselves on CI.
+
+CI makes no release. The release zip carries the launch sites' ground plates and building sets, which live in the data root rather than in git, so it is packed locally with `tools/release/pack_release.ps1`.
+
 ## Licence
 
 MIT. See [LICENSE](LICENSE).
