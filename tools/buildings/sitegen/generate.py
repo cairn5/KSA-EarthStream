@@ -118,8 +118,8 @@ def klein(root, guide, concrete, satellite, seed, facility=False, relief=False, 
                       'in slightly different greys, with thin joints, faint oil stains and a little sand blown over it. Tan areas are pale packed sand '
                       'and shell, uneven, with soft damp brown patches as in the first photograph and a few faint tyre marks. Light tan bands are sandy '
                       'haul roads with two wheel ways. There are no paved roads and no darker grey bands: where vehicles cross the concrete they leave only '
-                      'very faint, soft, wide smudges of grey rubber in pairs, barely darker than the concrete, densest along each line and fading gently to the sides and out before they reach a pad. Keep every surface, road, patch and edge exactly in place; '
-                      'tyre marks only along the roads. Two clean round concrete launch pads with thin joints. Overcast daylight, no buildings, '
+                      'a very faint, soft haze of pale sandy dust along their paths, no rubber and no dark or black marks at all, fading out before they reach a pad. Keep every surface, road, patch and edge exactly in place; '
+                      'faint tyre marks only on the sandy tracks. Two clean round concrete launch pads with thin joints. Overcast daylight, no buildings, '
                       'structures, towers, tanks, pipes, vehicles, shadows, plants or text.')
     if relief:
         prompt = ('Produce one monochrome grayscale PBR micro displacement map of the entire ground in image 1. '

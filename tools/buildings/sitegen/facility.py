@@ -272,7 +272,7 @@ def worn(site, reference, ids, own, rng):
         far = np.hypot(x/along, y/across)+n[1]*.35+n[0]*.16
         out -= np.clip((1.05-far)/.35, 0, 1)[..., None]*np.array([.8, .95, 1.1])*depth
     # Tyre rubber, as on a runway: two wheel lines a route, the darkness normally distributed across each (densest on its centre),
-    # streaky along the route, trailing off over the last 30 m before a pad. Dark grey-black dust on concrete, soft and wide, only a faint dusty
+    # streaky along the route, trailing off over the last 30 m before a pad. Dark grey-black no rubber: on concrete only a faint warm haze of dust carried in, soft and wide; only a faint dusty
     # shade on sand.
     pads = [(x, y, r) for x, y, r in site.pads() if r]
     rng = np.random.default_rng(site.config['seed']+5)
@@ -307,10 +307,10 @@ def worn(site, reference, ids, own, rng):
             near = site.mask(arc.buffer(5))
             rows, cols = np.nonzero(near)
             d = shapely.distance(shapely.points(east[near], north[near]), arc)
-            rubber[rows, cols] = np.maximum(rubber[rows, cols], np.exp(-.5*(d/1.6)**2)*(.25+.15*rng.random())*np.clip(.6+n[1][near], 0, 1))
+            rubber[rows, cols] = np.maximum(rubber[rows, cols], np.exp(-.5*(d/1.6)**2)*(.15+.1*rng.random())*np.clip(.6+n[1][near], 0, 1))
     paved = np.isin(ids, (CONCRETE, ASPHALT))
     sandy = np.isin(ids, (GRAVEL, TRACK))
-    out -= (rubber*paved)[..., None]*np.array([13., 13, 12])
+    out += (rubber*paved)[..., None]*np.array([2., -1, -6])  # a faint warm haze of dust carried in, not rubber
     out -= (rubber*sandy)[..., None]*np.array([3., 3.5, 4])
     return ndi.gaussian_filter(out, (.6, .6, 0))
 
