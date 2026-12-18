@@ -1,5 +1,9 @@
 # Handoff, 17 December 2026
 
+## Ground at 50 cm (18 December 2026, morning)
+
+Both plates drawn with `generate.py --tiles 3` (0.5 m a pixel, about 8 minutes a site for facility and relief). Starbase: concrete edges on the mapped line with a little sand drifted on, no roads inside the fence, no rubber on the concrete (only a faint dust haze), wheel ruts on the sand tracks. LC-39A: grass in broad sections of colour and length, no mowing stripes; its building set re-prepared so the mound takes the new albedo. Installed on the main profile at 0cf4d38: `D:/KSAData/sitegen/starbase`, `sitegen/lc39a`, `buildings/lc39a`; previous copies in `D:/KSAData/backups/before-0cf4d38-20261218`. No DLL change, no bake version change.
+
 ## Starbase in use, cars and fence (17 December 2026, night)
 
 Later (23:00, 48338f4): the H of equipment frames left out and the triangle made a wedge; flown on the test profile and the building set installed on the main profile. Previous set: `D:/KSAData/backups/before-48338f4-20261217/buildings/starbase_merged2`.
