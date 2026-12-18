@@ -1,0 +1,150 @@
+{
+ "osm": "way/1225346989",
+ "name": "",
+ "building": "yes",
+ "man_made": null,
+ "area_m2": 7.8,
+ "perimeter_m": 13.0,
+ "circularity": 0.583,
+ "fallback": "roof fit failed (empty partition): flat roof at p90",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     681757.548,
+     2875845.924
+    ],
+    [
+     681760.619,
+     2875849.734
+    ],
+    [
+     681761.864,
+     2875848.743
+    ],
+    [
+     681758.803,
+     2875844.922
+    ],
+    [
+     681757.548,
+     2875845.924
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 223,
+  "used": 185,
+  "class6": 0,
+  "class1": 185,
+  "removed": {
+   "near_ground": 36,
+   "statistical": 2,
+   "spikes": 0,
+   "above_gap": 0
+  },
+  "density_per_m2": 23.64,
+  "ground_points": 13181,
+  "occupancy": 1.0,
+  "height_p95_above_ground_m": 2.59
+ },
+ "ground": {
+  "navd88_m": 2.06,
+  "min_navd88_m": 1.97,
+  "source": "lidar_class2",
+  "dem_navd88_m": 2.037,
+  "foundation_navd88_m": -0.53
+ },
+ "ortho_window_6343": [
+  681756.5,
+  2875843.75,
+  681763.0,
+  2875850.75
+ ],
+ "kind": "building",
+ "roof_type": "fallback",
+ "fallback_code": "fit_failed",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 12,
+  "volume_m3": 40.2
+ },
+ "flat_height_navd88_m": 4.61,
+ "fit": {
+  "n": 19,
+  "rmse_m": 0.44,
+  "rmse_inlier_m": 0.44,
+  "mae_m": 0.279,
+  "p90_abs_m": 0.676,
+  "within_0_5m": 0.842,
+  "bias_m": -0.08
+ },
+ "heights": {
+  "ridge_navd88_m": 4.61,
+  "ridge_above_ground_m": 2.55,
+  "roof_min_above_ground_m": 2.55,
+  "eave_navd88_m": 4.61,
+  "eave_above_ground_m": 2.55
+ },
+ "storey_m": 2.55,
+ "priority": 1,
+ "seconds": 0.07,
+ "faces": [
+  {
+   "abc": [
+    0.0,
+    0.0,
+    4.610000133514404
+   ],
+   "exterior": [
+    [
+     681757.548,
+     2875845.924
+    ],
+    [
+     681760.619,
+     2875849.734
+    ],
+    [
+     681761.864,
+     2875848.743
+    ],
+    [
+     681758.803,
+     2875844.922
+    ],
+    [
+     681757.548,
+     2875845.924
+    ]
+   ],
+   "holes": []
+  }
+ ],
+ "centroid": {
+  "e": 681759.706,
+  "n": 2875847.328,
+  "lat": 25.99007669843303,
+  "lon": -97.1841546485241
+ },
+ "trim": {
+  "ground": 2.059999942779541,
+  "band": "industrial_wall",
+  "axis": [
+   -0.6252319923411813,
+   -0.7804389506893392
+  ],
+  "origin": [
+   681759.7062113492,
+   2875847.327919798
+  ],
+  "tank": false,
+  "eave": 4.610000133514404
+ },
+ "roof_ortho": "roof_ortho/way_1225346989.jpg"
+}

@@ -1,0 +1,108 @@
+{
+ "osm": "way/1225346984",
+ "name": "",
+ "building": "yes",
+ "man_made": null,
+ "area_m2": 10.5,
+ "perimeter_m": 14.6,
+ "circularity": 0.615,
+ "fallback": "no lidar points on the footprint (built or changed after Jan-Feb 2023, demolished, or open structure): LoD1 prism",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     681754.865,
+     2875875.382
+    ],
+    [
+     681756.045,
+     2875876.938
+    ],
+    [
+     681760.336,
+     2875873.729
+    ],
+    [
+     681759.156,
+     2875872.173
+    ],
+    [
+     681754.865,
+     2875875.382
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 62,
+  "used": 2,
+  "class6": 0,
+  "class1": 2,
+  "removed": {
+   "near_ground": 60
+  },
+  "density_per_m2": 0.19,
+  "ground_points": 15696,
+  "occupancy": 0.0,
+  "height_p95_above_ground_m": 1.22
+ },
+ "ground": {
+  "navd88_m": 1.91,
+  "min_navd88_m": 1.42,
+  "source": "lidar_class2",
+  "dem_navd88_m": 1.866,
+  "foundation_navd88_m": -1.08
+ },
+ "ortho_window_6343": [
+  681753.75,
+  2875871.0,
+  681761.5,
+  2875878.0
+ ],
+ "height_source": "lod1:ndsm",
+ "kind": "prism",
+ "roof_type": "fallback",
+ "fallback_code": "no_lidar",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 12,
+  "volume_m3": 61.9
+ },
+ "lod1_height_m": 2.93,
+ "heights": {
+  "ridge_navd88_m": 4.84,
+  "ridge_above_ground_m": 2.93,
+  "roof_min_above_ground_m": 2.93,
+  "eave_navd88_m": 4.84,
+  "eave_above_ground_m": 2.93
+ },
+ "storey_m": 2.93,
+ "priority": 1,
+ "seconds": 0.02,
+ "faces": null,
+ "centroid": {
+  "e": 681757.6,
+  "n": 2875874.555,
+  "lat": 25.99032270000121,
+  "lon": -97.18417189999734
+ },
+ "trim": {
+  "ground": 1.909999966621399,
+  "band": "industrial_wall",
+  "axis": [
+   -0.8007793537145683,
+   0.5989594532724887
+  ],
+  "origin": [
+   681757.6004411922,
+   2875874.5554935476
+  ],
+  "tank": false,
+  "eave": 4.839999966621399
+ },
+ "roof_ortho": "roof_ortho/way_1225346984.jpg"
+}

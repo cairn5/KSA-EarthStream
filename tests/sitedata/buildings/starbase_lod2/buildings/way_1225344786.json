@@ -1,0 +1,108 @@
+{
+ "osm": "way/1225344786",
+ "name": "",
+ "building": "yes",
+ "man_made": null,
+ "area_m2": 209.2,
+ "perimeter_m": 58.7,
+ "circularity": 0.764,
+ "fallback": "no lidar points on the footprint (built or changed after Jan-Feb 2023, demolished, or open structure): LoD1 prism",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     681093.465,
+     2875126.594
+    ],
+    [
+     681105.748,
+     2875138.508
+    ],
+    [
+     681114.3,
+     2875129.774
+    ],
+    [
+     681102.018,
+     2875117.859
+    ],
+    [
+     681093.465,
+     2875126.594
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 266,
+  "used": 11,
+  "class6": 0,
+  "class1": 11,
+  "removed": {
+   "near_ground": 255
+  },
+  "density_per_m2": 0.05,
+  "ground_points": 28926,
+  "occupancy": 0.022,
+  "height_p95_above_ground_m": 1.59
+ },
+ "ground": {
+  "navd88_m": 2.8,
+  "min_navd88_m": 1.54,
+  "source": "lidar_class2",
+  "dem_navd88_m": 2.833,
+  "foundation_navd88_m": -0.96
+ },
+ "ortho_window_6343": [
+  681092.25,
+  2875116.75,
+  681115.5,
+  2875139.75
+ ],
+ "height_source": "lod1:default",
+ "kind": "prism",
+ "roof_type": "fallback",
+ "fallback_code": "no_lidar",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 12,
+  "volume_m3": 2460.0
+ },
+ "lod1_height_m": 8.0,
+ "heights": {
+  "ridge_navd88_m": 10.8,
+  "ridge_above_ground_m": 8.0,
+  "roof_min_above_ground_m": 8.0,
+  "eave_navd88_m": 10.8,
+  "eave_above_ground_m": 8.0
+ },
+ "storey_m": 2.667,
+ "priority": 1,
+ "seconds": 0.05,
+ "faces": null,
+ "centroid": {
+  "e": 681103.883,
+  "n": 2875128.184,
+  "lat": 25.98366825001465,
+  "lon": -97.19080335001465
+ },
+ "trim": {
+  "ground": 2.799999952316284,
+  "band": "industrial_wall",
+  "axis": [
+   -0.7177766881516001,
+   -0.6962733844878178
+  ],
+  "origin": [
+   681103.882670944,
+   2875128.183719749
+  ],
+  "tank": false,
+  "eave": 10.799999952316284
+ },
+ "roof_ortho": "roof_ortho/way_1225344786.jpg"
+}

@@ -1,0 +1,110 @@
+{
+ "osm": "way/1252202321",
+ "name": "",
+ "building": "yes",
+ "man_made": "storage_tank",
+ "area_m2": 12.4,
+ "perimeter_m": 14.9,
+ "circularity": 0.706,
+ "fallback": "no lidar points on the footprint (built or changed after Jan-Feb 2023, demolished, or open structure): tank from footprint",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     681182.516,
+     2875018.434
+    ],
+    [
+     681184.274,
+     2875020.254
+    ],
+    [
+     681187.815,
+     2875016.879
+    ],
+    [
+     681186.058,
+     2875015.049
+    ],
+    [
+     681182.516,
+     2875018.434
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 68,
+  "used": 1,
+  "class6": 0,
+  "class1": 1,
+  "removed": {
+   "near_ground": 67
+  },
+  "density_per_m2": 0.08,
+  "ground_points": 15166,
+  "occupancy": 0.2,
+  "height_p95_above_ground_m": 1.32
+ },
+ "ground": {
+  "navd88_m": 2.87,
+  "min_navd88_m": 2.83,
+  "source": "lidar_class2",
+  "dem_navd88_m": 2.859,
+  "foundation_navd88_m": 0.33
+ },
+ "ortho_window_6343": [
+  681181.5,
+  2875014.0,
+  681189.0,
+  2875021.5
+ ],
+ "height_source": "osm_height",
+ "eave_navd88_m": 3.619999885559082,
+ "kind": "htank",
+ "roof_type": "fallback",
+ "fallback_code": "no_lidar",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 168,
+  "volume_m3": 9.6
+ },
+ "lod1_height_m": 1.5,
+ "heights": {
+  "ridge_navd88_m": 4.37,
+  "ridge_above_ground_m": 1.5,
+  "roof_min_above_ground_m": 0.75,
+  "eave_navd88_m": 3.62,
+  "eave_above_ground_m": 0.75
+ },
+ "storey_m": 0.75,
+ "priority": 0,
+ "seconds": 0.04,
+ "faces": null,
+ "centroid": {
+  "e": 681185.166,
+  "n": 2875017.653,
+  "lat": 25.98266051479386,
+  "lon": -97.19000694328108
+ },
+ "trim": {
+  "ground": 2.869999885559082,
+  "band": "industrial_wall",
+  "axis": [
+   -0.7228598831418508,
+   0.6909946377101269
+  ],
+  "origin": [
+   681185.166426573,
+   2875017.6528405687
+  ],
+  "tank": true,
+  "htank": true,
+  "eave": 3.619999885559082
+ },
+ "roof_ortho": "roof_ortho/way_1252202321.jpg"
+}

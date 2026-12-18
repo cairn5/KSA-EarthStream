@@ -1,0 +1,117 @@
+{
+ "osm": "way/1527519849",
+ "name": "",
+ "building": "yes",
+ "man_made": "storage_tank",
+ "area_m2": 276.7,
+ "perimeter_m": 108.2,
+ "circularity": 0.297,
+ "fallback": "lattice/steel structure (tower, crane): no LoD2 roof is fitted; the LoD1 prism at the mapped height stands in so the tile keeps it (Tower 1 is excluded via exclusions.json; Tower 2 is not modelled by KSAStarship)",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     684735.034,
+     2876630.485
+    ],
+    [
+     684745.571,
+     2876677.713
+    ],
+    [
+     684751.166,
+     2876676.474
+    ],
+    [
+     684740.608,
+     2876629.256
+    ],
+    [
+     684735.034,
+     2876630.485
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 9780,
+  "used": 6210,
+  "class6": 3089,
+  "class1": 3121,
+  "removed": {
+   "near_ground": 3517,
+   "statistical": 53,
+   "spikes": 0,
+   "above_gap": 0
+  },
+  "density_per_m2": 22.44,
+  "ground_points": 24634,
+  "occupancy": 0.412,
+  "height_p95_above_ground_m": 33.49
+ },
+ "ground": {
+  "navd88_m": 2.75,
+  "min_navd88_m": 1.58,
+  "source": "lidar_class2",
+  "dem_navd88_m": 2.775,
+  "foundation_navd88_m": -0.92
+ },
+ "ortho_window_6343": [
+  684734.0,
+  2876628.25,
+  684752.25,
+  2876678.75
+ ],
+ "lattice": {
+  "height": 34.1,
+  "top_fill": 0.069,
+  "below_half_fraction": 0.753,
+  "tagged": false
+ },
+ "height_source": "lod1:footprint",
+ "kind": "lattice",
+ "roof_type": "lattice_prism",
+ "fallback_code": "lattice_prism",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 12,
+  "volume_m3": 2598.4
+ },
+ "lod1_height_m": 5.72,
+ "heights": {
+  "ridge_navd88_m": 8.47,
+  "ridge_above_ground_m": 5.72,
+  "roof_min_above_ground_m": 5.72,
+  "eave_navd88_m": 8.47,
+  "eave_above_ground_m": 5.72
+ },
+ "storey_m": 2.86,
+ "priority": 0,
+ "seconds": 0.06,
+ "faces": null,
+ "centroid": {
+  "e": 684743.098,
+  "n": 2876653.496,
+  "lat": 25.99697535177937,
+  "lon": -97.1542480176368
+ },
+ "trim": {
+  "ground": 2.75,
+  "band": "industrial_wall",
+  "axis": [
+   0.217767794176482,
+   0.9760006085139032
+  ],
+  "origin": [
+   684743.0981550436,
+   2876653.49700217
+  ],
+  "tank": false,
+  "eave": 8.469999999999999
+ },
+ "roof_ortho": "roof_ortho/way_1527519849.jpg"
+}

@@ -1,0 +1,251 @@
+{
+ "osm": "way/1164326782",
+ "name": "",
+ "building": "yes",
+ "man_made": null,
+ "area_m2": 13.2,
+ "perimeter_m": 15.5,
+ "circularity": 0.689,
+ "fallback": null,
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     681745.018,
+     2875844.686
+    ],
+    [
+     681749.825,
+     2875846.781
+    ],
+    [
+     681750.839,
+     2875844.468
+    ],
+    [
+     681746.031,
+     2875842.385
+    ],
+    [
+     681745.018,
+     2875844.686
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 401,
+  "used": 358,
+  "class6": 0,
+  "class1": 358,
+  "removed": {
+   "near_ground": 37,
+   "statistical": 6,
+   "spikes": 0,
+   "above_gap": 0
+  },
+  "density_per_m2": 27.1,
+  "ground_points": 13247,
+  "occupancy": 0.857,
+  "height_p95_above_ground_m": 2.77
+ },
+ "ground": {
+  "navd88_m": 2.0,
+  "min_navd88_m": 1.81,
+  "source": "lidar_class2",
+  "dem_navd88_m": 2.007,
+  "foundation_navd88_m": -0.69
+ },
+ "ortho_window_6343": [
+  681744.0,
+  2875841.25,
+  681752.0,
+  2875848.0
+ ],
+ "low_faces": {
+  "share": 0.0,
+  "ridge_above_ground_m": 2.63
+ },
+ "eave_navd88_m": 4.619999885559082,
+ "kind": "building",
+ "roof_type": "flat",
+ "fallback_code": null,
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 36,
+  "volume_m3": 70.2
+ },
+ "planes": [
+  {
+   "id": 0,
+   "points": 128,
+   "slope_deg": 0.0,
+   "aspect_deg": null,
+   "rmse_m": 0.025,
+   "abc": [
+    0.0,
+    0.0,
+    4.630000114440918
+   ],
+   "area_m2": 7.22,
+   "plane_eq": "z = a*E + b*N + c (EPSG:6343, NAVD88)"
+  },
+  {
+   "id": 1,
+   "points": 87,
+   "slope_deg": 0.0,
+   "aspect_deg": null,
+   "rmse_m": 0.027,
+   "abc": [
+    0.0,
+    0.0,
+    4.619999885559082
+   ],
+   "area_m2": 5.99,
+   "plane_eq": "z = a*E + b*N + c (EPSG:6343, NAVD88)"
+  }
+ ],
+ "roof_info": {
+  "levels": 1
+ },
+ "params": "house",
+ "partition": {
+  "faces": 2,
+  "step_edges": 3,
+  "raster_res_m": 0.25,
+  "snapped_vertices": 6,
+  "snap_reverted": false,
+  "faces_made_flat_by_sanity_check": 0,
+  "continuous_pairs": 1,
+  "step_pairs": 0,
+  "coverage_repair": {
+   "gaps_filled": 0,
+   "gap_area_m2": 0.0,
+   "overlap_removed_m2": 0.0
+  },
+  "thin_faces_merged": 0
+ },
+ "flat_alternative_within_0_5m": 0.87,
+ "fit": {
+  "n": 23,
+  "rmse_m": 0.318,
+  "rmse_inlier_m": 0.318,
+  "mae_m": 0.161,
+  "p90_abs_m": 0.474,
+  "within_0_5m": 0.87,
+  "bias_m": -0.02
+ },
+ "heights": {
+  "ridge_navd88_m": 4.63,
+  "ridge_above_ground_m": 2.63,
+  "roof_min_above_ground_m": 2.62,
+  "eave_navd88_m": 4.62,
+  "eave_above_ground_m": 2.62
+ },
+ "storey_m": 2.62,
+ "priority": 1,
+ "seconds": 0.11,
+ "faces": [
+  {
+   "abc": [
+    0.0,
+    0.0,
+    4.619999885559082
+   ],
+   "exterior": [
+    [
+     681748.518,
+     2875843.531
+    ],
+    [
+     681747.018,
+     2875845.281
+    ],
+    [
+     681746.916,
+     2875845.513
+    ],
+    [
+     681745.018,
+     2875844.686
+    ],
+    [
+     681746.031,
+     2875842.385
+    ],
+    [
+     681748.527,
+     2875843.466
+    ],
+    [
+     681748.518,
+     2875843.531
+    ]
+   ],
+   "holes": []
+  },
+  {
+   "abc": [
+    0.0,
+    0.0,
+    4.630000114440918
+   ],
+   "exterior": [
+    [
+     681748.518,
+     2875843.531
+    ],
+    [
+     681748.527,
+     2875843.466
+    ],
+    [
+     681750.839,
+     2875844.468
+    ],
+    [
+     681749.825,
+     2875846.781
+    ],
+    [
+     681746.916,
+     2875845.513
+    ],
+    [
+     681747.018,
+     2875845.281
+    ],
+    [
+     681748.518,
+     2875843.531
+    ]
+   ],
+   "holes": []
+  }
+ ],
+ "centroid": {
+  "e": 681747.93,
+  "n": 2875844.581,
+  "lat": 25.99005338260776,
+  "lon": -97.18427263434668
+ },
+ "trim": {
+  "ground": 2.0,
+  "band": "industrial_wall",
+  "axis": [
+   0.9167816060476055,
+   0.39938889169927216
+  ],
+  "origin": [
+   681747.9296759288,
+   2875844.5809359737
+  ],
+  "tank": false,
+  "eave": 4.619999885559082
+ },
+ "roof_ortho": "roof_ortho/way_1164326782.jpg"
+}

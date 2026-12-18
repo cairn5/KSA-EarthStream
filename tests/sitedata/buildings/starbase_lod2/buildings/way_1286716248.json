@@ -1,0 +1,143 @@
+{
+ "osm": "way/1286716248",
+ "name": "",
+ "building": "industrial",
+ "man_made": null,
+ "area_m2": 565.3,
+ "perimeter_m": 171.5,
+ "circularity": 0.242,
+ "fallback": "lidar covers only 24% of the footprint (built or changed after Jan-Feb 2023, demolished, or open structure): LoD1 prism",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     684371.275,
+     2876705.561
+    ],
+    [
+     684379.28,
+     2876738.637
+    ],
+    [
+     684385.499,
+     2876737.151
+    ],
+    [
+     684381.506,
+     2876720.652
+    ],
+    [
+     684392.92,
+     2876717.921
+    ],
+    [
+     684396.96,
+     2876734.631
+    ],
+    [
+     684404.043,
+     2876732.936
+    ],
+    [
+     684395.99,
+     2876699.704
+    ],
+    [
+     684388.596,
+     2876701.473
+    ],
+    [
+     684390.734,
+     2876710.323
+    ],
+    [
+     684379.994,
+     2876712.897
+    ],
+    [
+     684377.836,
+     2876703.991
+    ],
+    [
+     684371.275,
+     2876705.561
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 6998,
+  "used": 5847,
+  "class6": 0,
+  "class1": 5847,
+  "removed": {
+   "near_ground": 1067,
+   "statistical": 84,
+   "spikes": 0,
+   "above_gap": 0
+  },
+  "density_per_m2": 10.34,
+  "ground_points": 71507,
+  "occupancy": 0.244,
+  "height_p95_above_ground_m": 5.41
+ },
+ "ground": {
+  "navd88_m": 4.0,
+  "min_navd88_m": 0.96,
+  "source": "lidar_class2",
+  "dem_navd88_m": 4.063,
+  "foundation_navd88_m": -1.54
+ },
+ "ortho_window_6343": [
+  684370.25,
+  2876698.5,
+  684405.25,
+  2876739.75
+ ],
+ "height_source": "lod1:default",
+ "kind": "prism",
+ "roof_type": "fallback",
+ "fallback_code": "low_lidar_coverage",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 44,
+  "volume_m3": 8785.2
+ },
+ "lod1_height_m": 10.0,
+ "heights": {
+  "ridge_navd88_m": 14.0,
+  "ridge_above_ground_m": 10.0,
+  "roof_min_above_ground_m": 10.0,
+  "eave_navd88_m": 14.0,
+  "eave_above_ground_m": 10.0
+ },
+ "storey_m": 3.333,
+ "priority": 2,
+ "seconds": 0.12,
+ "faces": null,
+ "centroid": {
+  "e": 684387.707,
+  "n": 2876718.389,
+  "lat": 25.997606287008207,
+  "lon": -97.15778808981308
+ },
+ "trim": {
+  "ground": 4.0,
+  "band": "industrial_wall",
+  "axis": [
+   0.23522177311009718,
+   0.9719417253389947
+  ],
+  "origin": [
+   684387.7074519356,
+   2876718.389104985
+  ],
+  "tank": false,
+  "eave": 14.0
+ },
+ "roof_ortho": "roof_ortho/way_1286716248.jpg"
+}

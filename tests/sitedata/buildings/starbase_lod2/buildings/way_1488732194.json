@@ -1,0 +1,108 @@
+{
+ "osm": "way/1488732194",
+ "name": "",
+ "building": "static_caravan",
+ "man_made": null,
+ "area_m2": 19.6,
+ "perimeter_m": 20.4,
+ "circularity": 0.594,
+ "fallback": "no lidar points on the footprint (built or changed after Jan-Feb 2023, demolished, or open structure): LoD1 prism",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     681773.053,
+     2875794.452
+    ],
+    [
+     681770.783,
+     2875795.672
+    ],
+    [
+     681774.405,
+     2875802.359
+    ],
+    [
+     681776.685,
+     2875801.15
+    ],
+    [
+     681773.053,
+     2875794.452
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 1,
+  "used": 0,
+  "class6": 0,
+  "class1": 0,
+  "removed": {
+   "near_ground": 1
+  },
+  "density_per_m2": 0.0,
+  "ground_points": 20177,
+  "occupancy": 0.0,
+  "height_p95_above_ground_m": 0.0
+ },
+ "ground": {
+  "navd88_m": 1.77,
+  "min_navd88_m": 1.61,
+  "source": "lidar_class2",
+  "dem_navd88_m": 1.776,
+  "foundation_navd88_m": -0.89
+ },
+ "ortho_window_6343": [
+  681769.75,
+  2875793.25,
+  681777.75,
+  2875803.5
+ ],
+ "height_source": "lod1:default",
+ "kind": "prism",
+ "roof_type": "fallback",
+ "fallback_code": "no_lidar",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 12,
+  "volume_m3": 120.9
+ },
+ "lod1_height_m": 3.5,
+ "heights": {
+  "ridge_navd88_m": 5.27,
+  "ridge_above_ground_m": 3.5,
+  "roof_min_above_ground_m": 3.5,
+  "eave_navd88_m": 5.27,
+  "eave_above_ground_m": 3.5
+ },
+ "storey_m": 3.5,
+ "priority": 1,
+ "seconds": 0.02,
+ "faces": null,
+ "centroid": {
+  "e": 681773.732,
+  "n": 2875798.409,
+  "lat": 25.98963342964558,
+  "lon": -97.18402136742829
+ },
+ "trim": {
+  "ground": 1.7699999809265137,
+  "band": "residential_wall",
+  "axis": [
+   0.4762885165013539,
+   0.8792890588702554
+  ],
+  "origin": [
+   681773.7321946208,
+   2875798.4088659436
+  ],
+  "tank": false,
+  "eave": 5.269999980926514
+ },
+ "roof_ortho": "roof_ortho/way_1488732194.jpg"
+}

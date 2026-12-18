@@ -1,0 +1,74 @@
+{
+ "osm": "way/1504197211",
+ "name": "",
+ "building": "yes",
+ "man_made": null,
+ "area_m2": 33.7,
+ "perimeter_m": 26.3,
+ "circularity": 0.615,
+ "fallback": "no ground height: outside the USGS lidar and DEM coverage (not built)",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     684188.936,
+     2871879.417
+    ],
+    [
+     684193.262,
+     2871878.093
+    ],
+    [
+     684193.07,
+     2871877.481
+    ],
+    [
+     684195.022,
+     2871876.888
+    ],
+    [
+     684194.83,
+     2871876.264
+    ],
+    [
+     684196.993,
+     2871875.597
+    ],
+    [
+     684196.102,
+     2871872.726
+    ],
+    [
+     684187.662,
+     2871875.31
+    ],
+    [
+     684188.936,
+     2871879.417
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 0,
+  "used": 0,
+  "class6": 0,
+  "class1": 0,
+  "removed": {},
+  "density_per_m2": 0.0,
+  "ground_points": 0
+ },
+ "kind": "skipped",
+ "roof_type": "skipped",
+ "fallback_code": "no_ground",
+ "priority": 2,
+ "seconds": 0.01,
+ "faces": null,
+ "centroid": {
+  "e": 684192.146,
+  "n": 2871875.975,
+  "lat": 25.953927331880013,
+  "lon": -97.16042143966351
+ }
+}

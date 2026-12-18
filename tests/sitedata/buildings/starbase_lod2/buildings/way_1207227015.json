@@ -1,0 +1,111 @@
+{
+ "osm": "way/1207227015",
+ "name": "Starbase Integration Tower 2",
+ "building": "yes",
+ "man_made": "tower",
+ "area_m2": 134.0,
+ "perimeter_m": 46.3,
+ "circularity": 0.785,
+ "fallback": "lattice/steel structure (tower, crane): no LoD2 roof is fitted; the LoD1 prism at the mapped height stands in so the tile keeps it (Tower 1 is excluded via exclusions.json; Tower 2 is not modelled by KSAStarship)",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     684358.806,
+     2876663.879
+    ],
+    [
+     684368.694,
+     2876657.825
+    ],
+    [
+     684362.604,
+     2876647.999
+    ],
+    [
+     684352.716,
+     2876654.054
+    ],
+    [
+     684358.806,
+     2876663.879
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 144,
+  "used": 0,
+  "class6": 0,
+  "class1": 0,
+  "removed": {
+   "near_ground": 144
+  },
+  "density_per_m2": 0.0,
+  "ground_points": 43198,
+  "occupancy": 0.0,
+  "height_p95_above_ground_m": 0.0
+ },
+ "ground": {
+  "navd88_m": 1.46,
+  "min_navd88_m": 1.06,
+  "source": "lidar_class2",
+  "dem_navd88_m": 1.513,
+  "foundation_navd88_m": -1.44
+ },
+ "ortho_window_6343": [
+  684351.5,
+  2876646.75,
+  684369.75,
+  2876665.0
+ ],
+ "lattice": {
+  "tagged": true
+ },
+ "height_source": "osm_height",
+ "kind": "lattice",
+ "roof_type": "lattice_prism",
+ "fallback_code": "lattice_prism",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 12,
+  "volume_m3": 19756.3
+ },
+ "lod1_height_m": 144.5,
+ "heights": {
+  "ridge_navd88_m": 145.96,
+  "ridge_above_ground_m": 144.5,
+  "roof_min_above_ground_m": 144.5,
+  "eave_navd88_m": 145.96,
+  "eave_above_ground_m": 144.5
+ },
+ "storey_m": 3.01,
+ "priority": 0,
+ "seconds": 0.07,
+ "faces": null,
+ "centroid": {
+  "e": 684360.705,
+  "n": 2876655.939,
+  "lat": 25.9970461000073,
+  "lon": -97.15806655000112
+ },
+ "trim": {
+  "ground": 1.4600000381469727,
+  "band": "industrial_wall",
+  "axis": [
+   -0.8528391187941902,
+   0.5221737617444494
+  ],
+  "origin": [
+   684360.7050797059,
+   2876655.93908174
+  ],
+  "tank": false,
+  "eave": 145.96000003814697
+ },
+ "roof_ortho": "roof_ortho/way_1207227015.jpg"
+}

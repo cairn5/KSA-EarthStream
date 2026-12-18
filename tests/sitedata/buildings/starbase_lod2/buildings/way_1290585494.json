@@ -1,0 +1,108 @@
+{
+ "osm": "way/1290585494",
+ "name": "Vaporizer",
+ "building": "industrial",
+ "man_made": null,
+ "area_m2": 1.1,
+ "perimeter_m": 4.3,
+ "circularity": 0.757,
+ "fallback": "no lidar points on the footprint (built or changed after Jan-Feb 2023, demolished, or open structure): LoD1 prism",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     681156.699,
+     2875368.601
+    ],
+    [
+     681157.671,
+     2875367.805
+    ],
+    [
+     681157.11,
+     2875367.122
+    ],
+    [
+     681156.147,
+     2875367.961
+    ],
+    [
+     681156.699,
+     2875368.601
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 13,
+  "used": 6,
+  "class6": 0,
+  "class1": 6,
+  "removed": {
+   "near_ground": 7
+  },
+  "density_per_m2": 5.48,
+  "ground_points": 11385,
+  "occupancy": 0.0,
+  "height_p95_above_ground_m": 5.29
+ },
+ "ground": {
+  "navd88_m": 2.62,
+  "min_navd88_m": 2.37,
+  "source": "lidar_class2",
+  "dem_navd88_m": 2.674,
+  "foundation_navd88_m": -0.13
+ },
+ "ortho_window_6343": [
+  681155.0,
+  2875366.0,
+  681158.75,
+  2875369.75
+ ],
+ "height_source": "lod1:ndsm",
+ "kind": "prism",
+ "roof_type": "fallback",
+ "fallback_code": "no_lidar",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 12,
+  "volume_m3": 8.7
+ },
+ "lod1_height_m": 5.23,
+ "heights": {
+  "ridge_navd88_m": 7.85,
+  "ridge_above_ground_m": 5.23,
+  "roof_min_above_ground_m": 5.23,
+  "eave_navd88_m": 7.85,
+  "eave_above_ground_m": 5.23
+ },
+ "storey_m": 2.615,
+ "priority": 1,
+ "seconds": 0.02,
+ "faces": null,
+ "centroid": {
+  "e": 681156.91,
+  "n": 2875367.868,
+  "lat": 25.98582486274994,
+  "lon": -97.19024069612362
+ },
+ "trim": {
+  "ground": 2.619999885559082,
+  "band": "industrial_wall",
+  "axis": [
+   -0.7729067866873537,
+   0.6345195813311277
+  ],
+  "origin": [
+   681156.9096687026,
+   2875367.868088762
+  ],
+  "tank": false,
+  "eave": 7.8499998855590825
+ },
+ "roof_ortho": "roof_ortho/way_1290585494.jpg"
+}

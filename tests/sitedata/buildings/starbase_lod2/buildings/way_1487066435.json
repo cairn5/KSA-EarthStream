@@ -1,0 +1,206 @@
+{
+ "osm": "way/1487066435",
+ "name": "B12",
+ "building": "industrial",
+ "man_made": null,
+ "area_m2": 71.5,
+ "perimeter_m": 30.1,
+ "circularity": 0.991,
+ "fallback": null,
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     681145.042,
+     2875351.265
+    ],
+    [
+     681143.773,
+     2875350.384
+    ],
+    [
+     681142.277,
+     2875349.942
+    ],
+    [
+     681140.724,
+     2875350.009
+    ],
+    [
+     681139.213,
+     2875350.586
+    ],
+    [
+     681137.977,
+     2875351.633
+    ],
+    [
+     681137.167,
+     2875353.029
+    ],
+    [
+     681136.855,
+     2875354.609
+    ],
+    [
+     681137.093,
+     2875356.208
+    ],
+    [
+     681137.854,
+     2875357.637
+    ],
+    [
+     681139.041,
+     2875358.728
+    ],
+    [
+     681140.524,
+     2875359.38
+    ],
+    [
+     681142.144,
+     2875359.491
+    ],
+    [
+     681143.712,
+     2875359.069
+    ],
+    [
+     681144.996,
+     2875358.212
+    ],
+    [
+     681145.944,
+     2875356.984
+    ],
+    [
+     681146.445,
+     2875355.517
+    ],
+    [
+     681146.457,
+     2875353.977
+    ],
+    [
+     681145.976,
+     2875352.508
+    ],
+    [
+     681145.042,
+     2875351.265
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 3273,
+  "used": 2939,
+  "class6": 2255,
+  "class1": 684,
+  "removed": {
+   "near_ground": 296,
+   "statistical": 38,
+   "spikes": 0,
+   "above_gap": 0
+  },
+  "density_per_m2": 41.08,
+  "ground_points": 18552,
+  "occupancy": 0.914,
+  "height_p95_above_ground_m": 71.36
+ },
+ "ground": {
+  "navd88_m": 2.62,
+  "min_navd88_m": 2.26,
+  "source": "lidar_class2",
+  "dem_navd88_m": 2.621,
+  "foundation_navd88_m": -0.24
+ },
+ "ortho_window_6343": [
+  681135.75,
+  2875348.75,
+  681147.5,
+  2875360.5
+ ],
+ "eave_navd88_m": 73.5999984741211,
+ "kind": "cylinder",
+ "roof_type": "cylinder",
+ "fallback_code": null,
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 112,
+  "volume_m3": 4515.7
+ },
+ "cylinder": {
+  "centre_6343": [
+   681145.085,
+   2875355.447
+  ],
+  "radius_m": 4.431,
+  "circle_source": "lidar_walls",
+  "rim_rms_m": 0.529,
+  "footprint_radius_m": 4.772,
+  "wall_fit": {
+   "cx": 681145.0853983003,
+   "cy": 2875355.446690177,
+   "R": 4.430635062424925,
+   "rms": 0.05677353285193348,
+   "band": [
+    0.4,
+    0.6
+   ],
+   "n": 111
+  },
+  "offset_from_footprint_m": 3.48,
+  "cap": "flat",
+  "cap_rise_m": 0.0,
+  "cap_window_m": 22.15,
+  "eave_above_ground_m": 70.98,
+  "profile_rmse_m": 0.564
+ },
+ "fit": {
+  "n": 164,
+  "rmse_m": 0.564,
+  "rmse_inlier_m": 0.539,
+  "mae_m": 0.432,
+  "p90_abs_m": 0.81,
+  "within_0_5m": 0.713,
+  "bias_m": -0.135
+ },
+ "heights": {
+  "ridge_navd88_m": 73.6,
+  "ridge_above_ground_m": 70.98,
+  "roof_min_above_ground_m": 70.98,
+  "eave_navd88_m": 73.6,
+  "eave_above_ground_m": 70.98
+ },
+ "storey_m": 2.957,
+ "priority": 0,
+ "seconds": 0.08,
+ "faces": null,
+ "centroid": {
+  "e": 681141.687,
+  "n": 2875354.712,
+  "lat": 25.985708029755425,
+  "lon": -97.19039452657555
+ },
+ "trim": {
+  "ground": 2.619999885559082,
+  "band": "industrial_wall",
+  "axis": [
+   -0.950486304396007,
+   0.310766447924516
+  ],
+  "origin": [
+   681141.6872255038,
+   2875354.7123815846
+  ],
+  "tank": true,
+  "eave": 73.5999984741211
+ },
+ "roof_ortho": "roof_ortho/way_1487066435.jpg"
+}

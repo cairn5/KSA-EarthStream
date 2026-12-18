@@ -65,6 +65,21 @@ If a game update breaks something, `safeMode = true` loads only the shader swap 
 
 The full credits are shown in the "EarthStream on-demand" window in game.
 
+## Builds and releases
+
+The same route as KSAero and AdvancedFlightComputer:
+
+1. **CI** (`ci.yml`) runs on every pull request and every push to `main`: the C# offline tests, the launch-site and building Python tests, and the mod built against the game's reference assemblies, then packed with the launch sites into the release zip (kept as a run artifact for 7 days). `tests/sitedata` (about 14 MB) stands in for the data root in the tests; tests that need more of it skip themselves on CI.
+2. **Nightly** (`nightly.yml`) publishes that zip as a pre-release once a day if `main` has changed, or when started by hand.
+3. **Promote nightly** (`promote.yml`, by hand) turns a nightly into a draft release with the same zip. Publishing the draft is the release.
+4. **Publish to SpaceDock** (`spacedock-publish.yml`) uploads a published release. It is skipped until the repository variable `SPACEDOCK_MOD_ID` is set.
+
+Repository secrets: `KSAREFS_ID` and `KSAREFS_KEY` (read-only key for the reference assemblies; without them the mod build and the zip are skipped), later `SPACEDOCK_USERNAME` and `SPACEDOCK_PASSWORD`.
+
+**Launch-site data.** The sites' ground plates and building sets are baked on a PC with the data root and are too big for git (a ground plate is 179 MB). They live in one zip on a pre-release tagged `sitedata-<date>`, which `tools/release/sitedata.json` pins by SHA-256; CI downloads it with `build/ci/fetch-sitedata.ps1`. After rebaking a site, run `tools/release/publish_sitedata.ps1` and commit the new `sitedata.json` in a PR. Those tags don't start with `v`, so Borea (`tag_prefix = "v"`) never takes them for the mod.
+
+`tools/release/pack_release.ps1 -Build` makes the same zip locally from the data root.
+
 ## Licence
 
 MIT. See [LICENSE](LICENSE).

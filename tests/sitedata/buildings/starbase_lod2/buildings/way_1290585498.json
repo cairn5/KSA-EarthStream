@@ -1,0 +1,108 @@
+{
+ "osm": "way/1290585498",
+ "name": "Vaporizer",
+ "building": "industrial",
+ "man_made": null,
+ "area_m2": 1.9,
+ "perimeter_m": 5.5,
+ "circularity": 0.784,
+ "fallback": "no lidar points on the footprint (built or changed after Jan-Feb 2023, demolished, or open structure): LoD1 prism",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     681445.755,
+     2875663.764
+    ],
+    [
+     681446.752,
+     2875664.797
+    ],
+    [
+     681447.717,
+     2875663.879
+    ],
+    [
+     681446.719,
+     2875662.846
+    ],
+    [
+     681445.755,
+     2875663.764
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 15,
+  "used": 1,
+  "class6": 0,
+  "class1": 1,
+  "removed": {
+   "near_ground": 14
+  },
+  "density_per_m2": 0.52,
+  "ground_points": 13066,
+  "occupancy": 0.0,
+  "height_p95_above_ground_m": 1.16
+ },
+ "ground": {
+  "navd88_m": 2.41,
+  "min_navd88_m": 2.34,
+  "source": "lidar_class2",
+  "dem_navd88_m": 2.389,
+  "foundation_navd88_m": -0.16
+ },
+ "ortho_window_6343": [
+  681444.75,
+  2875661.75,
+  681448.75,
+  2875666.0
+ ],
+ "height_source": "lod1:default",
+ "kind": "prism",
+ "roof_type": "fallback",
+ "fallback_code": "no_lidar",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 12,
+  "volume_m3": 11.5
+ },
+ "lod1_height_m": 3.46,
+ "heights": {
+  "ridge_navd88_m": 5.87,
+  "ridge_above_ground_m": 3.46,
+  "roof_min_above_ground_m": 3.46,
+  "eave_navd88_m": 5.87,
+  "eave_above_ground_m": 3.46
+ },
+ "storey_m": 3.46,
+ "priority": 1,
+ "seconds": 0.03,
+ "faces": null,
+ "centroid": {
+  "e": 681446.736,
+  "n": 2875663.821,
+  "lat": 25.988459700000114,
+  "lon": -97.18730550000004
+ },
+ "trim": {
+  "ground": 2.4100000858306885,
+  "band": "industrial_wall",
+  "axis": [
+   -0.694413875430966,
+   -0.7195758261704926
+  ],
+  "origin": [
+   681446.7359765046,
+   2875663.8214772334
+  ],
+  "tank": false,
+  "eave": 5.870000085830688
+ },
+ "roof_ortho": "roof_ortho/way_1290585498.jpg"
+}

@@ -1,0 +1,113 @@
+{
+ "osm": "way/1486752425",
+ "name": "",
+ "building": "yes",
+ "man_made": "storage_tank",
+ "area_m2": 252.4,
+ "perimeter_m": 78.8,
+ "circularity": 0.511,
+ "fallback": "lying tank: lidar crest does not fit a cylinder of the mapped width: tank from footprint",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     684777.748,
+     2876673.857
+    ],
+    [
+     684785.622,
+     2876672.196
+    ],
+    [
+     684779.106,
+     2876641.534
+    ],
+    [
+     684771.222,
+     2876643.184
+    ],
+    [
+     684777.748,
+     2876673.857
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 21453,
+  "used": 20067,
+  "class6": 19497,
+  "class1": 570,
+  "removed": {
+   "near_ground": 1089,
+   "statistical": 297,
+   "spikes": 0,
+   "above_gap": 0
+  },
+  "density_per_m2": 79.5,
+  "ground_points": 19219,
+  "occupancy": 0.906,
+  "height_p95_above_ground_m": 35.33
+ },
+ "ground": {
+  "navd88_m": 2.7,
+  "min_navd88_m": 1.5,
+  "source": "lidar_class2",
+  "dem_navd88_m": 2.657,
+  "foundation_navd88_m": -1.0
+ },
+ "ortho_window_6343": [
+  684770.0,
+  2876640.5,
+  684786.75,
+  2876675.0
+ ],
+ "height_source": "lod1:footprint",
+ "eave_navd88_m": 6.720000047683715,
+ "kind": "htank",
+ "roof_type": "fallback",
+ "fallback_code": "tank_lidar_mismatch",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 408,
+  "volume_m3": 1570.1
+ },
+ "lod1_height_m": 8.04,
+ "heights": {
+  "ridge_navd88_m": 10.74,
+  "ridge_above_ground_m": 8.04,
+  "roof_min_above_ground_m": 4.02,
+  "eave_navd88_m": 6.72,
+  "eave_above_ground_m": 4.02
+ },
+ "storey_m": 4.02,
+ "priority": 0,
+ "seconds": 0.15,
+ "faces": null,
+ "centroid": {
+  "e": 684778.424,
+  "n": 2876657.691,
+  "lat": 25.99700870546584,
+  "lon": -97.15389463348993
+ },
+ "trim": {
+  "ground": 2.700000047683716,
+  "band": "industrial_wall",
+  "axis": [
+   -0.20786735512460935,
+   -0.9781570235261308
+  ],
+  "origin": [
+   684778.423879069,
+   2876657.6905035824
+  ],
+  "tank": true,
+  "htank": true,
+  "eave": 6.720000047683715
+ },
+ "roof_ortho": "roof_ortho/way_1486752425.jpg"
+}

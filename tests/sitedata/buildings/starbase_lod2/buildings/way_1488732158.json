@@ -1,0 +1,108 @@
+{
+ "osm": "way/1488732158",
+ "name": "",
+ "building": "static_caravan",
+ "man_made": null,
+ "area_m2": 20.7,
+ "perimeter_m": 20.5,
+ "circularity": 0.62,
+ "fallback": "no lidar points on the footprint (built or changed after Jan-Feb 2023, demolished, or open structure): LoD1 prism",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     681794.598,
+     2875851.713
+    ],
+    [
+     681794.499,
+     2875854.482
+    ],
+    [
+     681801.976,
+     2875854.763
+    ],
+    [
+     681802.074,
+     2875851.994
+    ],
+    [
+     681794.598,
+     2875851.713
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 9,
+  "used": 0,
+  "class6": 0,
+  "class1": 0,
+  "removed": {
+   "near_ground": 9
+  },
+  "density_per_m2": 0.0,
+  "ground_points": 17056,
+  "occupancy": 0.0,
+  "height_p95_above_ground_m": 0.0
+ },
+ "ground": {
+  "navd88_m": 2.05,
+  "min_navd88_m": 1.81,
+  "source": "lidar_class2",
+  "dem_navd88_m": 1.989,
+  "foundation_navd88_m": -0.69
+ },
+ "ortho_window_6343": [
+  681793.25,
+  2875850.5,
+  681803.25,
+  2875856.0
+ ],
+ "height_source": "lod1:default",
+ "kind": "prism",
+ "roof_type": "fallback",
+ "fallback_code": "no_lidar",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 12,
+  "volume_m3": 129.3
+ },
+ "lod1_height_m": 3.5,
+ "heights": {
+  "ridge_navd88_m": 5.55,
+  "ridge_above_ground_m": 3.5,
+  "roof_min_above_ground_m": 3.5,
+  "eave_navd88_m": 5.55,
+  "eave_above_ground_m": 3.5
+ },
+ "storey_m": 3.5,
+ "priority": 1,
+ "seconds": 0.03,
+ "faces": null,
+ "centroid": {
+  "e": 681798.287,
+  "n": 2875853.238,
+  "lat": 25.990125200004407,
+  "lon": -97.18376854999973
+ },
+ "trim": {
+  "ground": 2.049999952316284,
+  "band": "residential_wall",
+  "axis": [
+   -0.9992937374015427,
+   -0.03757693960471859
+  ],
+  "origin": [
+   681798.2866780235,
+   2875853.2379159397
+  ],
+  "tank": false,
+  "eave": 5.549999952316284
+ },
+ "roof_ortho": "roof_ortho/way_1488732158.jpg"
+}

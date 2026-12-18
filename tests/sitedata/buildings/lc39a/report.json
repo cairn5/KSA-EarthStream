@@ -1,0 +1,37 @@
+{
+ "mergeVersion": "2.0",
+ "built": "2026-12-18T08:34:05Z",
+ "inputs": {
+  "lod1Specs": 128,
+  "lod2Metas": 0,
+  "lod2Dir": null,
+  "lod1Covered": 0,
+  "replacedByParts": 0,
+  "outsideDem": 0
+ },
+ "heightSources": {
+  "ndsm": 43,
+  "default": 28,
+  "footprint": 28,
+  "osm_height": 2
+ },
+ "counts": {
+  "lod1": 128
+ },
+ "union": 128,
+ "buildingsWritten": 128,
+ "lod2Fallbacks": {},
+ "tiles": 18,
+ "triangles": {
+  "L0": 27578,
+  "L1": 7339
+ },
+ "bytes": 2185504,
+ "windingAgreement": 1.0,
+ "validationProblems": [],
+ "validationProblemCount": 0,
+ "validationWarnings": [],
+ "problems": [],
+ "excludedHere": {},
+ "seconds": 3.5
+}

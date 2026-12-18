@@ -1,0 +1,108 @@
+{
+ "osm": "way/1488732161",
+ "name": "",
+ "building": "static_caravan",
+ "man_made": null,
+ "area_m2": 20.7,
+ "perimeter_m": 20.5,
+ "circularity": 0.619,
+ "fallback": "no lidar points on the footprint (built or changed after Jan-Feb 2023, demolished, or open structure): LoD1 prism",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     681787.715,
+     2875841.147
+    ],
+    [
+     681787.797,
+     2875843.907
+    ],
+    [
+     681795.28,
+     2875843.712
+    ],
+    [
+     681795.198,
+     2875840.941
+    ],
+    [
+     681787.715,
+     2875841.147
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 1,
+  "used": 0,
+  "class6": 0,
+  "class1": 0,
+  "removed": {
+   "near_ground": 1
+  },
+  "density_per_m2": 0.0,
+  "ground_points": 18236,
+  "occupancy": 0.0,
+  "height_p95_above_ground_m": 0.0
+ },
+ "ground": {
+  "navd88_m": 1.87,
+  "min_navd88_m": 1.75,
+  "source": "lidar_class2",
+  "dem_navd88_m": 1.852,
+  "foundation_navd88_m": -0.75
+ },
+ "ortho_window_6343": [
+  681786.5,
+  2875839.75,
+  681796.5,
+  2875845.0
+ ],
+ "height_source": "lod1:default",
+ "kind": "prism",
+ "roof_type": "fallback",
+ "fallback_code": "no_lidar",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 12,
+  "volume_m3": 126.8
+ },
+ "lod1_height_m": 3.5,
+ "heights": {
+  "ridge_navd88_m": 5.37,
+  "ridge_above_ground_m": 3.5,
+  "roof_min_above_ground_m": 3.5,
+  "eave_navd88_m": 5.37,
+  "eave_above_ground_m": 3.5
+ },
+ "storey_m": 3.5,
+ "priority": 1,
+ "seconds": 0.03,
+ "faces": null,
+ "centroid": {
+  "e": 681791.5,
+  "n": 2875842.426,
+  "lat": 25.99002847395386,
+  "lon": -97.18383782509979
+ },
+ "trim": {
+  "ground": 1.8700000047683716,
+  "band": "residential_wall",
+  "axis": [
+   -0.9996200473436379,
+   0.02756376151222991
+  ],
+  "origin": [
+   681791.4999366263,
+   2875842.426419106
+  ],
+  "tank": false,
+  "eave": 5.370000004768372
+ },
+ "roof_ortho": "roof_ortho/way_1488732161.jpg"
+}

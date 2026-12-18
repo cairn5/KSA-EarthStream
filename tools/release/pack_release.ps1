@@ -40,6 +40,10 @@
 .PARAMETER Name
     Zip file name. Default EarthStream-sites-<yyyyMMdd>.zip.
 
+.PARAMETER SiteDataOnly
+    Pack only the launch-site data, laid out as a data root (sitegen\<site>, buildings\<set>), for the site data
+    release that CI builds from (tools\release\publish_sitedata.ps1). No mod files, no DLLs.
+
 .PARAMETER Build
     Build src\EarthStream (Release, no deploy) first. Without it mod\ is taken as it is, and must hold the DLLs.
 
@@ -56,6 +60,7 @@ param(
     [string[]]$Sites = @('lc39a', 'starbase'),
     [string[]]$BuildingSets = @('lc39a', 'starbase_merged2'),
     [string]$Name = '',
+    [switch]$SiteDataOnly,
     [switch]$Build
 )
 
@@ -67,10 +72,12 @@ $modDir = Join-Path $repo 'mod'
 if (-not $DataRoot) { $DataRoot = 'D:\KSAData' }
 if (-not $OutDir) { $OutDir = Join-Path $DataRoot 'release' }
 if (-not $SitegenRoot) { $SitegenRoot = $DataRoot }
-if (-not $Name) { $Name = 'EarthStream-sites-{0}.zip' -f (Get-Date -Format 'yyyyMMdd') }
+if (-not $Name) { $Name = '{0}-{1}.zip' -f ($(if ($SiteDataOnly) { 'EarthStream-sitedata' } else { 'EarthStream-sites' }), (Get-Date -Format 'yyyyMMdd')) }
+# Where the site data goes in the zip: under the mod's Sites folder, or at the top for a site data zip.
+$sitesTarget = if ($SiteDataOnly) { '' } else { 'EarthStream\Sites\' }
 $ownDlls = 'EarthStream.dll', 'EarthStream.Core.dll', 'EarthStream.Predict.dll', 'EarthStream.Bake.dll'
 
-if ($Build) {
+if ($Build -and -not $SiteDataOnly) {
     & dotnet build (Join-Path $repo 'src\EarthStream\EarthStream.csproj') -c Release -p:DeployToMods=false
     if ($LASTEXITCODE) { throw "Build failed ($LASTEXITCODE)." }
 }
@@ -92,6 +99,7 @@ function Add-Tree([string]$Folder, [string]$Target, [string[]]$Skip = @()) {
 }
 
 # The mod, filtered as a release build packs it.
+if (-not $SiteDataOnly) {
 $newestSource = Get-ChildItem (Join-Path $repo 'src') -Recurse -Filter *.cs |
     Where-Object { $_.FullName -notmatch '\\(bin|obj)\\' } | Sort-Object LastWriteTime | Select-Object -Last 1
 foreach ($dll in $ownDlls) {
@@ -104,6 +112,7 @@ foreach ($dll in $ownDlls) {
 }
 Add-Tree $modDir 'EarthStream' -Skip @('*.dll', '*.pdb', '*.deps.json', '.gitignore', 'mod.local.toml', 'user-settings.json',
                                         '*.log', 'cache\*', 'Sites\*')
+}
 
 # Ground plates, plants and pads. A plate must be whole: header, size and SHA-256 of its layers.
 function Test-Plate([string]$Path) {
@@ -135,7 +144,7 @@ foreach ($site in $Sites) {
     $folder = Join-Path $SitegenRoot "sitegen\$site"
     Test-Plate (Join-Path $folder 'site.esmat')
     foreach ($file in 'site.esmat', 'plants.esmk', 'pads.json') {
-        Add-Entry (Join-Path $folder $file) "EarthStream\Sites\sitegen\$site\$file"
+        Add-Entry (Join-Path $folder $file) "${sitesTarget}sitegen\$site\$file"
     }
 }
 
@@ -143,7 +152,7 @@ foreach ($site in $Sites) {
 $noPreviews = @('*.jpg')
 foreach ($set in $BuildingSets) {
     $dir = Join-Path $DataRoot "buildings\$set"
-    $target = "EarthStream\Sites\buildings\$set"
+    $target = "${sitesTarget}buildings\$set"
     $manifest = Join-Path $dir 'manifest.json'
     Add-Entry $manifest "$target\manifest.json"
     Add-Tree (Join-Path $dir 'tiles') "$target\tiles"

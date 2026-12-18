@@ -5,6 +5,10 @@ namespace EarthStream.Core.Tests;
 /// <summary>Buildings in game (research 06 §8.3): manifest v2, the datum-A base rule, frames, LOD and pad clearance.</summary>
 public static class BuildingTests
 {
+    /// <summary>The data root, as the tools find it: EARTHSTREAM_DATA, else D:\KSAData. CI points it at tests/sitedata.</summary>
+    internal static string DataRoot =>
+        Environment.GetEnvironmentVariable("EARTHSTREAM_DATA") is { Length: > 0 } root ? root : @"D:\KSAData";
+
     private const string Minimal = """
         {
           "format": "earthstream-buildings", "version": 2, "set": "starbase",
@@ -100,7 +104,7 @@ public static class BuildingTests
     [Test]
     public static void RealManifestParses()
     {
-        string path = @"D:\KSAData\buildings\starbase_merged2\manifest.json";
+        string path = Path.Combine(DataRoot, "buildings", "starbase_merged2", "manifest.json");
         if (!File.Exists(path))
         {
             Console.WriteLine("      (skipped: no merged set on D:)");
@@ -128,7 +132,7 @@ public static class BuildingTests
     [Test]
     public static void CapePackCoexistsWithStarbase()
     {
-        const string root = @"D:\KSAData\buildings";
+        string root = Path.Combine(DataRoot, "buildings");
         string path = Path.Combine(root, "lc39a", "manifest.json");
         if (!File.Exists(path))
             return;

@@ -1,0 +1,117 @@
+{
+ "osm": "way/1270592427",
+ "name": "Power Bunker",
+ "building": "industrial",
+ "man_made": null,
+ "area_m2": 181.2,
+ "perimeter_m": 73.3,
+ "circularity": 0.424,
+ "fallback": "66% of the fitted roof is under 2 m above ground (not standing, or vehicles/containers, in early 2023): LoD1 prism",
+ "notes": [
+  "2 small plane(s) far above the roof dropped as clutter"
+ ],
+ "footprint_6343": [
+  [
+   [
+    [
+     684581.024,
+     2876740.164
+    ],
+    [
+     684611.074,
+     2876733.73
+    ],
+    [
+     684609.834,
+     2876727.962
+    ],
+    [
+     684579.773,
+     2876734.407
+    ],
+    [
+     684581.024,
+     2876740.164
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 2848,
+  "used": 2414,
+  "class6": 1656,
+  "class1": 758,
+  "removed": {
+   "near_ground": 398,
+   "statistical": 36,
+   "spikes": 0,
+   "above_gap": 0
+  },
+  "density_per_m2": 13.32,
+  "ground_points": 47507,
+  "occupancy": 0.363,
+  "height_p95_above_ground_m": 3.32
+ },
+ "ground": {
+  "navd88_m": 1.47,
+  "min_navd88_m": 1.09,
+  "source": "lidar_class2",
+  "dem_navd88_m": 1.868,
+  "foundation_navd88_m": -1.41
+ },
+ "ortho_window_6343": [
+  684578.75,
+  2876726.75,
+  684612.25,
+  2876741.25
+ ],
+ "low_faces": {
+  "share": 0.662,
+  "ridge_above_ground_m": 3.3
+ },
+ "height_source": "lod1:default",
+ "kind": "prism",
+ "roof_type": "fallback",
+ "fallback_code": "low_roof_2023",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 12,
+  "volume_m3": 1156.4
+ },
+ "lod1_height_m": 3.5,
+ "heights": {
+  "ridge_navd88_m": 4.97,
+  "ridge_above_ground_m": 3.5,
+  "roof_min_above_ground_m": 3.5,
+  "eave_navd88_m": 4.97,
+  "eave_above_ground_m": 3.5
+ },
+ "storey_m": 3.5,
+ "priority": 2,
+ "seconds": 0.24,
+ "faces": null,
+ "centroid": {
+  "e": 684595.43,
+  "n": 2876734.065,
+  "lat": 25.997721315852576,
+  "lon": -97.1557113891714
+ },
+ "trim": {
+  "ground": 1.4700000286102295,
+  "band": "industrial_wall",
+  "axis": [
+   -0.9777768816765675,
+   0.20964820452092553
+  ],
+  "origin": [
+   684595.4298622647,
+   2876734.0646774867
+  ],
+  "tank": false,
+  "eave": 4.9700000286102295
+ },
+ "roof_ortho": "roof_ortho/way_1270592427.jpg"
+}

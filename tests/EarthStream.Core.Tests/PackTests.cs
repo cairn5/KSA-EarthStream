@@ -92,7 +92,7 @@ public static class PackTests
     {
         foreach (string site in new[] { "lc39a", "starbase_merged2" })
         {
-            string root = Path.Combine(@"D:\KSAData\buildings", site);
+            string root = Path.Combine(BuildingTests.DataRoot, "buildings", site);
             if (!Directory.Exists(Path.Combine(root, "prepared"))) continue;
             string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
                 File.ReadAllBytes(Path.Combine(root, "manifest.json"))));

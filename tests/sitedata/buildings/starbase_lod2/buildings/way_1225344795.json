@@ -1,0 +1,140 @@
+{
+ "osm": "way/1225344795",
+ "name": "",
+ "building": "house",
+ "man_made": null,
+ "area_m2": 178.1,
+ "perimeter_m": 62.6,
+ "circularity": 0.571,
+ "fallback": "no lidar points on the footprint (built or changed after Jan-Feb 2023, demolished, or open structure): LoD1 prism",
+ "notes": [],
+ "footprint_6343": [
+  [
+   [
+    [
+     681873.817,
+     2875964.699
+    ],
+    [
+     681876.985,
+     2875969.508
+    ],
+    [
+     681879.602,
+     2875967.794
+    ],
+    [
+     681881.328,
+     2875970.421
+    ],
+    [
+     681878.953,
+     2875971.962
+    ],
+    [
+     681881.532,
+     2875975.887
+    ],
+    [
+     681892.557,
+     2875968.716
+    ],
+    [
+     681889.978,
+     2875964.791
+    ],
+    [
+     681891.17,
+     2875964.01
+    ],
+    [
+     681888.895,
+     2875960.566
+    ],
+    [
+     681887.824,
+     2875961.26
+    ],
+    [
+     681885.206,
+     2875957.279
+    ],
+    [
+     681873.817,
+     2875964.699
+    ]
+   ]
+  ]
+ ],
+ "points": {
+  "raw": 454,
+  "used": 0,
+  "class6": 0,
+  "class1": 0,
+  "removed": {
+   "near_ground": 454
+  },
+  "density_per_m2": 0.0,
+  "ground_points": 27555,
+  "occupancy": 0.0,
+  "height_p95_above_ground_m": 0.0
+ },
+ "ground": {
+  "navd88_m": 2.24,
+  "min_navd88_m": 1.88,
+  "source": "lidar_class2",
+  "dem_navd88_m": 2.36,
+  "foundation_navd88_m": -0.62
+ },
+ "ortho_window_6343": [
+  681872.75,
+  2875956.25,
+  681893.75,
+  2875977.0
+ ],
+ "height_source": "lod1:default",
+ "kind": "prism",
+ "roof_type": "fallback",
+ "fallback_code": "no_lidar",
+ "solid": {
+  "watertight": true,
+  "open_edges": 0,
+  "nonmanifold_edges": 0,
+  "flipped_edges": 0,
+  "triangles": 44,
+  "volume_m3": 1489.0
+ },
+ "lod1_height_m": 5.5,
+ "heights": {
+  "ridge_navd88_m": 7.74,
+  "ridge_above_ground_m": 5.5,
+  "roof_min_above_ground_m": 5.5,
+  "eave_navd88_m": 7.74,
+  "eave_above_ground_m": 5.5
+ },
+ "storey_m": 2.75,
+ "priority": 2,
+ "seconds": 0.02,
+ "faces": null,
+ "centroid": {
+  "e": 681883.653,
+  "n": 2875966.307,
+  "lat": 25.991134978444904,
+  "lon": -97.18290035562737
+ },
+ "trim": {
+  "ground": 2.240000009536743,
+  "band": "residential_wall",
+  "axis": [
+   -0.8378419320730198,
+   0.5459129022656902
+  ],
+  "origin": [
+   681883.6526292447,
+   2875966.3063330743
+  ],
+  "tank": false,
+  "eave": 7.740000009536743
+ },
+ "roof_ortho": "roof_ortho/way_1225344795.jpg"
+}
