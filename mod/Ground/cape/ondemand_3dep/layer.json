@@ -1,0 +1,17 @@
+{
+  "name": "ondemand_3dep",
+  "kind": "height",
+  "format": "rgba8-deflate",
+  "pageSize": 256,
+  "gutter": 8,
+  "minLevel": 11,
+  "maxLevel": 15,
+  "priority": 60,
+  "attribution": "USGS 3D Elevation Program (3DEP) 1 m DEMs, public domain",
+  "builderVersion": "2094429278",
+  "heightCoding": {
+    "name": "h22c10",
+    "stepM": 0.005,
+    "zeroCode": 2200000
+  }
+}

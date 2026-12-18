@@ -51,6 +51,21 @@ public sealed class HeightField
         return false;
     }
 
+    /// <summary>
+    /// True when <see cref="FullyCoveredAbove"/> holds at a craft and <paramref name="probeM"/> metres to each side: no page of a
+    /// layer of <paramref name="priority"/> or lower can change its ground.
+    /// </summary>
+    public bool ShieldedAbove(Vec3d dirCcf, int priority, double probeM)
+    {
+        if (!FullyCoveredAbove(dirCcf, priority)) return false;
+        var up = dirCcf.Normalized();
+        var east = Vec3d.Cross(Math.Abs(up.Z) < 0.9 ? new Vec3d(0, 0, 1) : new Vec3d(1, 0, 0), up).Normalized();
+        var north = Vec3d.Cross(up, east);
+        double d = probeM / CubeMap.EarthRadiusMeters;
+        return FullyCoveredAbove(up + east * d, priority) && FullyCoveredAbove(up - east * d, priority)
+            && FullyCoveredAbove(up + north * d, priority) && FullyCoveredAbove(up - north * d, priority);
+    }
+
     /// <summary>The level <see cref="TrySample"/> reads at a direction (ignoring load failures), or -1.</summary>
     public int FinestLevelAt(Vec3d dirCcf)
     {

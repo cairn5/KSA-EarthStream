@@ -4,6 +4,7 @@ using EarthStream.Bake.Cache;
 using EarthStream.Bake.Layers;
 using EarthStream.Bake.Schedule;
 using EarthStream.Clutter;
+using EarthStream.Core;
 using EarthStream.Gpu;
 using EarthStream.OnDemand;
 
@@ -51,7 +52,9 @@ internal static class OnDemandWindow
 
     private static void DrawContents()
     {
-        ImGui.Text($"On-demand imagery: {OnDemandRuntime.Status}");
+        ImGui.TextWrapped($"On-demand imagery: {OnDemandRuntime.Status}");
+        foreach (string warning in OnDemandRuntime.CacheWarnings)
+            ImGui.TextWrapped(warning);
         if (OnDemandRuntime.Cache is not { } cache || OnDemandRuntime.Scheduler is not { } scheduler)
             return;
 
@@ -104,6 +107,7 @@ internal static class OnDemandWindow
         if (ImGui.Checkbox("Offline (cached pages only, no network)", ref offline))
             OnDemandRuntime.Offline = offline;
         DrawNumbers("");
+        DrawCacheSize();
 
         if (OnDemandRuntime.Deleting is { } deleting)
         {
@@ -148,6 +152,44 @@ internal static class OnDemandWindow
             ImGui.Text(line);
     }
 
+    private static float _pageGB = -1, _blockGB = -1;
+    private static bool _sizeSaved = true;
+    private static bool _sizeEdited;
+
+    /// <summary>Cache section: the most disk for baked pages (applies at once) and for source blocks (next start). Saved when a slider is let go.</summary>
+    private static void DrawCacheSize()
+    {
+        EarthStream.Config.EarthStreamConfig? config = OnDemandRuntime.Config;
+        if (config == null)
+            return;
+        if (_pageGB < 0)
+        {
+            _pageGB = (float)UserCacheSettings.ClampPage(config.CacheMaxGB);
+            _blockGB = (float)UserCacheSettings.ClampBlock(config.BlockCacheMaxGB);
+        }
+        ImGui.Separator();
+        ImGui.Text("Cache");
+        ImGui.SetNextItemWidth(220f);
+        _sizeEdited |= ImGui.SliderFloat("Baked pages, most disk (GB)##cachePages", ref _pageGB, (float)UserCacheSettings.MinPageGB, (float)UserCacheSettings.MaxPageGB, "%.0f GB");
+        if (ImGui.IsItemDeactivatedAfterEdit())
+            ApplySize();
+        ImGui.SetNextItemWidth(220f);
+        _sizeEdited |= ImGui.SliderFloat("Source blocks per group (GB)##cacheBlocks", ref _blockGB, (float)UserCacheSettings.MinBlockGB, (float)UserCacheSettings.MaxBlockGB, "%.1f GB");
+        if (ImGui.IsItemDeactivatedAfterEdit())
+            ApplySize();
+        ImGui.TextDisabled("Baked pages: least recently used pages go first once the limit is reached; a new limit applies now.");
+        ImGui.TextDisabled("The whole Earth's coarse imagery (Sentinel-2 to L7, about 6 GB) is never deleted by the limit.");
+        ImGui.TextDisabled("Source blocks: a new limit applies the next time the game starts.");
+        if (_sizeEdited)
+            ImGui.TextDisabled(_sizeSaved ? "Saved." : "Could not be saved (the cache folder is read-only); the page limit applies this session only.");
+    }
+
+    private static void ApplySize()
+    {
+        _sizeSaved = OnDemandRuntime.SetCacheLimits(_pageGB, _blockGB);
+        _sizeEdited = true;
+    }
+
     private static void DrawNumbers(string name)
     {
         if (_numbers is { } numbers && numbers.TryGetValue(name, out string[]? lines))
@@ -187,7 +229,8 @@ internal static class OnDemandWindow
                         + $"block cache {cache.BlockCacheBytes(VegetationLayer.Group) / 1048576.0:F0} MB"),
                 ];
             }
-            numbers[""] = [string.Create(inv, $"cache {cache.Root}: {cache.Pages.TotalBytes / 1048576.0:F0} MB of {cache.Pages.CapBytes / 1073741824.0:F0} GB pages")];
+            numbers[""] = [string.Create(inv, $"cache {cache.Root}: {cache.Pages.TotalBytes / 1048576.0:F0} MB of {cache.Pages.CapBytes / 1073741824.0:F0} GB pages, "
+                + $"{cache.Pages.KeptBytes / 1048576.0:F0} MB of them the whole Earth's coarse imagery, kept for good")];
             _numbers = numbers;
         }
         catch (Exception ex)

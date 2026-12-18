@@ -14,8 +14,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from esbuildings import merge as M  # noqa: E402
 from esbuildings.exclusions import ExclusionList  # noqa: E402
 from esbuildings.glb import read_glb_meshes, write_glb_meshes  # noqa: E402
+from esbuildings.paths import DATA  # noqa: E402
 
-MERGED = Path(r"D:\KSAData\buildings\starbase_merged2")
+MERGED = DATA / "buildings/starbase_merged2"
 
 
 def fitted(roof="gable", rmse=0.3, within=0.9, watertight=True):
@@ -167,8 +168,11 @@ def test_real_set_reconciles():
     assert len(man["buildings"]) == rep["buildingsWritten"]
     assert rep["windingAgreement"] >= 1 - M.MAX_BACKFACING_SHARE
     excl = ExclusionList.load(Path(__file__).resolve().parents[1] / "exclusions.json")
-    assert not ({b["osm"] for b in man["buildings"]} & set(excl.ids))
-    assert set(man["exclusions"]["ids"]) == set(excl.ids)
+    settings = Path(__file__).resolve().parents[1] / "sitegen/sites/starbase.json"
+    removed = json.loads(settings.read_text(encoding="utf-8"))["removedWays"]
+    expected = set(excl.ids) | {f"{kind}/{i}" for kind in ("way", "relation") for i in removed[kind + "s"]}
+    assert not ({b["osm"] for b in man["buildings"]} & expected)
+    assert set(man["exclusions"]["ids"]) == expected
 
 
 @needs_data
@@ -199,7 +203,7 @@ def test_real_set_meshes():
 @needs_data
 def test_real_far_lod_matches_lod2_mean_roof():
     man = json.loads((MERGED / "manifest.json").read_text(encoding="utf-8"))
-    lod2_dir = Path(r"D:\KSAData\buildings\starbase_lod2\buildings")
+    lod2_dir = DATA / "buildings/starbase_lod2/buildings"
     meshes = {}
     for t in man["tiles"]:
         for m in read_glb_meshes(MERGED / t["file"]):

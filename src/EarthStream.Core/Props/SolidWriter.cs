@@ -77,5 +77,40 @@ internal sealed class SolidWriter(List<MeshVertex> vertices, List<uint> indices)
         }
     }
 
+    /// <summary>As <see cref="Round"/>, shaded as one curved skin. Two points at one place in the outline make an edge there.</summary>
+    public void Smooth(Vec3d foot, ReadOnlySpan<(double Radius, double Up)> outline, int cell, int sides)
+    {
+        double u = (cell % CityMesh.RoofColumns + 0.5) * CellW, v = CityMesh.RoofBand * CityMesh.BandRows + (cell / CityMesh.RoofColumns + 0.5) * CellH;
+        uint first = (uint)vertices.Count;
+        for (int i = 0; i < outline.Length; i++)
+        {
+            // Across the outline, from the points before and after that are not this one.
+            var (from, to) = (i > 0 && outline[i - 1] != outline[i] ? outline[i - 1] : outline[i], i + 1 < outline.Length && outline[i + 1] != outline[i] ? outline[i + 1] : outline[i]);
+            double run = to.Radius - from.Radius, rise = to.Up - from.Up, length = Math.Sqrt(run * run + rise * rise);
+            var (outward, up) = (rise / length, -run / length);
+            for (int k = 0; k <= sides; k++)
+            {
+                var (c, s) = Turn(k, sides);
+                vertices.Add(new MeshVertex
+                {
+                    X = (float)(foot.X + outline[i].Up), Y = (float)(foot.Y + outline[i].Radius * c), Z = (float)(foot.Z + outline[i].Radius * s),
+                    Nx = (float)up, Ny = (float)(outward * c), Nz = (float)(outward * s),
+                    // A little way round its colour's cell: the shader needs a direction.
+                    U = (float)((u - 4 + 8.0 * k / sides) / CityMesh.TextureWidth), V = (float)((v + 4 - 8.0 * i / (outline.Length - 1)) / CityMesh.TextureHeight),
+                });
+            }
+        }
+        uint ring = (uint)sides + 1;
+        for (uint i = 0; i + 1 < outline.Length; i++)
+        {
+            if (outline[(int)i] == outline[(int)i + 1]) continue;
+            for (uint k = first + i * ring; k < first + i * ring + sides; k++)
+            {
+                if (outline[(int)i].Radius > 0) indices.AddRange([k, k + 1, k + 1 + ring]);
+                if (outline[(int)i + 1].Radius > 0) indices.AddRange([k, k + 1 + ring, k + ring]);
+            }
+        }
+    }
+
     private static (double, double) Turn(int i, int sides) => (Math.Cos((i + 0.5) * 2 * Math.PI / sides), Math.Sin((i + 0.5) * 2 * Math.PI / sides));
 }

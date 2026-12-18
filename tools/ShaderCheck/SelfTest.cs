@@ -193,6 +193,10 @@ internal static class SelfTest
             ("ES_SLOT_NIGHT_TOWN_ORIGIN", nameof(ParamsLayout.SlotNightTownOrigin)),
             ("ES_SLOT_NIGHT_REGION", nameof(ParamsLayout.SlotNightRegion)),
             ("ES_SLOT_NIGHT_REGION_ORIGIN", nameof(ParamsLayout.SlotNightRegionOrigin)),
+            ("ES_SLOT_SITE_UP_HI", nameof(ParamsLayout.SlotSiteUpHi)),
+            ("ES_SLOT_SITE_UP_LO", nameof(ParamsLayout.SlotSiteUpLo)),
+            ("ES_SLOT_SITE_EAST", nameof(ParamsLayout.SlotSiteEast)),
+            ("ES_SLOT_SITE_NORTH", nameof(ParamsLayout.SlotSiteNorth)),
             ("ES_NIGHT_LEVEL_COUNT", nameof(ParamsLayout.NightLevelCount)),
             ("ES_FACE_ANCHOR_UV_COUNT", nameof(ParamsLayout.FaceAnchorUvCount)),
             ("ES_ABS_MAX_LEVEL", nameof(ParamsLayout.AbsoluteMaxLevel)),
@@ -311,6 +315,11 @@ internal static class SelfTest
         Check(vtOk, "VT block: flag, handles, levels, face, opacity and exact clip origins (page 123456 at L18)");
 
         vt.Face = 2; // the clip stack's primary face is not this viewport's anchor face (3): imagery still on (layout v4)
+        vt.FacilityHandle = 91;
+        vt.FacilityFade = .625f;
+        ParamsBuilder.Fill(block, view, new BlockSettings(true, DebugMode.Off, 0.6f), vt);
+        Check(block.GetFloat(ParamsLayout.SlotVtHandles, 1) == 91f &&
+              block.GetFloat(ParamsLayout.SlotVtHandles, 3) == .625f, "facility handle and fade reach the planet shader");
         vt.SlotFaces[0] = 2; vt.SlotFaces[1] = 3; vt.SlotFaces[2] = -1;
         ParamsBuilder.Fill(block, view, new BlockSettings(true, DebugMode.Off, 0.6f), vt);
         int mask = (int)block.GetFloat(ParamsLayout.SlotVtFaceMask, 0);

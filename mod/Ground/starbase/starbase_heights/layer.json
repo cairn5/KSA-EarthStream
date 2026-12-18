@@ -1,0 +1,33 @@
+{
+  "name": "starbase_heights",
+  "kind": "height",
+  "format": "rgba8-deflate",
+  "pageSize": 256,
+  "gutter": 8,
+  "minLevel": 5,
+  "maxLevel": 15,
+  "priority": 100,
+  "attribution": "USGS 3DEP 1 m lidar DEM (Lower Rio Grande 2018, public domain); Copernicus GLO-30 DEM (c) ESA, produced using Copernicus data and information funded by the EU; water outline from the NOAA 2022-23 and NAIP 2024 aerials, OpenStreetMap coast (ODbL)",
+  "licence": "Public domain (USGS), Copernicus licence (GLO-30), ODbL 1.0 (OSM coast)",
+  "builderVersion": "0.1",
+  "heightCoding": {
+    "name": "h22c10",
+    "stepM": 0.005,
+    "zeroCode": 2200000
+  },
+  "verticalDatum": {
+    "source": "NAVD88",
+    "offsetM": 0.02
+  },
+  "seaBand": {
+    "waterMaxM": -0.3,
+    "landMinM": 0.15
+  },
+  "sources": [
+    "USGS 3DEP 1 m lidar DEM (5 tiles, Lower Rio Grande)",
+    "Copernicus GLO-30",
+    "NOAA 2022-23 RGBN orthoimagery (NDWI waterline)",
+    "OpenStreetMap coastline and Rio Grande (sea outline, river kind)",
+    "synthetic water depths (no bathymetry)"
+  ]
+}

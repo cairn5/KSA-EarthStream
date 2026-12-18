@@ -40,6 +40,7 @@ from esbuildings import trims as TR  # noqa: E402
 from esbuildings.geo import TangentFrame  # noqa: E402
 from esbuildings.glb import read_glb_meshes, write_glb_meshes  # noqa: E402
 from esbuildings.ktx2 import write_ktx2_rgba8  # noqa: E402
+from esbuildings.paths import DATA  # noqa: E402
 from esbuildings.roofortho import (LeanField, LeanSample, Mosaic, RoofCrop, estimate_lean, luminance,  # noqa: E402
                                    oriented_rect, probe_roof)
 
@@ -126,13 +127,14 @@ def unphotographed(b: dict) -> str | None:
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--set", type=Path, default=Path(r"D:\KSAData\buildings\starbase_merged2"))
-    ap.add_argument("--osm", type=Path, default=Path(r"D:\KSAData\raw\osm\starbase_osm_map_20261212.json"))
-    ap.add_argument("--noaa", type=Path, default=Path(r"D:\KSAData\raw\imagery\noaa_14632"))
-    ap.add_argument("--naip", type=Path, default=Path(r"D:\KSAData\raw\imagery\naip_2024"))
+    ap.add_argument("--set", type=Path, default=DATA / "buildings/starbase_merged2")
+    ap.add_argument("--osm", type=Path, default=DATA / "raw/osm/starbase_osm_map_20261212.json")
+    ap.add_argument("--noaa", type=Path, default=DATA / "raw/imagery/noaa_14632")
+    ap.add_argument("--naip", type=Path, default=DATA / "raw/imagery/naip_2024")
     ap.add_argument("--naip-overrides", type=Path,
                     default=HERE.parent / "baker" / "config" / "naip_override_polygons.json")
     ap.add_argument("--review", type=Path, help="Per-building source decisions from prepare_site.py")
+    ap.add_argument("--ground", type=Path, help="The site's ground plate (albedo.png of sitegen): the LC-39A deck takes its colours")
     ap.add_argument("--target-mpp", type=float, default=0.25, help="roof crop metres per texel to aim for")
     ap.add_argument("--max-crop-px", type=int, default=1600, help="longest side of one roof crop, texels")
     ap.add_argument("--no-ktx2", action="store_true", help="write PNG only")
@@ -292,7 +294,7 @@ def run(args) -> int:
     with_plate = cape and bool(args.review)
 
     def layout(mpp: float):
-        slots = [A.Slot(cape_plate.ID, 1024, 1168)] if with_plate else []
+        slots = [A.Slot(cape_plate.ID, *cape_plate.SLOT)] if with_plate else []
         for key, c in crops.items():
             native = info[key]["mosaic"].native_m
             c.mpp = max(mpp, max(c.size_m) / args.max_crop_px, 0.75 * native)
@@ -391,7 +393,11 @@ def run(args) -> int:
 
     # ---- textures -----------------------------------------------------------------------------------------------
     if with_plate:
-        cape_plate.add_plate(set_dir, manifest, slot_by_key[cape_plate.ID], img)
+        ground = None
+        if args.ground:
+            from PIL import Image
+            ground = np.asarray(Image.open(args.ground).convert("RGB"))
+        cape_plate.add_plate(set_dir, manifest, slot_by_key[cape_plate.ID], img, ground)
     mat_dir = set_dir / "materials"
     mat_dir.mkdir(exist_ok=True)
     files = {}

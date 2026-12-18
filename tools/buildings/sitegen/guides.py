@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import shutil
 from urllib.request import Request, urlopen
@@ -91,7 +92,7 @@ def satellite(root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--root', type=Path, default=Path('D:/KSAData/sitegen'))
+    parser.add_argument('--root', type=Path, default=Path(os.environ.get('EARTHSTREAM_DATA') or 'D:/KSAData')/'sitegen')
     parser.add_argument('--osm', type=Path, help='Use a saved LC-39A map extract')
     args = parser.parse_args()
     folder = args.root/'lc39a'

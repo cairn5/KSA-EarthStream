@@ -146,7 +146,17 @@ public static class ParamsBuilder
 
     private static void WriteVt(ParamsBlock block, VtBlockState vt)
     {
-        block.SetFloat4(ParamsLayout.SlotVtHandles, vt.PoolHandle, ParamsLayout.NoHandle, vt.TableHandle, ParamsLayout.NoHandle);
+        block.SetFloat4(ParamsLayout.SlotVtHandles, vt.PoolHandle, vt.FacilityHandle, vt.TableHandle, vt.FacilityFade);
+        if (vt.FacilityHandle >= 0 && vt.Site is { } site)
+        {
+            (float xHi, float xLo) = Split(site.Up.X);
+            (float yHi, float yLo) = Split(site.Up.Y);
+            (float zHi, float zLo) = Split(site.Up.Z);
+            block.SetFloat4(ParamsLayout.SlotSiteUpHi, xHi, yHi, zHi, site.Size);
+            block.SetFloat4(ParamsLayout.SlotSiteUpLo, xLo, yLo, zLo, site.West);
+            block.SetFloat4(ParamsLayout.SlotSiteEast, (float)site.EastAxis.X, (float)site.EastAxis.Y, (float)site.EastAxis.Z, site.North);
+            block.SetFloat4(ParamsLayout.SlotSiteNorth, (float)site.NorthAxis.X, (float)site.NorthAxis.Y, (float)site.NorthAxis.Z, 0);
+        }
         block.SetFloat4(ParamsLayout.SlotVtParams, VtBlockState.MinLevel, vt.MaxLevel, vt.LevelBias, VtBlockState.TableSize);
         block.SetFloat4(ParamsLayout.SlotVtBlend, vt.DetailFadeStartLevel, vt.DetailFadeEndLevel, vt.ColourMatch, vt.ColourGain);
         block.SetFloat4(ParamsLayout.SlotVtFaces, vt.SlotFaces[0], vt.SlotFaces[1], vt.SlotFaces[2], vt.Opacity);
@@ -244,6 +254,10 @@ public sealed class VtBlockState
 
     /// <summary>GPU resources exist, the first tables are uploaded and the camera is over the streamed body.</summary>
     public bool Ready { get; set; }
+    public int FacilityHandle { get; set; } = -1;
+    /// <summary>Where the plate of <see cref="FacilityHandle"/> lies.</summary>
+    public Core.Sites.SitePlate? Site { get; set; }
+    public float FacilityFade { get; set; } = -1;
     public int PoolHandle { get; set; } = -1;
     public int TableHandle { get; set; } = -1;
 

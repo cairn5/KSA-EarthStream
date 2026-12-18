@@ -40,6 +40,11 @@ public readonly record struct PageCacheLayerStats(int Pages, int NoData, long By
 /// (<see cref="CacheRootLock"/>), so no other process changes the folder meanwhile. Recency is mirrored in the
 /// files' last-write time (best effort) so it survives a restart. Thread-safe.
 /// </para>
+/// <para>
+/// Kept levels: pages of a layer at or above (coarser than) its kept level (<see cref="DefaultKeepLevels"/>: the whole
+/// Earth's Sentinel-2 to L7, about 6 GB) count toward the cap but are never evicted, even when they alone exceed it
+/// (said once through the warning callback). Only deleting the layer removes them.
+/// </para>
 /// </summary>
 public sealed partial class PageCache
 {
@@ -60,7 +65,8 @@ public sealed partial class PageCache
         public long Size = size;
         public readonly Kind Kind = kind;
         public readonly int Version = version; // markers only (pages carry theirs in the header)
-        public LinkedListNode<Entry>? Node;
+        public LinkedListNode<Entry>? Node; // null while not indexed, and for kept entries, which are never evicted
+        public bool Kept;
     }
 
     private sealed class LayerIndex
@@ -73,26 +79,60 @@ public sealed partial class PageCache
     private readonly object _gate = new();
     private readonly LinkedList<Entry> _lru = new(); // first = most recent
     private readonly Dictionary<string, LayerIndex> _layers = new(StringComparer.OrdinalIgnoreCase);
-    private long _total;
+    private long _total, _kept;
+    private readonly Dictionary<string, int> _keep;
+    private readonly Action<string>? _warn;
+    private bool _overCapTold;
+
+    /// <summary>
+    /// The coarse Sentinel-2 of the whole Earth (both 10 m sources share L5..L8), kept for good: a craft can sweep the
+    /// globe many times, and these are what shows wherever nothing finer has been made.
+    /// </summary>
+    public static IReadOnlyDictionary<string, int> DefaultKeepLevels { get; } =
+        new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["ondemand_s2"] = 7, ["ondemand_s2ei"] = 7 };
 
     /// <param name="root">The cache root (pages go under <c>root\pages</c>).</param>
     /// <param name="capBytes">Byte cap over every layer's pages and markers.</param>
-    public PageCache(string root, long capBytes)
+    /// <param name="keepLevels">Per layer, the finest level whose pages are never evicted (null = none).</param>
+    /// <param name="warn">Told once when the kept pages alone are over the cap.</param>
+    public PageCache(string root, long capBytes, IReadOnlyDictionary<string, int>? keepLevels = null, Action<string>? warn = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capBytes);
         Root = Path.GetFullPath(root);
         Directory = Path.Combine(Root, "pages");
-        CapBytes = capBytes;
+        _capBytes = capBytes;
+        _keep = new Dictionary<string, int>(keepLevels ?? new Dictionary<string, int>(), StringComparer.OrdinalIgnoreCase);
+        _warn = warn;
         System.IO.Directory.CreateDirectory(Directory);
         Scan();
     }
+
+    /// <summary>Bytes of the pages and markers that are never evicted (<see cref="DefaultKeepLevels"/>).</summary>
+    public long KeptBytes { get { lock (_gate) return _kept; } }
+
+    /// <summary>True if pages of <paramref name="layer"/> at <paramref name="level"/> are never evicted.</summary>
+    public bool IsKept(string layer, int level) => _keep.TryGetValue(layer, out int finest) && level <= finest;
 
     public string Root { get; }
 
     /// <summary>The <c>pages</c> folder.</summary>
     public string Directory { get; }
 
-    public long CapBytes { get; }
+    private long _capBytes;
+
+    /// <summary>The byte cap; <see cref="SetCapBytes"/> changes it while running.</summary>
+    public long CapBytes { get { lock (_gate) return _capBytes; } }
+
+    /// <summary>Changes the byte cap and evicts down to it at once (least recently used first).</summary>
+    public void SetCapBytes(long capBytes)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capBytes);
+        lock (_gate)
+        {
+            _capBytes = capBytes;
+            EvictLocked();
+        }
+    }
 
     /// <summary>Pages at this level and coarser are the last to go when the cache is full.</summary>
     public const int FloorLevel = 6;
@@ -337,10 +377,13 @@ public sealed partial class PageCache
         lock (_gate)
         {
             if (_layers.Remove(layer, out var l))
-            {
-                foreach (var e in l.Pages.Values) { _lru.Remove(e.Node!); _total -= e.Size; }
-                foreach (var e in l.NoData.Values) { _lru.Remove(e.Node!); _total -= e.Size; }
-            }
+                foreach (var e in l.Pages.Values.Concat(l.NoData.Values))
+                {
+                    if (e.Node != null) _lru.Remove(e.Node);
+                    e.Node = null;
+                    if (e.Kept) _kept -= e.Size;
+                    _total -= e.Size;
+                }
         }
         string dir = Path.Combine(Directory, layer);
         DeleteTree(dir);
@@ -460,7 +503,9 @@ public sealed partial class PageCache
     {
         var l = Layer(e.Layer);
         (e.Kind == Kind.Page ? l.Pages : l.NoData)[e.Key.Value] = e;
-        e.Node = _lru.AddFirst(e);
+        e.Kept = IsKept(e.Layer, e.Key.Level);
+        if (e.Kept) _kept += e.Size; // out of the LRU list: never a candidate
+        else e.Node = _lru.AddFirst(e);
         l.Bytes += e.Size;
         _total += e.Size;
     }
@@ -473,6 +518,7 @@ public sealed partial class PageCache
         map.Remove(e.Key.Value);
         if (e.Node != null) _lru.Remove(e.Node);
         e.Node = null;
+        if (e.Kept) _kept -= e.Size;
         l.Bytes -= e.Size;
         _total -= e.Size;
     }
@@ -493,14 +539,23 @@ public sealed partial class PageCache
     private void EvictLocked()
     {
         // Oldest first, but the coarse ground of the whole world stays (about 1 GB): it is what shows wherever nothing
-        // else has been made yet. Only when nothing finer is left does it go.
+        // else has been made yet. Only when nothing finer is left does it go. Kept pages are not in the list at all.
         var last = _lru.Last;
         bool floorToo = false;
-        while (_total > CapBytes)
+        while (_total > _capBytes)
         {
             if (last == null)
             {
-                if (floorToo || _lru.Last == null) return;
+                if (floorToo || _lru.Last == null)
+                {
+                    if (_lru.Last == null && _kept > _capBytes && !_overCapTold)
+                    {
+                        _overCapTold = true;
+                        _warn?.Invoke(string.Create(CultureInfo.InvariantCulture,
+                            $"the pages kept for good (the whole Earth's coarse imagery) take {_kept / 1073741824.0:0.0} GB, more than the cache limit of {_capBytes / 1073741824.0:0.0} GB; they stay, nothing else is kept"));
+                    }
+                    return;
+                }
                 (floorToo, last) = (true, _lru.Last);
             }
             var e = last.Value;

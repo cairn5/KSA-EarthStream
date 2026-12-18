@@ -33,6 +33,7 @@ from matplotlib.lines import Line2D  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from esbuildings.geo import EARTH_RADIUS_M, TangentFrame  # noqa: E402
 from esbuildings.glb import read_glb, read_glb_meshes  # noqa: E402
+from esbuildings.paths import DATA  # noqa: E402
 
 log = logging.getLogger("preview")
 SUN = np.array([-0.45, 0.35, 0.82])          # from the north-west, high (east, north, up)
@@ -316,11 +317,11 @@ def footprint_lines(build_dir: Path, site: TangentFrame, osm_path: Path):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--build", type=Path, default=Path(r"D:\KSAData\buildings\starbase"))
-    ap.add_argument("--out", type=Path, default=Path(r"D:\KSAData\previews\buildings"))
-    ap.add_argument("--osm", type=Path, default=Path(r"D:\KSAData\raw\osm\starbase_osm_map_20261212.json"))
+    ap.add_argument("--build", type=Path, default=DATA / "buildings/starbase")
+    ap.add_argument("--out", type=Path, default=DATA / "previews/buildings")
+    ap.add_argument("--osm", type=Path, default=DATA / "raw/osm/starbase_osm_map_20261212.json")
     ap.add_argument("--imagery", type=Path, nargs="*",
-                    default=[Path(r"D:\KSAData\raw\imagery\noaa_14632")])
+                    default=[DATA / "raw/imagery/noaa_14632"])
     ap.add_argument("--lod", type=int, default=0)
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")

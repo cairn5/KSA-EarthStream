@@ -54,7 +54,7 @@ internal static class CityRuntime
     private const double CrossedS = 2, ReshapeBelowMps = 1500;
     private static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(20), TerrainAfter = TimeSpan.FromSeconds(2), FullFor = TimeSpan.FromSeconds(5);
 
-    private readonly record struct Key(int X, int Y, int Quarter); // as CityGrid.Select, or PropKinds
+    private readonly record struct Key(int X, int Y, int Quarter, bool Site = false); // as CityGrid.Select, or PropKinds
 
     /// <summary>Blocks of props: a tile's far and near landmarks, and the cars of a quarter (4..7).</summary>
     private static class PropKinds
@@ -103,6 +103,33 @@ internal static class CityRuntime
     private static EarthStreamConfig _config = new();
     private static CityTiles? _tiles;
     private static SiteTiles? _sites;
+    private static Key[] _siteKeys = [];
+
+    // Separate mesh jobs keep the bundled scenery independent of map and photo requests.
+    private static Key[] SiteKeys(EarthStreamConfig config)
+    {
+        var keys = new HashSet<Key>();
+        void Include(LatLon at, int kind)
+        {
+            var (x, y) = CityGrid.Position(at.Lat, at.Lon);
+            if (kind == PropKinds.Cars) kind += ((int)(2 * x) & 1) + 2 * ((int)(2 * y) & 1);
+            keys.Add(new Key((int)x, (int)y, kind, true));
+        }
+        if (config.Landmarks)
+        {
+            foreach (var tower in LaunchSites.WaterTowers) Include(tower.At, tower.Far ? PropKinds.FarLandmarks : PropKinds.NearLandmarks);
+            foreach (var light in LaunchSites.Lights) Include(light.At, PropKinds.NearLandmarks);
+        }
+        if (config.ParkedCars)
+        {
+            foreach (var park in LaunchSites.Parks) Include(park.Centre, PropKinds.Cars);
+            foreach (var prop in LaunchSites.Props) Include(prop.At, PropKinds.Cars);
+            foreach (var fence in LaunchSites.FencePieces) Include(Middle(fence), PropKinds.Cars);
+        }
+        return [.. keys];
+    }
+
+    private static LatLon Middle(IReadOnlyList<LatLon> f) => new((f[0].Lat + f[^1].Lat) / 2, (f[0].Lon + f[^1].Lon) / 2);
     private static string _textures = "";
     private static bool _failed;
     private static int _frame, _probe;
@@ -147,6 +174,7 @@ internal static class CityRuntime
             Log.Warning($"City: {Status}.");
             return;
         }
+        _siteKeys = SiteKeys(config);
         _textures = Path.Combine(modDir, "Textures");
         _tiles = new CityTiles(config.MapRoot.Length == 0 ? null : config.MapRoot, OnDemandCache.CitiesFolder(config.CacheRootPath));
         if (config.ParkedCars || config.Landmarks) _sites = new SiteTiles(config.MapRoot.Length == 0 ? null : config.MapRoot);
@@ -228,6 +256,7 @@ internal static class CityRuntime
             // Between sunset and 4 degrees below, as the light on the ground comes.
             float night = Night.NightRuntime.Enabled && Night.NightRuntime.Sun is { } sun ? (float)Math.Clamp(-Vec3d.Dot(cam.Normalized(), sun) / 0.07, 0, 1) : 0;
             Night.NearLamps.Frame(body, camera, cam, _height, lamps, night * Math.Min(1, Night.NightRuntime.Gain));
+            Night.PadLights.Frame(body, viewport, camera, cam, night);
         }
 
         int drawn = 0;
@@ -264,6 +293,7 @@ internal static class CityRuntime
                 if (camera.IsSphereOutsideFov(ego, shown.Radius)) return;
             }
             SurfaceFrame frame = shown.Frame;
+            if (key.Site) shownS = RiseSeconds;
             double risen = shownS / RiseSeconds;
             int fade = fades ? Shader.PartGlowPatch.Faded(shownS / FadeSeconds) : 0;
             if (!fades && risen < 1) frame = frame with { OriginCcf = frame.OriginCcf - frame.Up * (shown.HeightM * Math.Pow(1 - Math.Max(0, risen), 3)) };
@@ -289,7 +319,7 @@ internal static class CityRuntime
         if (b.Coming != null) MeshArena.Remove(b.Coming.Mesh);
         if (b.Shown is { } shown)
         {
-            if (Shader.PartGlowHook.On && Enabled) Gone.Add(new Leaving(b.Key, shown, b.Light ?? 0, at));
+            if (!b.Key.Site && Shader.PartGlowHook.On && Enabled) Gone.Add(new Leaving(b.Key, shown, b.Light ?? 0, at));
             else MeshArena.Remove(shown.Mesh);
         }
         b.Coming = b.Shown = null;
@@ -347,7 +377,7 @@ internal static class CityRuntime
             double3 ego = camera.EclToEgo(body.GetPositionEclFromCce(new double3(o.X, o.Y, o.Z).Transform(ccf2Cce)));
             b.Turn = b.Score * Range(b.Key.Quarter) * (camera.IsSphereOutsideFov(ego, 1000) ? 3 : 1) * (PropKinds.Is(b.Key.Quarter) ? 2 : 1);
         }
-        _turns = [.. _order.OrderBy(b => b.Shown != null).ThenBy(b => b.Turn)];
+        _turns = [.. _order.OrderByDescending(b => b.Key.Site).ThenBy(b => b.Shown != null).ThenBy(b => b.Turn)];
         // Landmark blocks reach farthest, so every tile in use has one; its score is the tile's distance.
         RoofTextures.Want(_order.Where(b => b.Key.Quarter == CityGrid.Landmarks && b.Score * Reach.LandmarkM < (RoofTextures.Handle(b.Key.X, b.Key.Y) >= 0 ? RoofPhotoKeptM : RoofPhotoRangeM)).Select(b => ((b.Key.X, b.Key.Y), b.Score * Reach.LandmarkM)));
         foreach (Block b in _order) // a photo has come: the roofs are made again to show it
@@ -418,6 +448,8 @@ internal static class CityRuntime
                     for (int q = 0; q < 4; q++) Add(x, y, PropKinds.Cars + q, PropKinds.CarsM);
             }
 
+        foreach (Key site in _siteKeys) Add(site.X, site.Y, site.Quarter, Range(site.Quarter), true);
+
         // Near: quarters. Far: the whole tile in one, for fewer draws. What was there stays until the other is.
         void Small(int x, int y)
         {
@@ -437,12 +469,12 @@ internal static class CityRuntime
             return Math.Sqrt((dx * dx + dy * dy) * tileM * tileM + height * height);
         }
 
-        void Add(int x, int y, int q, double range)
+        void Add(int x, int y, int q, double range, bool site = false)
         {
             // The bits of a quarter are the same for small buildings (0..3) and cars (4..7).
             double size = q < 0 ? 1 : 0.5, left = q < 0 ? 0 : (q & 1) * 0.5, top = q < 0 ? 0 : (q >> 1 & 1) * 0.5;
             double score = Distance(x + left, y + top, size) / range;
-            var key = new Key((x % n + n) % n, y, q);
+            var key = new Key((x % n + n) % n, y, q, site);
             bool there = Blocks.TryGetValue(key, out Block? b);
             if (score > (there ? Hysteresis : 1)) return;
             if (!there) Blocks[key] = b = new Block { Key = key, Centre = CityGrid.At(key.X + left + size / 2, y + top + size / 2) };
@@ -566,7 +598,7 @@ internal static class CityRuntime
             if (building >= MaxBuilds) break;
             if (!b.Wanted) continue;
             if ((b.Shown != null && !b.Stale) || b.Coming != null || b.Built != null || b.Task != null || b.Empty || b.NotBefore > now || RacesPast(b)) continue;
-            if (!b.Grounded && !(b.Grounded = GroundHasCome(b)))
+            if (!b.Key.Site && !b.Grounded && !(b.Grounded = GroundHasCome(b)))
             {
                 if (b.Fetch == null && _order.Count(o => o.Fetch is { IsCompleted: false }) < MaxBuilds)
                 {
@@ -647,6 +679,17 @@ internal static class CityRuntime
         }
     }
 
+    /// <summary>A launch site's own floodlights in this tile, in place of the plain light masts the map has at the same spots.</summary>
+    private static void Floodlights(List<Landmark> here, Key key)
+    {
+        foreach (var l in LaunchSites.Lights)
+        {
+            here.RemoveAll(m => m.Kind == LandmarkKind.LightMast && Math.Abs(m.At.Lat - l.At.Lat) < 5e-5 && Math.Abs(m.At.Lon - l.At.Lon) < 5e-5);
+            var (x, y) = CityGrid.Position(l.At.Lat, l.At.Lon);
+            if (key.Site && (int)x == key.X && (int)y == key.Y) here.Add(new Landmark(LandmarkKind.Floodlight, l.At, l.HeightM, 0, l.Heading, 0));
+        }
+    }
+
     private static bool NearPad(List<(Vec3d Dir, double KeepM)> pads, LatLon at, double size, double meanRadius)
     {
         Vec3d dir = SurfaceFrame.DirCcf(at.Lat, at.Lon);
@@ -670,30 +713,39 @@ internal static class CityRuntime
             {
                 using var mine = photo;
                 IRangeSource Open(string url) => cache.OpenSource(MapTiles.CacheGroup, url);
-                SiteTile sites = await _sites!.SitesAsync(key.X, key.Y, Open, CancellationToken.None);
+                SiteTile sites = key.Site ? SiteTile.Nothing : await _sites!.SitesAsync(key.X, key.Y, Open, CancellationToken.None);
                 var nothing = new CityBlockMesh([], [], default, 0, 0, 0);
                 if (key.Quarter < 0)
                 {
                     // The own site set's area has its towers from that set or from other mods.
                     IReadOnlyList<CityBuilding> same = sites.Landmarks.Count == 0 ? [] : await _tiles!.BuildingsAsync(key.X, key.Y, Open, CancellationToken.None);
                     var here = sites.Landmarks.Select(l => l.With(same)).Where(l => l.Far == (key.Quarter == PropKinds.FarLandmarks) && !BuildingRuntime.Covers(l.At, landmark: true) && !NearPad(pads, l.At, 10, meanRadius)).ToList();
+                    foreach (var tower in LaunchSites.WaterTowers)
+                    {
+                        here.RemoveAll(m => m.Kind == LandmarkKind.WaterTower && Math.Abs(m.At.Lat - tower.At.Lat) < .0002 && Math.Abs(m.At.Lon - tower.At.Lon) < .0002);
+                        if (key.Site && Here(tower.At) && tower.Far == (key.Quarter == PropKinds.FarLandmarks)) here.Add(tower);
+                    }
+                    if (key.Quarter == PropKinds.NearLandmarks) Floodlights(here, key);
                     done.SetResult(here.Count == 0 ? nothing : PropBlocks.Landmarks(here, centre, meanRadius, Ground, lowest, far));
                     return;
                 }
-                var parks = sites.Parks.Where(p => QuarterOf(p.Centre) == key.Quarter - PropKinds.Cars).ToList();
-                if (parks.Count == 0)
+                var parks = (key.Site ? LaunchSites.Parks.Where(p => Here(p.Centre)) : sites.Parks)
+                    .Where(p => QuarterOf(p.Centre) == key.Quarter - PropKinds.Cars).ToList();
+                var placed = !key.Site ? [] : LaunchSites.Props.Where(p => Here(p.At) && QuarterOf(p.At) == key.Quarter - PropKinds.Cars).ToList();
+                var fences = !key.Site ? [] : LaunchSites.FencePieces.Where(f => Middle(f) is var m && Here(m) && QuarterOf(m) == key.Quarter - PropKinds.Cars).ToList();
+                if (parks.Count == 0 && placed.Count == 0 && fences.Count == 0)
                 {
                     done.SetResult(nothing);
                     return;
                 }
                 // Cars by chance would not be on those of the photo when it does come: an empty car park is the better wait.
-                if (parks.Exists(p => photo.Coming(p.Centre)))
+                if (!key.Site && parks.Exists(p => p.Photo && photo.Coming(p.Centre)))
                 {
                     done.SetResult(null);
                     return;
                 }
-                var buildings = await _tiles!.BuildingsAsync(key.X, key.Y, Open, CancellationToken.None);
-                done.SetResult(PropBlocks.Cars(parks, buildings, centre, meanRadius, Ground, lowest, far, at => NearPad(pads, at, 3, meanRadius), photo.Sharp));
+                IReadOnlyList<CityBuilding> buildings = key.Site ? [] : await _tiles!.BuildingsAsync(key.X, key.Y, Open, CancellationToken.None);
+                done.SetResult(PropBlocks.Cars(parks, buildings, centre, meanRadius, Ground, lowest, far, at => NearPad(pads, at, 3, meanRadius), photo.Sharp, placed, fences));
             }
             catch (Exception ex)
             {
@@ -701,6 +753,13 @@ internal static class CityRuntime
             }
         });
         return done.Task;
+
+
+        bool Here(LatLon at)
+        {
+            var (px, py) = CityGrid.Position(at.Lat, at.Lon);
+            return (int)px == key.X && (int)py == key.Y;
+        }
 
         int QuarterOf(LatLon at)
         {

@@ -125,14 +125,33 @@ public static class PrefetchTests
             bakeThreads = 3
             """);
         Assert.Equal(@"E:\KSAData", s.DataRoot);
-        Assert.Equal(Path.Combine(@"E:\KSAData", "cache"), s.CacheRootPath);
+        string shared = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "EarthStream", "cache");
+        Assert.Equal(shared, s.CacheRootPath);
         Assert.Near(7.5, s.CacheMaxGB, 1e-12);
         Assert.Equal(3, s.BakeThreads);
         Assert.Equal(6, s.FetchConcurrency);
         var t = ModSettings.Parse("dataRoot = \"D:\\\\Data\"\ncacheRoot = 'F:\\c'\n");
         Assert.Equal(@"D:\Data", t.DataRoot);
         Assert.Equal(@"F:\c", t.CacheRootPath);
-        Assert.Equal(@"D:\KSAData\cache", new ModSettings().CacheRootPath);
+        Assert.Equal(shared, new ModSettings().CacheRootPath);
+        Assert.Equal(shared, ModPaths.CacheRoot(TempRoot(), " "));
+        Assert.Equal(shared, ModPaths.CacheRoot(TempRoot(), null));
+    }
+
+    [Test]
+    public static void PrefetchUsesTheProfilesLocalOverride()
+    {
+        string root = TempRoot();
+        Directory.CreateDirectory(root);
+        try
+        {
+            string file = Path.Combine(root, "mod.toml");
+            File.WriteAllText(file, "[EarthStream]\ncacheRoot = 'profile-cache'");
+            Assert.Equal(Path.Combine(root, "profile-cache"), ModSettings.Load(file).CacheRootPath);
+            File.WriteAllText(Path.Combine(root, "mod.local.toml"), "[EarthStream]\ncacheRoot = 'private'");
+            Assert.Equal(Path.Combine(root, "private"), ModSettings.Load(file).CacheRootPath);
+        }
+        finally { Cleanup(root); }
     }
 
     // ---- enumeration ----

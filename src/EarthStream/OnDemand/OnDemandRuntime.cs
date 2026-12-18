@@ -59,10 +59,52 @@ internal static class OnDemandRuntime
 
     public static string Status { get; private set; } = "off";
 
+    /// <summary>Warnings about the cache for the window (also logged): too little room on its drive, kept pages over the limit.</summary>
+    public static IEnumerable<string> CacheWarnings => new[] { _spaceWarning, _keptWarning }.OfType<string>();
+    private static volatile string? _spaceWarning, _keptWarning;
+
     /// <summary>True while the tier serves pages (started, not failed).</summary>
     public static bool Active => _active;
 
     public static OnDemandCache? Cache => _cache;
+
+    /// <summary>Where the player's cache sizes are kept (next to the cache lock), for a config.</summary>
+    public static string UserSettingsPath(EarthStreamConfig config) => Path.Combine(config.CacheRootPath, UserCacheSettings.FileName);
+
+    /// <summary>mod.toml's config with the player's saved cache sizes laid over it.</summary>
+    public static EarthStreamConfig WithUserSettings(EarthStreamConfig config)
+    {
+        UserCacheSettings user = UserCacheSettings.Load(UserSettingsPath(config));
+        return config with
+        {
+            CacheMaxGB = user.CacheMaxGB ?? config.CacheMaxGB,
+            BlockCacheMaxGB = user.BlockCacheMaxGB ?? config.BlockCacheMaxGB,
+        };
+    }
+
+    /// <summary>
+    /// The player's new cache sizes: the page cap applies now (the cache evicts down to it), the block cap when the game
+    /// next starts. Saved to the user settings file; false if it could not be saved (the page cap still applies this session).
+    /// </summary>
+    public static bool SetCacheLimits(double pageGB, double blockGB)
+    {
+        pageGB = UserCacheSettings.ClampPage(pageGB);
+        blockGB = UserCacheSettings.ClampBlock(blockGB);
+        EarthStreamConfig config = _config;
+        try
+        {
+            if (_cache is { } cache)
+            {
+                cache.Pages.SetCapBytes((long)(pageGB * 1024 * 1024 * 1024));
+                CheckSpace(cache.Root, cache.Pages.TotalBytes, cache.Pages.CapBytes);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warning($"Cache size: could not apply {pageGB:0.#} GB now: {ex.Message}");
+        }
+        return new UserCacheSettings(pageGB, blockGB).TrySave(UserSettingsPath(config));
+    }
 
     /// <summary>The settings the tier started with (null before <see cref="Start"/>).</summary>
     public static EarthStreamConfig? Config => _config;
@@ -105,7 +147,7 @@ internal static class OnDemandRuntime
             if (_shut) return;
             if (waited.Elapsed >= LockWait)
             {
-                Status = "off (cache folder in use by another EarthStream process)";
+                Status = $"off: the cache folder {locked.Root} is in use by another game or the prefetch tool (one at a time per cache folder)";
                 Log.Warning($"On-demand imagery is off this session: {locked.Message}");
                 return;
             }
@@ -118,6 +160,31 @@ internal static class OnDemandRuntime
     }
 
     private static readonly TimeSpan LockWait = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// Warns (window and log, once per change) when the cache's drive has less room than the cache may still grow by:
+    /// free space plus what the pages already take, under the page limit.
+    /// </summary>
+    private static void CheckSpace(string root, long usedBytes, long capBytes)
+    {
+        string? warning = null;
+        try
+        {
+            var drive = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(root))!);
+            long free = drive.AvailableFreeSpace;
+            if (free + usedBytes < capBytes)
+                warning = string.Create(CultureInfo.InvariantCulture,
+                    $"Cache: drive {drive.Name} has {free / 1073741824.0:0.#} GB free, less than the cache limit of {capBytes / 1073741824.0:0.#} GB needs (the cache takes {usedBytes / 1073741824.0:0.#} GB). ")
+                    + "Free some space, lower the limit below, or set cacheRoot to another drive.";
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
+        {
+            // A network share or something DriveInfo cannot read: no warning.
+        }
+        if (warning != null && warning != _spaceWarning)
+            Log.Warning("On-demand: " + warning);
+        _spaceWarning = warning;
+    }
     private static volatile bool _shut;
 
     /// <summary>One try; the exception if the cache root is locked, else null (started, off or failed: see <see cref="Status"/>).</summary>
@@ -152,6 +219,12 @@ internal static class OnDemandRuntime
                     BlockCapBytesPerGroup = (long)(config.BlockCacheMaxGB * 1024 * 1024 * 1024),
                     FetchConcurrency = config.FetchConcurrency,
                     Offline = config.FetchOffline,
+                    KeepLevels = config.CacheKeepLevels,
+                    Warn = m =>
+                    {
+                        _keptWarning = "Cache: " + m + ".";
+                        Log.Warning("On-demand cache: " + m + ".");
+                    },
                 }, cacheLayers);
                 var scheduler = new BakeScheduler(layers, cache.Pages, cache.OpenSource, new BakeSchedulerOptions
                 {
@@ -165,13 +238,23 @@ internal static class OnDemandRuntime
                 Status = config.FetchOffline ? "on (offline: cached pages only)" : "on";
                 Log.Info(string.Create(CultureInfo.InvariantCulture,
                     $"On-demand imagery: {string.Join(", ", layers.Select(l => $"{l.Name} L{l.MinLevel}..L{l.MaxLevel} priority {l.Priority}"))}; "
-                    + $"cache {cache.Root} ({cache.Pages.TotalBytes / 1048576.0:F0} MB of {config.CacheMaxGB:0.#} GB), {config.BakeThreads} bake threads, "
-                    + $"{config.FetchConcurrency} fetches per group{(config.FetchOffline ? ", offline" : "")}."));
+                    + $"cache {cache.Root} ({cache.Pages.TotalBytes / 1048576.0:F0} MB of {config.CacheMaxGB:0.#} GB, "
+                    + $"{cache.Pages.KeptBytes / 1048576.0:F0} MB of it kept for good: {string.Join(", ", config.CacheKeepLevels.Select(k => $"{k.Key} to L{k.Value}"))}), "
+                    + $"{config.BakeThreads} bake threads, {config.FetchConcurrency} fetches per group{(config.FetchOffline ? ", offline" : "")}."));
+                CheckSpace(cache.Root, cache.Pages.TotalBytes, cache.Pages.CapBytes);
             }
             catch (CacheLockedException ex)
             {
                 cache?.Dispose();
                 return ex;
+            }
+            catch (CacheFolderException ex)
+            {
+                cache?.Dispose();
+                _failed = true;
+                Status = $"off: the cache folder {ex.Root} cannot be made or written ({ex.InnerException?.Message}). "
+                         + "Set cacheRoot in mod.local.toml (or mod.toml) to a writable folder.";
+                Log.Warning($"On-demand imagery is off this session: {ex.Message}");
             }
             catch (Exception ex)
             {

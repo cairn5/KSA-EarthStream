@@ -37,7 +37,7 @@ public static class ParamsLayout
     public const int SlotChecker0 = 7;
     public const int SlotChecker1 = 8;
     public const int SlotChecker2 = 9;
-    /// <summary>x albedo pool, y reserved second pool, z indirection tables, w night pool (bindless handles).</summary>
+    /// <summary>x albedo pool, y launch site plate, z indirection tables, w its fade.</summary>
     public const int SlotVtHandles = 10;
     /// <summary>x coarsest table level, y finest table level, z level bias (+ = sharper), w table size in pages.</summary>
     public const int SlotVtParams = 11;
@@ -77,6 +77,14 @@ public static class ParamsLayout
     /// <summary>The region window, wider and coarser still.</summary>
     public const int SlotNightRegion = 75;
     public const int SlotNightRegionOrigin = 76;
+    /// <summary>The launch site whose plate is drawn: xyz marker direction (CCF) high part, w plate size (m).</summary>
+    public const int SlotSiteUpHi = 77;
+    /// <summary>xyz marker direction low part, w the plate's west edge (m east of the marker).</summary>
+    public const int SlotSiteUpLo = 78;
+    /// <summary>xyz east at the marker, w the plate's north edge (m north of the marker).</summary>
+    public const int SlotSiteEast = 79;
+    /// <summary>xyz north at the marker.</summary>
+    public const int SlotSiteNorth = 80;
 
     /// <summary>Smallest cosine between the anchor and a face axis for that face's anchored path (bounds |p/q| ≤ 5).</summary>
     public const double AnchoredFaceMinDot = 0.2;
@@ -87,8 +95,8 @@ public static class ParamsLayout
     /// <summary>2: VT slots 10..13 and the clip-origin slots carry data. 3: slot 14 (two-class composite, magnification,
     /// material suppression, stock-match mip). 4: multi-face (research 07 §5.5): face-agnostic slots in 13, the
     /// anchored-face mask in 15, per-face anchor uv in 58..63, whole-face L5/L6 tables at layers 42..53. 5: night lights in 64..72.
-    /// 6: town and region windows in 73..76.</summary>
-    public const uint LayoutVersion = 6u;
+    /// 6: town and region windows in 73..76. 7: the launch site in 77..80.</summary>
+    public const uint LayoutVersion = 7u;
     /// <summary>Stored as the float -1: handles travel as exact float values (see <see cref="ParamsBlock"/>).</summary>
     public const float NoHandle = -1f;
 

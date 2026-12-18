@@ -6,6 +6,7 @@ using EarthStream.Config;
 using EarthStream.Gpu;
 using EarthStream.Gui;
 using EarthStream.Heights;
+using EarthStream.OnDemand;
 using EarthStream.Params;
 using EarthStream.Prediction;
 using EarthStream.Shader;
@@ -57,23 +58,23 @@ public sealed class EarthStreamMod
             Log.Warning($"Untested game version {gameVersion}; every hook still checks its target and falls back to stock.");
 
         var warnings = new List<string>();
-        string tomlPath = Path.Combine(modDir, "mod.toml");
-        EarthStreamConfig parsed = File.Exists(tomlPath)
-            ? EarthStreamConfig.Parse(File.ReadAllText(tomlPath), warnings)
-            : new EarthStreamConfig();
+        EarthStreamConfig parsed = EarthStreamConfig.Load(modDir, warnings, out bool localUsed);
         foreach (string w in warnings)
             Log.Warning("Config: " + w);
-        EarthStreamConfig config = parsed.Effective();
+        if (localUsed)
+            Log.Info($"Config: {Path.Combine(modDir, EarthStream.Core.ModPaths.LocalConfigFileName)} laid over mod.toml.");
+        EarthStreamConfig config = OnDemandRuntime.WithUserSettings(parsed.Effective());
         if (config.SafeMode)
             Log.Info("safeMode = true: only the Planet.frag swap is installed, with the debug overlays and the anchored checker; "
                      + "no imagery streaming. Set safeMode = false in mod.toml once this launch looks right.");
-        Log.Info($"Config: body {config.Body}, data {config.DataRoot}, injection {config.ShaderInjection}, variant {config.Variant}, "
+        Log.Info($"Config: body {config.Body}, data {config.DataRootPath}, cache {config.CacheRootPath}, injection {config.ShaderInjection}, variant {config.Variant}, "
                  + $"debug {config.DebugMode}, streaming {config.Streaming}, safe mode {config.SafeMode}.");
 
         ParamsChannel.BodyId = config.Body;
         ParamsChannel.DebugMode = config.DebugMode;
         ParamsChannel.DebugOpacity = config.DebugOpacity;
         DebugWindow.Configure(config.ShowWindow, config.WindowHotkey);
+        ModsMenu.Install();
         FrameProbe.Enabled = config.FrameProbe;
         FrameProbe.LogPauses = config.PredictTelemetry;
         GcPacer.Start(config.SafeMode ? 0 : config.GcPaceMs);
@@ -92,6 +93,7 @@ public sealed class EarthStreamMod
 
         try
         {
+            LaunchSites.Configure(config.SiteRoots);
             CityRuntime.Install(config, modDir);
         }
         catch (Exception ex)
@@ -359,6 +361,7 @@ public sealed class EarthStreamMod
         try
         {
             _harmony?.UnpatchAll(HarmonyId);
+            ModsMenu.Shutdown();
         }
         catch (Exception ex)
         {

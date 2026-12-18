@@ -6,13 +6,9 @@ public readonly record struct PadGround(Vec3d Dir, double RadiusM, double? Level
     /// <summary>Beyond the footprint: level for this far, then back to the real ground over <see cref="BlendM"/>.</summary>
     public const double MarginM = 4, BlendM = 60;
 
-    /// <summary>
-    /// The level of the real pad, KSA metres: three quarters up the lidar's heights within 40 m of the middle. The game sets its pad on
-    /// the ground of one point, which at LC-39A is the bottom of the flame trench, 11 m under the pad's top.
-    /// </summary>
+    // Only prefab pads need levelling. LC-39A uses the bare-earth survey.
     private static readonly (double Lat, double Lon, double LevelM)[] Known =
     [
-        (28.608299, -80.604127, 14.1),  // LC-39A
         (34.632054, -120.610651, 152.5), // Vandenberg LC-4
     ];
 
@@ -25,35 +21,6 @@ public readonly record struct PadGround(Vec3d Dir, double RadiusM, double? Level
 
     public static readonly Vec3d CapeDirection = CubeMap.LatLonToDirection(28.60829876577433, -80.60412690984597);
 
-    /// <summary>A small local fallback between GLO and 3DEP. A full lidar page replaces it, including the slopes.</summary>
-    public static DynamicHeightLayer CapeMound(int priority)
-    {
-        const int level = 13;
-        var pad = At(CapeDirection, 108.3);
-        var centre = PageKey.FromDirection(pad.Dir, level);
-        var pages = new Dictionary<PageKey, byte[]>();
-        // At the Cape an L13 page is over 700 m wide. Include adjacent pages for the apron and gutters.
-        for (int y = centre.Y - 1; y <= centre.Y + 1; y++)
-            for (int x = centre.X - 1; x <= centre.X + 1; x++)
-            {
-                var key = new PageKey(centre.Face, level, x, y);
-                var data = new byte[PageLayout.PageBytes];
-                uint transparent = HeightCodec.Encode(pad.LevelM!.Value, 0);
-                for (int i = 0; i < data.Length; i += 4)
-                    HeightCodec.Write(data.AsSpan(i, 4), transparent);
-                Apply([pad], key, data);
-                for (int i = 0; i < data.Length; i += 4)
-                    if (HeightCodec.Read(data.AsSpan(i, 4)) != transparent)
-                    {
-                        pages.Add(key, data);
-                        break;
-                    }
-            }
-        var layer = new DynamicHeightLayer("lc39a_mound", level, level, priority, key => pages.GetValueOrDefault(key));
-        layer.Publish(pages.Keys);
-        return layer;
-    }
-
     /// <summary>
     /// Levels a lidar page under the pads, so that a pad is neither buried nor in the air. Where the level is not known the page says nothing
     /// there (coverage 0): the pad stays on the 30 m ground. The same for every page and level, so nothing moves as finer ones come.
@@ -65,6 +32,7 @@ public readonly record struct PadGround(Vec3d Dir, double RadiusM, double? Level
         var centre = CubeMap.FaceUvToDirection(key.Face, (key.X + 0.5) * page, (key.Y + 0.5) * page);
         foreach (PadGround pad in pads)
         {
+            if ((pad.Dir - CapeDirection).Length * R < 30) continue;
             double flat = pad.RadiusM + MarginM;
             // A page is at most 2 R / n across; its gutters reach a little farther.
             if (Vec3d.AngleBetween(centre, pad.Dir) * R > flat + BlendM + 1.6 * R / n) continue;

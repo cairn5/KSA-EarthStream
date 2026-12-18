@@ -43,7 +43,7 @@
 #define ES_SLOT_CHECKER_0       7   // 1 m cells:   xy anchor cell fraction, z parity (u + 2 v), w cells per uv
 #define ES_SLOT_CHECKER_1       8   // 10 m cells
 #define ES_SLOT_CHECKER_2       9   // 100 m cells
-#define ES_SLOT_VT_HANDLES      10  // bindless handles: x albedo pool, y reserved pool, z indirection tables, w night pool (ES_NO_HANDLE = none)
+#define ES_SLOT_VT_HANDLES      10  // bindless handles: x albedo pool, y facility array, z indirection tables, w facility fade (ES_NO_HANDLE = none)
 #define ES_SLOT_VT_PARAMS       11  // x coarsest table level, y finest table level, z level bias, w table size (pages)
 #define ES_SLOT_VT_BLEND        12  // x/y levels over which biome detail fades out, z luminance match strength, w colour gain
 #define ES_SLOT_VT_FACES        13  // xyz face held by clip face slot 0/1/2 (-1 = unused), w overall imagery opacity
@@ -63,9 +63,13 @@
 #define ES_SLOT_NIGHT_TOWN_ORIGIN 74 // as 66
 #define ES_SLOT_NIGHT_REGION    75  // the region window, as 65
 #define ES_SLOT_NIGHT_REGION_ORIGIN 76 // as 66
+#define ES_SLOT_SITE_UP_HI      77  // launch site plate: xyz marker direction (CCF) high part, w plate size (m)
+#define ES_SLOT_SITE_UP_LO      78  // xyz low part, w the plate's west edge (m from the marker)
+#define ES_SLOT_SITE_EAST       79  // xyz east at the marker, w the plate's north edge (m)
+#define ES_SLOT_SITE_NORTH      80  // xyz north at the marker
 
 #define ES_MAGIC                0x31305345u   // "ES01" little-endian
-#define ES_LAYOUT_VERSION       6u
+#define ES_LAYOUT_VERSION       7u
 #define ES_NO_HANDLE            -1.0
 
 #define ES_FLAG_BODY_ACTIVE     1u            // this viewport's nearby body is the EarthStream body
@@ -276,6 +280,7 @@ struct EsVtSample
     float wantedLevel;  // level the pixel footprint asks for
     float detailKeep;   // how much of the stock biome detail tiling to keep, 1 = all
     float materialKeep; // how much of the stock biome normal / roughness / metal / AO to keep, 1 = all
+    vec4 site;          // east/north normal, roughness, facility weight
     bool evaluated;     // the VT ran for this fragment (block active, on the clip face)
 };
 
@@ -287,6 +292,7 @@ EsVtSample EsNoVt()
     s.wantedLevel = -1.0;
     s.detailKeep = 1.0;
     s.materialKeep = 1.0;
+    s.site = vec4(0.0);
     s.evaluated = false;
     return s;
 }
@@ -565,6 +571,40 @@ float EsPageFeather(EsVtContext c, int level, ivec2 page, vec2 local)
     return 1.0 - max(max(x, y), xy);
 }
 
+// The launch site's own ground, north up (tools/buildings/sitegen). Where its coverage ends the streamed imagery, the water and the
+// plants of the rest of the map take over.
+void EsFacility(inout EsVtSample s, vec3 delta, vec2 uv, vec2 dx, vec2 dy, vec4 handles, vec3 gain, float visible)
+{
+    if (handles.y < 0.0 || handles.w <= 0.0)
+        return;
+    float size = EsSlot(ES_SLOT_SITE_UP_HI).w;
+    vec3 siteUp = EsSlot(ES_SLOT_SITE_UP_HI).xyz, siteEast = EsSlot(ES_SLOT_SITE_EAST).xyz, siteNorth = EsSlot(ES_SLOT_SITE_NORTH).xyz;
+    float footprint = max(length(dx),length(dy))*size;
+    float edge = 0.5 - max(abs(uv.x-.5),abs(uv.y-.5));
+    float weight = smoothstep(.004,.035,edge) * (1.0-smoothstep(3.0,12.0,footprint))
+                   * handles.w * visible;
+    if (weight <= 0.0 || dot(delta,delta)*6371000.0*6371000.0 > 4.0*size*size)
+        return;
+    int id = int(handles.y+.5);
+    vec4 relief = textureGrad(sampler2DArray(globalTextureArrays[id],linearRepeatSampler),vec3(uv,1),dx,dy);
+    weight *= relief.a;
+    if (weight <= 0.0)
+        return;
+    // One bounded visual parallax step. Physics, depth and the terrain mesh are unchanged.
+    vec3 eye = normalize((uboPlanet.cce2CcfMatrix * vec4(-inWorldPosition.xyz,0)).xyz);
+    float height = (relief.b*255.0-128.0)*(.05/128.0);
+    vec2 offset = vec2(dot(eye,siteEast),-dot(eye,siteNorth))*height/max(.25,dot(eye,siteUp));
+    vec4 surface = textureGrad(sampler2DArray(globalTextureArrays[id],linearRepeatSampler),
+                              vec3(uv+offset/size,0),dx,dy);
+    vec3 albedo = mix(surface.rgb/12.92,pow((surface.rgb+.055)/1.055,vec3(2.4)),
+                      greaterThan(surface.rgb,vec3(.04045)));
+    s.color.rgb = mix(s.color.rgb,albedo*gain,weight);
+    s.color.a = max(s.color.a,weight);
+    s.detailKeep *= 1.0-weight;
+    s.materialKeep *= 1.0-weight;
+    s.site = vec4((relief.rg*255.0-128.0)/127.5, surface.a, weight);
+}
+
 EsVtSample EsSampleVirtualTexture(vec3 stockColor, vec3 sphereTextureNormal)
 {
     EsVtSample s = EsNoVt();
@@ -602,6 +642,22 @@ EsVtSample EsSampleVirtualTexture(vec3 stockColor, vec3 sphereTextureNormal)
     c.duvdx = fc.duvdx;
     c.duvdy = fc.duvdy;
 
+    // Derivatives must precede any divergent table lookup.
+    vec3 siteDelta = vec3(0.0);
+    vec2 siteUv = vec2(0.0), siteDx = vec2(0.0), siteDy = vec2(0.0);
+    if (handles.y >= 0.0)
+    {
+        // The high/low anchor subtraction preserves sub-metre offsets.
+        vec4 upHi = EsSlot(ES_SLOT_SITE_UP_HI), upLo = EsSlot(ES_SLOT_SITE_UP_LO);
+        vec4 east = EsSlot(ES_SLOT_SITE_EAST);
+        siteDelta = (v.anchorDirHi - upHi.xyz)
+            + (EsSlot(ES_SLOT_ANCHOR_DIR_LO).xyz - upLo.xyz)
+            + EsAnchoredDelta(v, inWorldPosition.xyz);
+        vec2 en = vec2(dot(siteDelta,east.xyz),dot(siteDelta,EsSlot(ES_SLOT_SITE_NORTH).xyz))*6371000.0;
+        siteUv = vec2(en.x-upLo.w,east.w-en.y)/upHi.w;
+        siteDx = dFdx(siteUv);
+        siteDy = dFdy(siteUv);
+    }
     float wanted = EsWantedLevel(c) + params.z;
     s.wantedLevel = wanted;
     s.evaluated = true;
@@ -619,8 +675,16 @@ EsVtSample EsSampleVirtualTexture(vec3 stockColor, vec3 sphereTextureNormal)
         if (found != ES_ENTRY_OUTSIDE)
             break;
     }
+    // Site plates have their own albedo and coverage, even before the first world page arrives.
     if (found != ES_ENTRY_VALID)
+    {
+        if (handles.y >= 0.0)
+        {
+            s.color.rgb = stockColor;
+            EsFacility(s,siteDelta,siteUv,siteDx,siteDy,handles,vec3(blend.w),clamp(faces.w,0.0,1.0));
+        }
         return s;
+    }
 
     // One picture out of many pages: from the finest page down, each gives way to the next coarser one where it is still
     // fading in, towards a side where its neighbour is missing, and just after it became the level the pixel asks for.
@@ -665,7 +729,14 @@ EsVtSample EsSampleVirtualTexture(vec3 stockColor, vec3 sphereTextureNormal)
         level = own - 1;
     }
     if (alphaSum <= 0.0)
+    {
+        if (handles.y >= 0.0)
+        {
+            s.color.rgb = stockColor;
+            EsFacility(s,siteDelta,siteUv,siteDx,siteDy,handles,vec3(blend.w),clamp(faces.w,0.0,1.0));
+        }
         return s;
+    }
     sampledLevel /= alphaSum;
     color.rgb /= max(color.a, 1e-4);
 
@@ -700,6 +771,7 @@ EsVtSample EsSampleVirtualTexture(vec3 stockColor, vec3 sphereTextureNormal)
     // with sand and dunes, which is what made on-demand water brown in game.
     s.detailKeep = min(s.detailKeep, 1.0 - EsWaterLike(s.color.rgb) * s.color.a);
     s.materialKeep = mix(1.0, s.detailKeep, clamp(blend2.z, 0.0, 1.0));
+    EsFacility(s,siteDelta,siteUv,siteDx,siteDy,handles,gain,visible);
     return s;
 }
 
@@ -714,7 +786,10 @@ vec3 EsSuppressNormal(vec3 detailWorldNormal, vec3 meshTextureNormal, EsVtSample
     if (vt.materialKeep >= 0.999)
         return detailWorldNormal;
     vec3 meshWorld = normalize(meshTextureNormal * mat3(pushConsts.textureMatrix));
-    return normalize(mix(meshWorld, detailWorldNormal, vt.materialKeep));
+    vec3 base = normalize(mix(meshWorld, detailWorldNormal, vt.materialKeep));
+    if (vt.site.w <= 0.0) return base;
+    vec3 slope = (EsSlot(ES_SLOT_SITE_EAST).xyz*vt.site.x + EsSlot(ES_SLOT_SITE_NORTH).xyz*vt.site.y) * mat3(uboPlanet.cce2CcfMatrix);
+    return normalize(base + vt.site.w*slope);
 }
 
 // Hook: after the material ao blend. The biome roughness / metal / AO go to the stock far-field defaults
@@ -724,6 +799,8 @@ void EsSuppressMaterial(inout float roughness, inout float metallic, inout float
     roughness = mix(0.95, roughness, vt.materialKeep);
     metallic = mix(0.04, metallic, vt.materialKeep);
     ao = mix(1.0, ao, vt.materialKeep);
+    roughness = mix(roughness, vt.site.z, vt.site.w);
+    metallic *= 1.0-vt.site.w;
 }
 
 // ---- Night lights (design 11 section 5) ----

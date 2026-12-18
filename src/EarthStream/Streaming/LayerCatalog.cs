@@ -29,7 +29,7 @@ public sealed class LayerCatalog : IDisposable
         var catalog = new LayerCatalog(root);
         if (!Directory.Exists(root))
         {
-            log($"pyramid folder {root} does not exist; nothing to stream");
+            log($"no local pyramid at {root}: the imagery comes on demand only");
             return catalog;
         }
 

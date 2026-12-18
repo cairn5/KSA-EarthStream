@@ -28,6 +28,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from esbuildings import uvlayout  # noqa: E402
+from esbuildings.paths import DATA  # noqa: E402
 from esbuildings.classify import (BuildingSpec, classify, skip_reason,  # noqa: E402
                                   suppress_outlines_with_parts)
 from esbuildings.exclusions import ExclusionList  # noqa: E402
@@ -100,9 +101,9 @@ def load_lidar(msh_set: RasterSet, dem_set: RasterSet, footprints, site: Tangent
 
 def add_input_args(ap: argparse.ArgumentParser) -> None:
     """The inputs shared by build_buildings.py and merge_buildings.py."""
-    ap.add_argument("--osm", type=Path, default=Path(r"D:\KSAData\raw\osm\starbase_osm_map_20261212.json"))
-    ap.add_argument("--msh-dir", type=Path, default=Path(r"D:\KSAData\raw\elevation\usgs_msh"))
-    ap.add_argument("--dem-dir", type=Path, default=Path(r"D:\KSAData\raw\elevation\usgs_1m"))
+    ap.add_argument("--osm", type=Path, default=DATA / "raw/osm/starbase_osm_map_20261212.json")
+    ap.add_argument("--msh-dir", type=Path, default=DATA / "raw/elevation/usgs_msh")
+    ap.add_argument("--dem-dir", type=Path, default=DATA / "raw/elevation/usgs_1m")
     ap.add_argument("--exclusions", type=Path, default=HERE / "exclusions.json")
     ap.add_argument("--site", default="starbase")
     ap.add_argument("--prefix", default="sb", help="tile id prefix")
@@ -129,7 +130,7 @@ class Collected:
     msh: object = None
 
 
-LC39A_RAW = Path(r"D:\KSAData\raw\lc39a")
+LC39A_RAW = DATA / "raw/lc39a"
 
 
 def site_defaults(ap, args, output_name):
@@ -151,6 +152,13 @@ def site_defaults(ap, args, output_name):
 def collect(args) -> Collected:
     """Footprints, skips, exclusions, building:part replacement, lidar statistics and classification."""
     excl = ExclusionList.load(args.exclusions)
+    # What the site's own settings leave out: launch towers and mounts, which the vehicle brings.
+    settings = HERE / "sitegen/sites" / f"{args.site}.json"
+    if settings.exists():
+        removed = json.loads(settings.read_text(encoding="utf-8")).get("removedWays", {})
+        for kind in ("way", "relation"):
+            for i in removed.get(kind + "s", []):
+                excl.ids.setdefault(f"{kind}/{i}", {"type": kind, "id": i, "reason": removed["why"]})
     lm = excl.data["landmark"]
     site = TangentFrame(lm["lat"], lm["lon"])
     grid = TileGrid(site, args.tile_size)
@@ -159,9 +167,15 @@ def collect(args) -> Collected:
     dem_set = RasterSet.from_glob(args.dem_dir, "*.tif", "usgs_1m_dem")
 
     footprints, osm_stats = osm.footprints()
+    # The site's own corrections of the map, where it is wrong about a shape: tags that replace the map's.
+    if settings.exists():
+        shapes = json.loads(settings.read_text(encoding="utf-8")).get("structureTags", {})
+        for fp in footprints:
+            if fp.key in shapes:
+                fp.tags.update({k: v for k, v in shapes[fp.key].items() if k != "why"})
     if args.site == "lc39a":
-        from esbuildings.industrial import pipe_footprints
-        footprints.extend(pipe_footprints(osm, site))
+        from esbuildings import industrial as industrial_shapes
+        footprints.extend(industrial_shapes.pipe_footprints(osm, site))
     report = {"builderVersion": BUILDER_VERSION, "built": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
               "inputs": {"osm": str(args.osm), "mshTiles": len(msh_set.tiles), "demTiles": len(dem_set.tiles),
                          "exclusions": str(args.exclusions)},
@@ -186,6 +200,9 @@ def collect(args) -> Collected:
     msh, dem, msh_mode = load_lidar(msh_set, dem_set, kept, site)
     report["inputs"]["mshMode"] = msh_mode
 
+    pipes = {}
+    if args.site == "lc39a":
+        pipes = industrial_shapes.pipe_paths(osm, site, lambda lat, lon: dem.sample_lonlat(lon, lat))
     industrial = osm.landuse_polygons({"industrial", "construction", "railway", "military"})
     specs: list[BuildingSpec] = []
     for fp in kept:
@@ -198,6 +215,10 @@ def collect(args) -> Collected:
                 spec.kind = "tower"
             elif fp.tags.get("man_made") == "pipeline":
                 spec.kind = "rack"
+                spec.path = pipes.get((fp.osm_id, fp.osm_type))
+                if spec.path is None:
+                    continue
+                spec.ground_navd88 = spec.ground_min_navd88 = float(spec.path[industrial_shapes.pipe_anchor(spec.path), 3])
             elif spec.building == "hangar":
                 spec.kind = "hangar"
                 if fp.key == "way/475501780":
@@ -221,7 +242,7 @@ def collect(args) -> Collected:
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     add_input_args(ap)
-    ap.add_argument("--out", type=Path, default=Path(r"D:\KSAData\buildings\starbase"))
+    ap.add_argument("--out", type=Path, default=DATA / "buildings/starbase")
     ap.add_argument("--ground-mode", choices=["relative", "flat"], default="relative",
                     help="relative: each building sits at its DEM ground relative to the DEM ground at the tile "
                          "anchor (real-elevation datum B); flat: every base at 0 (levelled plateau, datum A)")

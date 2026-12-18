@@ -44,6 +44,7 @@ from esbuildings.geo import EARTH_RADIUS_M, TangentFrame  # noqa: E402
 from esbuildings.glb import read_glb_meshes, write_glb_meshes  # noqa: E402
 from esbuildings.tiles import LOD0, LOD1, build_tile  # noqa: E402
 from esbuildings.validate import validate_mesh  # noqa: E402
+from esbuildings.paths import DATA  # noqa: E402
 from esroofs.geo import Tangent, UtmToTile, utm_to_lonlat  # noqa: E402
 from esroofs.mesh import Soup, trim_mesh  # noqa: E402
 
@@ -182,8 +183,12 @@ def build_one(key: str, choice: M.Choice, spec: BuildingSpec | None, meta: dict 
         kind = f"lod2/{meta.get('kind')}/{meta.get('roof_type')}"
         outline = lod2_outline_ll(meta)
     else:
-        centre = spec.outline_site.centroid
-        lat, lon = site.unproject_en(np.array([centre.x]), np.array([centre.y]))
+        if spec.path is not None:
+            from esbuildings.industrial import pipe_anchor
+            east, north = spec.path[pipe_anchor(spec.path), :2]
+        else:
+            east, north = spec.outline_site.centroid.x, spec.outline_site.centroid.y
+        lat, lon = site.unproject_en(np.array([east]), np.array([north]))
         anchor = TangentFrame(float(lat[0]), float(lon[0]))
         ground = spec.ground_navd88
         lods = {}
@@ -198,10 +203,11 @@ def build_one(key: str, choice: M.Choice, spec: BuildingSpec | None, meta: dict 
             flags.append("post2023")
     moved = {}
     for lod, (p, n, uv, t) in list(lods.items()):
-        p2, k = M.extend_plinth(p, plinth)
+        # Pipes stand on posts of their own.
+        p2, k = (p, 0) if spec is not None and spec.path is not None else M.extend_plinth(p, plinth)
         lods[lod] = (p2, n, uv, t)
         moved[lod] = k
-    if moved.get(0, 0) == 0 and 0 in lods:
+    if moved.get(0, 0) == 0 and 0 in lods and (spec is None or spec.path is None):
         flags.append("no foundation (floating part)")
     return Built(key, name or "", choice, kind, anchor, ground, lods, outline_about(outline, anchor) if outline else None,
                  flags, moved)
@@ -210,8 +216,8 @@ def build_one(key: str, choice: M.Choice, spec: BuildingSpec | None, meta: dict 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     bb.add_input_args(ap)
-    ap.add_argument("--lod2", type=Path, default=Path(r"D:\KSAData\buildings\starbase_lod2"))
-    ap.add_argument("--out", type=Path, default=Path(r"D:\KSAData\buildings\starbase_merged2"))
+    ap.add_argument("--lod2", type=Path, default=DATA / "buildings/starbase_lod2")
+    ap.add_argument("--out", type=Path, default=DATA / "buildings/starbase_merged2")
     ap.add_argument("--plinth", type=float, default=M.PLINTH_M, help="foundation depth below each building's ground")
     ap.add_argument("--no-materials", action="store_true",
                     help="skip texture_buildings.py (the set then draws with the plain M7a material)")
@@ -317,7 +323,9 @@ def main(argv=None):
                 mesh_entries.append({"lod": lod, "mesh": name, "key": M.template_key(b.key, lod, namespace),
                                      "vertices": int(len(rp)), "triangles": int(len(rt)), "shadow": lod == 0})
             outline = b.outline_en
-            samples_en = M.sample_points_en(outline) if outline is not None else np.zeros((1, 2))
+            # A pipe follows the survey from one point of the ground.
+            follows = b.key in specs and specs[b.key].path is not None
+            samples_en = np.zeros((1, 2)) if follows else M.sample_points_en(outline) if outline is not None else np.zeros((1, 2))
             s_lat, s_lon = b.anchor.unproject_en(samples_en[:, 0], samples_en[:, 1])
             foot = M.simplified_outline(outline) if outline is not None else np.zeros((0, 2))
             manifest_buildings.append({
@@ -367,6 +375,12 @@ def main(argv=None):
     }
     if cape:
         manifest["keepLandmarks"] = True
+        # Launch towers are left to the vehicle. The photos still show them: prepare_site.py takes them out of the ground.
+        from esbuildings.classify import _site_outline
+        manifest["cleared"] = [
+            {"osm": fp.key, "kind": "lod1/tower/flat", "siteEN": [0, 0], "heightM": 0, "areaM2": 0,
+             "footprint": [[round(float(x), 2), round(float(y), 2)] for x, y in _site_outline(fp, site).exterior.coords]}
+            for fp in c.footprints if fp.key in c.excl.ids and fp.tags.get("tower:type") == "launch_tower"]
         for entry in manifest_buildings:
             if specs[entry["osm"]].kind == "rack":
                 entry["supplement"] = True

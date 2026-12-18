@@ -18,7 +18,13 @@ public sealed class OnDemandCacheOptions
     public IReadOnlyList<CacheLayer> OtherLayers { get; init; } = [];
 
     /// <summary>Byte cap of the page cache (every layer together).</summary>
-    public long PageCapBytes { get; init; } = 20L * 1024 * 1024 * 1024;
+    public long PageCapBytes { get; init; } = 30L * 1024 * 1024 * 1024;
+
+    /// <summary>Per layer, the finest level whose pages are never evicted (<see cref="PageCache.DefaultKeepLevels"/>).</summary>
+    public IReadOnlyDictionary<string, int> KeepLevels { get; init; } = PageCache.DefaultKeepLevels;
+
+    /// <summary>Told once when the kept pages alone are over the page cap.</summary>
+    public Action<string>? Warn { get; init; }
 
     /// <summary>Byte cap of each group's fetched-block cache on disk.</summary>
     public long BlockCapBytesPerGroup { get; init; } = 2L * 1024 * 1024 * 1024;
@@ -83,7 +89,7 @@ public sealed class OnDemandCache : IDisposable
             // Pages made by other code than this: out of the way before the scan, or they would count as there.
             foreach (var l in list.Concat(options.OtherLayers)) PageCache.Retire(rootLock.Root, l.Name, l.CodeVersion);
             PageCache.DeleteRetired(rootLock.Root);
-            var pages = new PageCache(rootLock.Root, options.PageCapBytes);
+            var pages = new PageCache(rootLock.Root, options.PageCapBytes, options.KeepLevels, options.Warn);
             return new OnDemandCache(options, rootLock, pages, list);
         }
         catch

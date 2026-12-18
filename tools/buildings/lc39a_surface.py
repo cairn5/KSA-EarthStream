@@ -10,6 +10,7 @@ import rasterio
 from rasterio.transform import from_origin
 
 from esbuildings.osm import OsmExtract
+from esbuildings.paths import DATA
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "roofs"))
 from esroofs.ept import Ept
@@ -62,7 +63,7 @@ def fetch(path, url):
 
 
 if __name__ == "__main__":
-    root = Path("D:/KSAData/raw/lc39a")
+    root = DATA / "raw/lc39a"
     osm = root.parent / "osm/lc39a.json"
     fetch(osm, "https://api.openstreetmap.org/api/0.6/map.json?bbox=-80.612,28.600,-80.596,28.615")
     fetch(root / "dem/ground.tif", "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/"

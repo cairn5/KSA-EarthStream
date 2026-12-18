@@ -58,6 +58,9 @@ internal static class VtRuntime
     private static CoverageFillSource? _source;
     private static SitePhotoSource? _photos;
     private static VtGpu? _gpu;
+    private static FacilityGpu? _facility;
+    private static Task<IReadOnlyList<EarthStream.Core.Sites.SitePlate>>? _plates;
+    private const double SiteLoadM = 40_000, SiteReleaseM = 60_000;
 
     /// <summary>What the UpdateUvOffsets postfix copies into each viewport's block this frame.</summary>
     public static VtBlockState Block { get; } = new();
@@ -158,6 +161,16 @@ internal static class VtRuntime
         }
     }
 
+    private static void ReleaseFacility()
+    {
+        Block.FacilityHandle = -1;
+        Block.FacilityFade = -1;
+        Block.Site = null;
+        var old = _facility;
+        _facility = null;
+        old?.Dispose();
+    }
+
     private static void Frame(PlanetRenderer renderer, CommandBuffer commandBuffer, int frameIndex)
     {
         if (!PlanetShaderSwap.IsActive || !ParamsChannel.Healthy)
@@ -241,6 +254,28 @@ internal static class VtRuntime
         // Record uploads every dirty table in this same command buffer, so once the clip stack has a face its
         // tables are on the GPU before any draw of this frame reads them.
         _gpu!.Record(commandBuffer, frameIndex, update, engine.Clip);
+        if (over && _config.Body == "Earth")
+        {
+            var ccf = new Vec3d(cameraCcf.X, cameraCcf.Y, cameraCcf.Z);
+            _plates ??= Task.Run(() => EarthStream.Core.Sites.SitePlate.Find(_config.SiteRoots, m => Log.Warning("Launch site ground left out: " + m)));
+            double Distance(EarthStream.Core.Sites.SitePlate p) => (ccf - p.Up * body!.MeanRadius).Length;
+            // One plate at a time, the nearest. The one shown stays until another is clearly nearer.
+            EarthStream.Core.Sites.SitePlate? nearest = null;
+            if (_plates.IsCompletedSuccessfully)
+                foreach (EarthStream.Core.Sites.SitePlate p in _plates.Result)
+                    if (nearest == null || Distance(p) < Distance(nearest)) nearest = p;
+            if (_facility is { } shown && (Distance(shown.Plate) > SiteReleaseM
+                || nearest != null && nearest != shown.Plate && Distance(nearest) < 0.8 * Distance(shown.Plate)))
+                ReleaseFacility();
+            if (_facility == null && nearest != null && Distance(nearest) < SiteLoadM)
+                _facility = new FacilityGpu(nearest);
+            if (_facility != null)
+            {
+                Block.FacilityHandle = _facility.Record(commandBuffer, frameIndex);
+                Block.FacilityFade = _facility.Fade;
+                Block.Site = _facility.Plate;
+            }
+        }
         Publish(engine, over && engine.Clip.Face >= 0);
         Clutter.VegetationRuntime.Record(commandBuffer, frameIndex);
         uploadProbe.Dispose();
@@ -474,6 +509,7 @@ internal static class VtRuntime
             {
                 Block.PoolHandle = -1;
                 Block.TableHandle = -1;
+                Try(ReleaseFacility);
                 Try(gpu.Dispose);
             }
             else

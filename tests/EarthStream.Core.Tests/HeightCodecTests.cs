@@ -63,6 +63,18 @@ public static class HeightCodecTests
     }
 
     [Test]
+    public static void CapeSurveyFlag()
+    {
+        var header = new ClipmapHeader { Armed = true, CapeSurvey = true };
+        var row = new byte[ClipmapLayout.HeaderRowBytes];
+        ClipmapLayout.WriteHeader(row, header);
+        Assert.Equal(17, row[5]);
+        header.CapeSurvey = false;
+        ClipmapLayout.WriteHeader(row, header);
+        Assert.Equal(1, row[5]);
+    }
+
+    [Test]
     public static void HeaderLayout()
     {
         var header = new ClipmapHeader

@@ -14,10 +14,11 @@ public static class LandmarkTests
     [Test]
     public static void LandmarksReachTheirHeightAndTheGround()
     {
-        foreach (var kind in Enum.GetValues<LandmarkKind>())
+        // A water tower under 60 m is the small kind.
+        foreach (var l in Enum.GetValues<LandmarkKind>().Select(Of).Append(Of(LandmarkKind.WaterTower) with { HeightM = 38 }))
             foreach (bool far in new[] { false, true })
             {
-                var l = Of(kind);
+                var kind = l.Kind;
                 var mesh = PropBlocks.Landmarks([l], Centre, Radius, _ => 12, 0.5, far)!;
                 double top = mesh.Vertices.Max(v => v.X), foot = mesh.Vertices.Min(v => v.X);
                 // A rotor's blades may all point away from straight up; a red light stands on the top.
@@ -54,10 +55,10 @@ public static class LandmarkTests
     [Test]
     public static void FarLandmarksAreMuchLighter()
     {
-        foreach (var kind in new[] { LandmarkKind.Pylon, LandmarkKind.LatticeMast, LandmarkKind.WindTurbine })
+        foreach (var kind in new[] { LandmarkKind.Pylon, LandmarkKind.LatticeMast, LandmarkKind.WindTurbine, LandmarkKind.WaterTower })
         {
             int near = PropBlocks.Landmarks([Of(kind)], Centre, Radius, _ => 5, 0.5, false)!.Vertices.Length, far = PropBlocks.Landmarks([Of(kind)], Centre, Radius, _ => 5, 0.5, true)!.Vertices.Length;
-            Assert.True(far * 1.5 < near && far < 260, $"{kind}: {far} of {near} vertices");
+            Assert.True(far * 1.5 < near && far < (kind == LandmarkKind.WaterTower ? 420 : 260), $"{kind}: {far} of {near} vertices");
         }
     }
 
@@ -114,6 +115,11 @@ public static class LandmarkTests
         var one = PropBlocks.Cars(parks[..1], [], Centre, Radius, _ => 5, 0.5, far: false)!;
         Assert.True(one.Buildings > 100 && one.Radius < 130 && one.HeightM < 3);
         Assert.Equal(0, PropBlocks.Cars(parks[..1], [], Centre, Radius, _ => 5, 0.5, far: false, keepOut: _ => true)!.Buildings, "none on a launch pad");
+        // A fence of 30 m: eleven posts and their rails, up from the ground; none from afar.
+        LatLon[] fence = [Centre, new(Centre.Lat + 30 / 111_320.0, Centre.Lon)];
+        var fenced = PropBlocks.Cars([], [], Centre, Radius, _ => 5, 0.5, far: false, fences: [fence])!;
+        Assert.True(fenced.Vertices.Length > 11 * 16 && fenced.HeightM > 2 && fenced.HeightM < 3);
+        Assert.Equal(0, PropBlocks.Cars([], [], Centre, Radius, _ => 5, 0.5, far: true, fences: [fence])!.Vertices.Length);
         Assert.Equal(0, PropBlocks.Cars(parks[..1], [Box(Centre, 400, 9)], Centre, Radius, _ => 5, 0.5, far: false)!.Buildings, "none in a building");
         Assert.Equal(0, PropBlocks.Cars(parks[..1], [], Centre, Radius, _ => 5, 0.5, far: false, photo: _ => (120, 120, 121))!.Buildings, "none where the photo shows bare ground");
     }

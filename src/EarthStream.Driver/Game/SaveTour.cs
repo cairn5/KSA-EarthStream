@@ -9,6 +9,9 @@ namespace EarthStream.Driver.Game;
 /// Loads saves one after another in one game and logs how every craft at rest on the body stands on the ground: at once
 /// after the load and when its time is up. Runs instead of the scenario when EARTHSTREAM_SAVE_TOUR is set, for example
 /// "load yrm 20;look 28.608 -80.604 3000 90;load boostback 15;move 28.6 -80.65 20;save tour_real 5;load tour_real 15".
+/// "spawn Gemini7:capsule 28.6 -80.65 500 10" makes a craft, "move" puts it on the ground as the game does. "look lat lon alt
+/// heading pitch s" holds the camera there (altitude over the ground it first finds) until "free s"; "shot s" takes a picture;
+/// "mod offline:true s" is a command to EarthStream; "morning lat lon s" warps on to nine in the morning there.
 /// </summary>
 internal sealed class SaveTour(string script, KsaGameHost host)
 {
@@ -20,6 +23,7 @@ internal sealed class SaveTour(string script, KsaGameHost host)
     private double _since;
     private double _until;
     private bool _checked;
+    private (Pose Pose, double Altitude)? _look;
     private double _first = double.NaN;
 
     public bool IsDone { get; private set; }
@@ -33,6 +37,8 @@ internal sealed class SaveTour(string script, KsaGameHost host)
             _first = now;
             _until = now + BootSeconds;
         }
+        if (_look is { } look)
+            host.ApplyPose(BodyId, look.Pose, look.Altitude, first: false, moveVehicle: false);
         if (_next > 0 && !_checked && now > _since + 1)
         {
             _checked = true;
@@ -56,6 +62,24 @@ internal sealed class SaveTour(string script, KsaGameHost host)
         {
             case "load": host.LoadSave(step[1].Replace('~', ' ')); break;   // ~ for a space in the name
             case "save": UncompressedSave.Make(step[1]); break;
+            case "look" when step.Length > 5:
+                var pose = new Pose("tour", N(1), N(2), N(3), N(4), N(5), AltitudeReference.Terrain);
+                _look = (pose, host.ResolveAltitude(BodyId, pose).DatumAltitudeM);
+                host.ApplyPose(BodyId, pose, _look.Value.Altitude, first: true, moveVehicle: false);
+                break;
+            case "free": _look = null; host.FollowVehicle(); break;
+            case "spawn":
+                string[] craft = step[1].Split(':');
+                KsaGameHost.Write(DriverLogLevel.Info, "tour: " + host.SpawnVehicle(BodyId, new FlightStart(N(2), N(3), N(4), 0, 0, 0),
+                    new SpawnCandidate(craft[0], craft.Length > 1 ? SpawnTrim.Capsule : SpawnTrim.Full)).Detail);
+                break;
+            case "shot": host.RequestScreenshot(PoseMath.ScreenshotCommand(1, PoseMath.BuildScreenshotFlags("", 8))); break;
+            case "morning": // nine o'clock by the sun, before any craft is made
+            case "night": // ten in the evening
+                double hour = SunMath.HourAngleRad(host.GetSunGeometry(BodyId, N(1), N(2))!.Value) / Math.Tau;
+                host.WarpForward(((((step[0] == "night" ? 0.417 : -0.125) - hour) % 1 + 1) % 1) * 86400);
+                break;
+            case "mod": KsaGameHost.Write(DriverLogLevel.Info, $"tour: {host.EarthStreamCommand(step[1])}"); break;
             case "look": new CameraPose(N(1), N(2), N(3), 0, -80).Apply(Body(), freeCamera: true); break;
             case "move": Program.ControlledVehicle?.TeleportToLocation(Body(), N(1), N(2)); break;
             default: throw new FormatException($"unknown tour step '{step[0]}'");

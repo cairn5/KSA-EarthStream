@@ -117,7 +117,7 @@ The optional `sun` block warps time forward until the sun reaches that elevation
 
 Design 10: Sentinel-2 (and aerials where published) fetched and baked as the camera needs them.
 Deploy with the imagery on (`onDemand = true` is the default; it needs the network the first time,
-after that the cache at `<dataRoot>\cache`):
+after that the isolated test cache selected by deploy-test.ps1):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\deploy-test.ps1 -ModDir .\mod, .\driver-mod -SafeMode false
@@ -201,7 +201,7 @@ second turns on-demand imagery off for that session (it logs "cache folder in us
 & dotnet run --project tools\EarthStream.Prefetch -- delete --group aerials      # worldcover | aerials | all
 ```
 
-- Cache folder: `--cache-root <dir>`, else `cacheRoot` from `--mod-toml <file>` (empty = `<dataRoot>\cache`), else `D:\KSAData\cache`.
+- Cache folder priority is `--cache-root <dir>`, then `cacheRoot` in the selected mod configuration (including its sibling `mod.local.toml` when loading `mod.toml`), then `%LOCALAPPDATA%\EarthStream\cache`. A relative configuration path starts in the mod folder.
   `--mod-toml` also supplies `cacheMaxGB`, `blockCacheMaxGB`, `fetchConcurrency` and `bakeThreads`; `--cache-max-gb` and `--threads` override them.
 - Layers: `s2` (Sentinel-2, L5..L12, the default) and `aerial` (NOAA/NAIP, L11..L18, up to L16 unless `--max-level` is given). `--min-level` defaults to 5.
 - Order: coarse level first, nearest the centre (or earliest along the route) first within a level. Pages already cached are skipped.

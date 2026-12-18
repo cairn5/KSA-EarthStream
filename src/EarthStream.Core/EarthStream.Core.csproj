@@ -11,6 +11,7 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Heights/CapeNavd88.bin.gz" LogicalName="CapeNavd88" WithCulture="false" />
+    <EmbeddedResource Include="Heights/CapeDrawn.bin.gz" LogicalName="CapeDrawn" WithCulture="false" />
     <InternalsVisibleTo Include="EarthStream.Core.Tests" />
   </ItemGroup>
 </Project>

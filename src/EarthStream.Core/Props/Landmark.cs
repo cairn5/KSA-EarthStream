@@ -2,12 +2,12 @@ using EarthStream.Core.Buildings;
 
 namespace EarthStream.Core.Props;
 
-public enum LandmarkKind { Pylon, PowerPole, WindTurbine, LatticeMast, Monopole, LightningTower, LightMast, WaterTower }
+public enum LandmarkKind { Pylon, PowerPole, WindTurbine, LatticeMast, Monopole, LightningTower, LightMast, WaterTower, Floodlight }
 
 /// <summary>A mapped tall thing that is not a building.</summary>
 /// <param name="HeightM">To its top; of a wind turbine, its hub.</param>
 /// <param name="WidthM">Rotor diameter of a wind turbine, tank diameter of a water tower; else 0.</param>
-/// <param name="Heading">Radians anticlockwise from east: the way a power line runs, or a rotor faces.</param>
+/// <param name="Heading">Radians anticlockwise from east: the way a power line runs, or a rotor or floodlight faces.</param>
 public readonly record struct Landmark(LandmarkKind Kind, LatLon At, double HeightM, double WidthM, double Heading, uint Seed)
 {
     /// <summary>From the ground to the highest point.</summary>
@@ -151,15 +151,91 @@ public static class LandmarkMesh
                 mesh.Beam(At(-sunk, 0, 0), At(h, 0, 0), 0.6, 0.35, Steel, far ? 3 : 6);
                 mesh.Tube(At(h - 0.9, 0, 0), At(h + 0.3, 0, 0), At(0, 1.9, 0) - At(0, 0, 0), At(0, 0, 1.9) - At(0, 0, 0), At(0, 1.9, 0) - At(0, 0, 0), At(0, 0, 1.9) - At(0, 0, 0), Dark, 4);
                 break;
+            case LandmarkKind.Floodlight:
+            {
+                // Two rows of lamps on a frame, facing the pad and tilted up a little.
+                mesh.Beam(At(-sunk, 0, 0), At(h, 0, 0), 0.9, 0.5, Steel, far ? 4 : 10);
+                foreach (double up in new[] { h - 1.6, h - 0.1 })
+                {
+                    mesh.Beam(At(up, 0.2, -2.6), At(up, 0.2, 2.6), 0.2, 0.2, Steel, 4);
+                    for (int i = 0; i < 4; i++)
+                    {
+                        double side = -2.1 + 1.4 * i;
+                        Vec3d deep = At(0.08, 0.5, 0) - At(0, 0, 0), wide = At(0, 0, 0.55) - At(0, 0, 0), tall = Vec3d.Cross(deep.Normalized(), wide.Normalized()) * 0.5;
+                        Vec3d back = At(up, 0.3, side), front = back + deep;
+                        mesh.Tube(back, front, wide, tall, wide, tall, Steel, 4);
+                        mesh.Face(front - wide - tall, front + wide - tall, front + wide + tall, front - wide + tall, White);
+                    }
+                }
+                break;
+            }
             case LandmarkKind.WaterTower:
             {
+                if (h >= 60)
+                {
+                    LaunchPadTower();
+                    break;
+                }
                 double r = l.WidthM / 2, tank = Math.Min(1.5 * r, 0.45 * h), low = h - tank, stem = Math.Max(1.2, 0.22 * r);
-                mesh.Round(foot, [(stem * 1.5, -sunk), (stem, 0.12 * h), (stem, low), (0.8 * r, low + 0.22 * tank), (r, low + 0.45 * tank), (0.97 * r, low + 0.65 * tank),
-                    (0.62 * r, low + 0.9 * tank), (0, h)], White, far ? 7 : 14);
+                // A flared foot and a stem, then the tank: an egg on its side, in even steps round it.
+                var outline = new List<(double, double)> { (stem * 1.8, -sunk), (stem * 1.3, 0.06 * h), (stem, 0.15 * h), (stem, low), (stem, low) };
+                int steps = far ? 6 : 14;
+                double start = Math.Asin(Math.Min(0.95, stem / r));
+                for (int i = 0; i <= steps; i++)
+                {
+                    double a = start + (Math.PI - start) * i / steps;
+                    outline.Add((i == steps ? 0 : r * Math.Sin(a), h - tank / 2 - Math.Cos(a) * tank / 2));
+                }
+                mesh.Smooth(foot, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(outline), White, far ? 14 : 36);
                 break;
             }
         }
         if (l.Kind != LandmarkKind.WindTurbine && h >= CityMesh.BeaconFromM) mesh.Beacon(At(h, 0, 0), far ? FarBeaconM : BeaconM);
+
+        // The sound suppression tank of a Shuttle or Moon pad, as the aerials show LC-39A's: a ball of 1,100 cubic metres on six
+        // braced legs that spread to twice its width, with the pipe in the middle.
+        void LaunchPadTower()
+        {
+            double r = 0.085 * h, middle = h - r, spread = 0.165 * h, neck = 0.8 * r, joint = middle - 0.5 * r;
+            var ball = new (double, double)[far ? 10 : 25];
+            for (int i = 0; i < ball.Length; i++)
+            {
+                double a = Math.PI * i / (ball.Length - 1);
+                ball[i] = (i == 0 || i == ball.Length - 1 ? 0 : r * Math.Sin(a), middle - r * Math.Cos(a));
+            }
+            mesh.Smooth(foot, ball, White, far ? 18 : 48);
+            mesh.Smooth(foot, [(1.2, -sunk), (1.2, middle - 0.97 * r)], White, far ? 6 : 20);
+            double leg = far ? 1.3 : 0.9;
+            for (int i = 0; i < 6; i++) mesh.Beam(Leg(i, -sunk), Leg(i, joint), leg, leg, White, far ? 4 : 10);
+            if (far) return;
+            const int floors = 5;
+            for (int floor = 0; floor < floors; floor++)
+            {
+                double low = joint * floor / floors, high = joint * (floor + 1) / floors;
+                for (int i = 0; i < 6; i++)
+                {
+                    mesh.Beam(Leg(i, high), Leg(i + 1, high), 0.45, 0.45, White, 6);
+                    mesh.Beam(Leg(i, low), Leg(i + 1, high), 0.16, 0.16, White, 4);
+                    mesh.Beam(Leg(i + 1, low), Leg(i, high), 0.16, 0.16, White, 4);
+                }
+            }
+            // The walkway round the ball, and its railing.
+            for (int i = 0; i < 36; i++)
+            {
+                mesh.Face(Rim(i, r, 0), Rim(i, r + 1.1, 0), Rim(i + 1, r + 1.1, 0), Rim(i + 1, r, 0), Steel);
+                mesh.Face(Rim(i, r, -0.15), Rim(i + 1, r, -0.15), Rim(i + 1, r + 1.1, -0.15), Rim(i, r + 1.1, -0.15), Steel);
+                mesh.Beam(Rim(i, r + 1.1, 1.1), Rim(i + 1, r + 1.1, 1.1), 0.08, 0.08, White);
+                mesh.Beam(Rim(i, r + 1.1, 0), Rim(i, r + 1.1, 1.1), 0.08, 0.08, White);
+            }
+
+            Vec3d Leg(int i, double up)
+            {
+                double at = spread + (neck - spread) * Math.Max(0, up) / joint, a = i * Math.PI / 3;
+                return At(up, at * Math.Cos(a), at * Math.Sin(a));
+            }
+
+            Vec3d Rim(int i, double radius, double up) => At(middle + up, radius * Math.Cos(i * Math.PI / 18), radius * Math.Sin(i * Math.PI / 18));
+        }
 
         // A lattice from afar: its legs are thinner than a pixel there and would break into dashes (seen in the game, 16 Dec), so
         // one solid mast about as wide as they look together.

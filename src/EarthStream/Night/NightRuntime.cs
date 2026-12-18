@@ -170,7 +170,7 @@ internal static class NightRuntime
         if (_statusFrame++ % 30 != 0) return;
         Status = !Enabled ? "off (window)" : string.Create(CultureInfo.InvariantCulture,
             $"{(dark ? "on" : soon ? "ready for dusk" : "day")}, sun {sunDeg:F1} deg, {Levels.Count(l => l.Shown != null)}/{Levels.Length} map levels, "
-            + $"{Levels.Count(l => l.Load != null || l.Copy != null)} loading, {_tiles!.BytesFetched / 1e6:F1} MB fetched; region {_region!.Pages}, towns {_towns!.Pages} and street lamps {_streets!.Pages} page(s); {NearLamps.Lit} real lamps, walls {Shader.PartGlowHook.Status}");
+            + $"{Levels.Count(l => l.Load != null || l.Copy != null)} loading, {_tiles!.BytesFetched / 1e6:F1} MB fetched; region {_region!.Pages}, towns {_towns!.Pages} and street lamps {_streets!.Pages} page(s); {NearLamps.Lit} real lamps, {PadLights.Lit} floodlights, walls {Shader.PartGlowHook.Status}");
     }
 
     private static Vec3d SunDirection(Celestial body)
