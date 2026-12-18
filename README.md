@@ -2,6 +2,8 @@
 
 Real Earth for Kitten Space Agency: aerial photos, real terrain, buildings and night lights, streamed in as you fly.
 
+**Note: this mod can cause high data usage, not recommended on a metered plan**
+
 <table>
 <tr>
 <td><img src="docs/images/lc39a.jpg" alt="LC-39A from the air"></td>
