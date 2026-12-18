@@ -9,7 +9,7 @@ Written 16 Dec 2026. Covers commits `7d37ac5` and `09984a3` on `feature/streamin
 | Lidar file list | `Usgs3dep.cs` (`LidarTiles`), `lidar_tiles.txt.gz`, made by `tools/baker/lidar_catalogue.py` | All 128,306 USGS 1 m files ship with the mod. The National Map's lookup answered 3 of 9 calls. Newest survey first; older ones fill what it leaves open. |
 | Lidar on by default | `onDemandHeights3dep` in `mod.toml` | Levels L11 to L15 over the 30 m ground, under the hand-baked heights. |
 | Buildings and plants wait for the ground | `OnDemandHeights.Settled`, `CityRuntime`, `VegetationRuntime` | Held until the L13 ground has come, 15 s at most. |
-| Launch pads | `PadGround.cs` | Lidar is levelled to the pad at LC-39A (14.1 m) and Vandenberg LC-4 (152.5 m). At a pad it does not know, no lidar. |
+| Launch pads | `PadGround.cs` | The game's own pads stand on level ground, blended back to the real ground over 60 m, in GLO-30 and lidar alike: Vandenberg LC-4 152.5 m, Baikonur Site 1 107 m, Kourou ELA-4 8 m, Mahia LC-1A 92.5 m. LC-39A keeps its survey and Starbase its baked ground. At a pad it does not know, no lidar. |
 | Partial redraw of ground windows | `ClipmapComposer`, `ClipmapWindows.Touches`, `HeightRuntime.PagesChanged` | New pages redraw only what they touch: 18.0 s of composer time against 37.5 s on the same flight. |
 | Mesh flicker | `MeshHold.cs`, `MeshHoldPatch.cs` | See below. |
 | Fades | `PartGlowPatch`, `ClutterFadePatch`, `FadeSlots`, `BuildingShadowPatch` and `BuildingShadowHook` | See below. |

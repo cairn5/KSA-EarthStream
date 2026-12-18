@@ -6,15 +6,21 @@ public readonly record struct PadGround(Vec3d Dir, double RadiusM, double? Level
     /// <summary>Beyond the footprint: level for this far, then back to the real ground over <see cref="BlendM"/>.</summary>
     public const double MarginM = 4, BlendM = 60;
 
-    // Only prefab pads need levelling. LC-39A uses the bare-earth survey.
-    private static readonly (double Lat, double Lon, double LevelM)[] Known =
+    // The game's own pads, on the stock prefab. The game puts a pad at the ground height under its middle, so on a slope one side
+    // floats and the other is buried: the ground under it is made level instead. LC-39A has the bare-earth survey and Starbase
+    // its own baked ground, so they are not here. Levels are KSA metres (EGM2008 + 0, as GLO-30): the median of GLO-30 over
+    // the footprint and its margin, to the half metre, so the least ground moves; Vandenberg's is from the 1 m lidar.
+    internal static readonly (string Name, double Lat, double Lon, double LevelM)[] Known =
     [
-        (34.632054, -120.610651, 152.5), // Vandenberg LC-4
+        ("VSFB LC-4", 34.632054, -120.610651, 152.5),     // lidar; GLO-30 median 151.0, middle 151.4
+        ("Baikonur Site 1", 45.920278, 63.342222, 107.0),  // GLO-30 median 106.8; the flame pit (77.6) is filled, the rim (117.5) cut
+        ("GSC ELA-4", 5.264710, -52.792203, 8.0),          // GLO-30 median 8.1, 2.9 to 17.7
+        ("Mahia LC-1A", -39.261576, 177.865153, 92.5),    // GLO-30 median 92.6 on the ridge, 52.6 to 98.0
     ];
 
     public static PadGround At(Vec3d dir, double radiusM)
     {
-        foreach (var (lat, lon, level) in Known)
+        foreach (var (_, lat, lon, level) in Known)
             if (Vec3d.AngleBetween(CubeMap.LatLonToDirection(lat, lon), dir) * CubeMap.EarthRadiusMeters < 30) return new(dir, radiusM, level);
         return new(dir, radiusM, null);
     }
@@ -22,17 +28,18 @@ public readonly record struct PadGround(Vec3d Dir, double RadiusM, double? Level
     public static readonly Vec3d CapeDirection = CubeMap.LatLonToDirection(28.60829876577433, -80.60412690984597);
 
     /// <summary>
-    /// Levels a lidar page under the pads, so that a pad is neither buried nor in the air. Where the level is not known the page says nothing
-    /// there (coverage 0): the pad stays on the 30 m ground. The same for every page and level, so nothing moves as finer ones come.
+    /// Levels a page under the pads, so that a pad is neither buried nor in the air. Where the level is not known a lidar page says nothing
+    /// there (coverage 0): the pad stays on the 30 m ground. The base ground (<paramref name="levelledOnly"/>) is left as it is there.
+    /// The same for every page, level and layer, so nothing moves as finer ones come.
     /// </summary>
-    public static void Apply(IReadOnlyList<PadGround> pads, PageKey key, byte[] rgba)
+    public static void Apply(IReadOnlyList<PadGround> pads, PageKey key, byte[] rgba, bool levelledOnly = false)
     {
         const double R = CubeMap.EarthRadiusMeters;
         double n = key.PagesPerEdge, page = 1 / n;
         var centre = CubeMap.FaceUvToDirection(key.Face, (key.X + 0.5) * page, (key.Y + 0.5) * page);
         foreach (PadGround pad in pads)
         {
-            if ((pad.Dir - CapeDirection).Length * R < 30) continue;
+            if ((pad.Dir - CapeDirection).Length * R < 30 || (levelledOnly && pad.LevelM == null)) continue;
             double flat = pad.RadiusM + MarginM;
             // A page is at most 2 R / n across; its gutters reach a little farther.
             if (Vec3d.AngleBetween(centre, pad.Dir) * R > flat + BlendM + 1.6 * R / n) continue;
