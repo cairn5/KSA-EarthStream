@@ -1,13 +1,15 @@
 name: CI
 
-# Checks only. The release zip is packed on Oliver's PC with tools/release/pack_release.ps1, because the launch
-# sites' ground plates and building sets live in the data root (D:\KSAData), not in git. So CI builds no package.
+# Tests, and the full mod release zip: the mod built here plus the launch sites' baked data, which is too big for git
+# and comes from the pre-release that tools/release/sitedata.json pins (tools/release/publish_sitedata.ps1 makes it).
+# nightly.yml runs these same jobs and publishes the zip.
 
 on:
   pull_request:
   push:
     branches: [main]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -50,9 +52,10 @@ jobs:
       - name: Driver
         run: dotnet test -c Release src/EarthStream.Driver/Tests
 
-  # The mod and its tools compiled against the game: a check that every hook still binds by name.
+  # The mod and its tools compiled against the game (a check that every hook still binds by name), then packed with
+  # the launch sites into the release zip.
   mod:
-    name: mod build
+    name: mod release build
     # Fork pull requests get no secrets, so they cannot fetch the KSA reference assemblies.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: windows-latest
@@ -92,7 +95,7 @@ jobs:
           -Destination '${{ runner.temp }}/ksa-refs'
 
       # The mod, the test driver and the checking tools. Compiled only: they run inside the game, or
-      # need its native libraries and content.
+      # need its native libraries and content. The mod's build copies its DLLs into mod/.
       - name: Build
         if: env.HAS_REFS_KEY == 'true'
         shell: pwsh
@@ -103,6 +106,32 @@ jobs:
             dotnet build $project -c Release -p:DeployToMods=false "-p:KsaDir=${{ runner.temp }}/ksa-refs"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
+
+      - name: Fetch the launch-site data
+        if: env.HAS_REFS_KEY == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./build/ci/fetch-sitedata.ps1 -Destination '${{ runner.temp }}/sitedata'
+
+      # The same packer as a local release: mod/ as built, and the sites from the data above.
+      - name: Pack the release zip
+        if: env.HAS_REFS_KEY == 'true'
+        shell: pwsh
+        run: >-
+          ./tools/release/pack_release.ps1
+          -DataRoot '${{ runner.temp }}/sitedata'
+          -OutDir dist
+          -Name EarthStream.zip
+
+      - name: Upload mod package
+        if: env.HAS_REFS_KEY == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: EarthStream
+          path: dist/EarthStream.zip
+          if-no-files-found: error
+          retention-days: 7
 
   python:
     name: python tools
