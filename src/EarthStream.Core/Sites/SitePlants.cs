@@ -16,15 +16,14 @@ public static class SitePlants
     public const byte Grow = 255;
 
     /// <summary>Every plant mask under the data root. One that cannot be read is reported and left out.</summary>
-    public static IReadOnlyList<ClutterMask> Find(string dataRoot, Action<string>? warn = null)
+    public static IReadOnlyList<ClutterMask> Find(string dataRoot, Action<string>? warn = null) => Find([dataRoot], warn);
+
+    /// <summary>Every plant mask under the roots, earlier roots first (<see cref="ModPaths.SiteRoots"/>).</summary>
+    public static IReadOnlyList<ClutterMask> Find(IEnumerable<string> roots, Action<string>? warn = null)
     {
         var masks = new List<ClutterMask>();
-        string root = SitePlate.Root(dataRoot);
-        if (!Directory.Exists(root)) return masks;
-        foreach (string folder in Directory.EnumerateDirectories(root).Order(StringComparer.OrdinalIgnoreCase))
+        foreach (string path in ModPaths.SiteFiles(roots, SitePlate.PlantsFileName))
         {
-            string path = Path.Combine(folder, SitePlate.PlantsFileName);
-            if (!File.Exists(path)) continue;
             try
             {
                 masks.Add(ClutterMask.Read(path));

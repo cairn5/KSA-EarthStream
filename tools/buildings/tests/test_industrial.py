@@ -13,6 +13,7 @@ from esbuildings.geo import TangentFrame
 from esbuildings.meshbuilder import MeshBuilder
 from esbuildings.osm import OsmExtract
 from esbuildings.validate import validate_mesh
+from esbuildings.paths import DATA
 
 
 @pytest.mark.parametrize("shape, length, width, height", [
@@ -92,7 +93,7 @@ def test_pipe_mesh():
 
 
 def test_cape_pack():
-    path = Path("D:/KSAData/buildings/lc39a/manifest.json")
+    path = DATA / "buildings/lc39a/manifest.json"
     if not path.exists():
         pytest.skip("LC-39A is not baked locally")
     manifest = json.loads(path.read_text(encoding="utf-8"))

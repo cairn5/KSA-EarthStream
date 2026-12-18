@@ -23,25 +23,33 @@ Real Earth for Kitten Space Agency: aerial photos, real terrain, buildings and n
 - Night lights from NASA's map, with street lamps and lit windows close up.
 - Finished launch sites at LC-39A and Starbase, with working floodlights.
 - Predicts where your vehicle is heading and fetches that ground first.
-- On-disk cache with a size limit.
+- On-disk cache with a size limit that never throws away the whole Earth's coarse imagery.
 
 ## Requirements
 
 - Kitten Space Agency v2026.12.7.6067 (the version it is tested on; other versions log a warning and fall back to stock where a hook does not fit).
 - StarMap mod loader. Harmony is built in (Lib.Harmony 2.4.2), so there is nothing else to install.
 - A network connection for the first visit to any place.
-- About 20 GB of disk for the cache by default.
+- Up to 30 GB of disk for the cache by default.
 
 ## Install
 
 Put the `EarthStream` folder (the contents of `mod/`) in the game's `mods` folder, next to your other StarMap mods, and start the game. The window opens with Ctrl+Shift+E.
 
+The first time you fly somewhere you will see the game's own ground at first: the imagery is downloaded and baked as you fly, and appears over the next seconds to minutes. Once it is in the cache it is there at once, also offline.
+
+To update, copy the new files over the old `EarthStream` folder. Deleting the folder deletes the cache too.
+
+## Where things live
+
+Everything stays in the mod's own folder (`mods\EarthStream` of the game profile): the settings, the launch sites (`Sites`) and the cache (`cache`). The cache takes at most 30 GB by default (a slider in the on-demand window changes it); least recently used pages go first, except the whole Earth's coarse imagery (about 6 GB), which is kept for good.
+
 ## Settings
 
-Everything is in `mod/mod.toml`, one commented line per key. The two you are most likely to want:
+Everything is in `mod.toml`, one commented line per key. Put your own changes in a `mod.local.toml` beside it (an `[EarthStream]` table with the keys you change): it wins over `mod.toml`, and an update does not overwrite it. The ones you are most likely to want:
 
-- `cacheMaxGB` (default 20): disk the baked pages may take. Least recently used pages go first.
-- `cacheRoot`: where the cache lives (default `<dataRoot>\cache`). `fetchOffline = true` uses only what is already cached.
+- `cacheMaxGB` (default 30): disk the baked pages may take.
+- `cacheRoot`: where the cache lives (default the mod folder's `cache`). Several game profiles can share one cache by setting the same folder, but only one game can use a cache folder at a time. `fetchOffline = true` uses only what is already cached.
 
 If a game update breaks something, `safeMode = true` loads only the shader swap and no streaming.
 

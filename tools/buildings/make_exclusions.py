@@ -5,7 +5,7 @@ launch-site, pad-asset and vehicle files for what stands there and where, and th
 extract to resolve which OSM objects fall inside. Run it again when KSAStarship's site
 layout changes; the committed exclusions.json is what the generator uses.
 
-    python make_exclusions.py [--osm ...] [--starship C:/Users/Oliver/Code/KSAStarship]
+    python make_exclusions.py [--osm ...] [--starship <KSAStarship checkout>]
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ import argparse
 import itertools
 import json
 import math
+import os
 import re
 import sys
 import xml.etree.ElementTree as ET
@@ -25,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from esbuildings.exclusions import ExclusionList, is_display_vehicle  # noqa: E402
 from esbuildings.geo import TangentFrame  # noqa: E402
 from esbuildings.osm import OsmExtract  # noqa: E402
+from esbuildings.paths import DATA  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 LANDMARK = "Starbase OLM A"
@@ -107,8 +109,9 @@ def rect_ll(frame: TangentFrame, e0, e1, n0, n1):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--osm", type=Path, default=Path(r"D:\KSAData\raw\osm\starbase_osm_map_20261212.json"))
-    ap.add_argument("--starship", type=Path, default=Path(r"C:\Users\Oliver\Code\KSAStarship"))
+    ap.add_argument("--osm", type=Path, default=DATA / "raw/osm/starbase_osm_map_20261212.json")
+    ap.add_argument("--starship", type=Path, default=Path(os.environ.get("KSA_STARSHIP") or Path.home() / "Code" / "KSAStarship"),
+                    help="the KSAStarship checkout (KSA_STARSHIP, default ~/Code/KSAStarship)")
     ap.add_argument("--game", type=Path, default=Path(r"C:\Program Files\Ahwoo\Games\Kitten Space Agency"))
     ap.add_argument("--out", type=Path, default=HERE / "exclusions.json")
     ap.add_argument("--tank-farm", choices=["on", "off"], default="on",

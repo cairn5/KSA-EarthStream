@@ -148,11 +148,17 @@ internal sealed class BuildingRuntime
         }
 
         var sites = new List<BuildingRuntime>();
-        foreach (string dir in config.AdditionalBuildingSets.Select(path => Path.Combine(config.DataRoot, path))
-                     .Prepend(config.BuildingsSetPath).Distinct(StringComparer.OrdinalIgnoreCase))
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach ((string set, string? found, IReadOnlyList<string> tried) in config.BuildingSetFolders())
         {
+            if (found == null)
+            {
+                Log.Warning($"Buildings: set '{set}' left out: no manifest.json in {string.Join(" or ", tried)}.");
+                continue;
+            }
+            string dir = found;
+            if (!seen.Add(dir)) continue;
             string manifest = Path.Combine(dir, "manifest.json");
-            if (!File.Exists(manifest)) continue;
             if (config.SitePhotoCleanup && config.BuildingsMaterials && Directory.Exists(Path.Combine(dir, "prepared")))
             {
                 try

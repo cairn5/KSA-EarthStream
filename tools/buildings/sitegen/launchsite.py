@@ -1,6 +1,7 @@
 """One launch site of the ground bake: its settings file, frame, photos and map, all on one grid of metres, north up."""
 import hashlib
 import json
+import os
 from pathlib import Path
 from urllib.request import urlopen
 
@@ -13,7 +14,7 @@ from rasterio.warp import Resampling, reproject
 from shapely.geometry import LineString, Polygon
 from shapely.ops import unary_union
 
-ROOT = Path('D:/KSAData')
+ROOT = Path(os.environ.get('EARTHSTREAM_DATA') or 'D:/KSAData')   # the data root; the game reads <root>/sitegen
 SITES = Path(__file__).with_name('sites')
 RADIUS = 6371000.0
 SERVICE = 'https://planetarycomputer.microsoft.com/api/data/v1/item/bbox/'

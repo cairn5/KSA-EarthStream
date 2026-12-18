@@ -44,6 +44,7 @@ from esbuildings.geo import EARTH_RADIUS_M, TangentFrame  # noqa: E402
 from esbuildings.glb import read_glb_meshes, write_glb_meshes  # noqa: E402
 from esbuildings.tiles import LOD0, LOD1, build_tile  # noqa: E402
 from esbuildings.validate import validate_mesh  # noqa: E402
+from esbuildings.paths import DATA  # noqa: E402
 from esroofs.geo import Tangent, UtmToTile, utm_to_lonlat  # noqa: E402
 from esroofs.mesh import Soup, trim_mesh  # noqa: E402
 
@@ -215,8 +216,8 @@ def build_one(key: str, choice: M.Choice, spec: BuildingSpec | None, meta: dict 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     bb.add_input_args(ap)
-    ap.add_argument("--lod2", type=Path, default=Path(r"D:\KSAData\buildings\starbase_lod2"))
-    ap.add_argument("--out", type=Path, default=Path(r"D:\KSAData\buildings\starbase_merged2"))
+    ap.add_argument("--lod2", type=Path, default=DATA / "buildings/starbase_lod2")
+    ap.add_argument("--out", type=Path, default=DATA / "buildings/starbase_merged2")
     ap.add_argument("--plinth", type=float, default=M.PLINTH_M, help="foundation depth below each building's ground")
     ap.add_argument("--no-materials", action="store_true",
                     help="skip texture_buildings.py (the set then draws with the plain M7a material)")

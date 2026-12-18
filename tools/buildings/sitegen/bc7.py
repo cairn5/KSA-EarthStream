@@ -36,9 +36,22 @@ def ends(p):
     return found
 
 
-def encode(image, chunk=1 << 17):
-    """16 bytes a block."""
+def encode(image, chunk=1 << 17, keep=None, fill=None):
+    """16 bytes a block. Where `keep` (one flag a block, by rows) is False the block is `fill` (16 bytes) instead,
+    and is not encoded. Every block is encoded on its own, so a kept block is the same either way."""
     source = blocks(image)
+    if keep is None:
+        return _encode(source, chunk)
+    keep = np.asarray(keep, bool).ravel()
+    if keep.shape != (len(source),) or len(fill) != 16:
+        raise ValueError('Expected a flag a block and a 16-byte fill')
+    out = np.tile(np.frombuffer(fill, np.uint8), (len(source), 1))
+    if keep.any():
+        out[keep] = np.frombuffer(_encode(source[keep], chunk), np.uint8).reshape(-1, 16)
+    return out.tobytes()
+
+
+def _encode(source, chunk):
     out = []
     for i in range(0, len(source), chunk):
         p = source[i:i+chunk].astype(np.float32)

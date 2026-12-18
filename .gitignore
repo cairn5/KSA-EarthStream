@@ -23,3 +23,5 @@ tools/pointcloud/__pycache__/
 *.esmk
 # the biome plants: small, made by tools/biomes, shipped with the mod
 !mod/Textures/Biomes/*.ktx2
+# a player's own settings beside mod.toml: never committed or shipped
+mod/mod.local.toml

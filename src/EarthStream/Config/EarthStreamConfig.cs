@@ -1,3 +1,4 @@
+using EarthStream.Core;
 using EarthStream.Core.Clutter;
 using EarthStream.Params;
 using EarthStream.Shader;
@@ -7,20 +8,36 @@ using Tomlet.Models;
 namespace EarthStream.Config;
 
 /// <summary>
-/// Settings from the [EarthStream] table of the mod's mod.toml. Every key is optional; a missing or malformed key
-/// keeps its default and is reported, so a typo never stops the mod from loading.
+/// Settings from the [EarthStream] table of the mod's mod.toml, with the player's own mod.local.toml beside it laid over
+/// (same keys; never shipped, so an update keeps it). Every key is optional; a missing or malformed key keeps its default
+/// and is reported, so a typo never stops the mod from loading.
+/// <para>Paths: everything lives next to the mod by default (<see cref="ModPaths"/>). <see cref="ModDir"/> is the folder
+/// holding mod.toml; relative paths are taken from there, never from the process's working directory.</para>
 /// </summary>
 public sealed record EarthStreamConfig
 {
     public const string TableName = "EarthStream";
 
-    /// <summary>Root of the generated data (pyramid\, buildings\ ...).</summary>
-    public string DataRoot { get; init; } = @"D:\KSAData";
+    /// <summary>The mod's own folder (mod.toml, EarthStream.dll); set by the loader. Empty in tools and tests.</summary>
+    public string ModDir { get; init; } = "";
 
-    /// <summary>Folder holding one sub-folder per layer (format.md §3); empty = DataRoot\pyramid.</summary>
+    /// <summary>Root of the generated data (pyramid\, sitegen\, buildings\ ...) as written: empty = the mod folder, relative = under it.</summary>
+    public string DataRoot { get; init; } = "";
+
+    /// <summary><see cref="DataRoot"/> as a full path.</summary>
+    public string DataRootPath => ModPaths.DataRoot(ModDir, DataRoot);
+
+    /// <summary>Folder holding one sub-folder per layer (format.md §3); empty = DataRoot\pyramid. None there = on-demand imagery only.</summary>
     public string Pyramid { get; init; } = "";
 
-    public string PyramidPath => string.IsNullOrWhiteSpace(Pyramid) ? Path.Combine(DataRoot, "pyramid") : Pyramid;
+    public string PyramidPath => DataPath(Pyramid, "pyramid");
+
+    /// <summary>Empty = the data root's <paramref name="name"/>; relative = under the data root; rooted = as written.</summary>
+    private string DataPath(string path, string name) =>
+        string.IsNullOrWhiteSpace(path) ? Path.Combine(DataRootPath, name) : ModPaths.Under(DataRootPath, path.Trim());
+
+    /// <summary>Where launch-site data (sitegen\, buildings\) is looked for, in order: the mod's Sites folder, then the data root.</summary>
+    public IReadOnlyList<string> SiteRoots => ModPaths.SiteRoots(ModDir, DataRootPath);
 
     /// <summary>Master switch for the virtual texture (needs the "vt" shader variant).</summary>
     public bool Streaming { get; init; } = true;
@@ -116,13 +133,26 @@ public sealed record EarthStreamConfig
     /// </summary>
     public bool Buildings { get; init; }
 
-    /// <summary>Building set folder (manifest.json + tiles\), relative to <see cref="DataRoot"/> unless rooted.</summary>
-    public string BuildingsSet { get; init; } = @"buildings\starbase_merged2";
+    /// <summary>
+    /// Building set (manifest.json + tiles\): the name of a set under <c>buildings\</c> of the <see cref="SiteRoots"/> (the
+    /// mod's Sites first), or a rooted folder.
+    /// </summary>
+    public string BuildingsSet { get; init; } = "starbase_merged2";
 
     public IReadOnlyList<string> AdditionalBuildingSets { get; init; } = [];
     public bool SitePhotoCleanup { get; init; } = true;
 
-    public string BuildingsSetPath => Path.IsPathRooted(BuildingsSet) ? BuildingsSet : Path.Combine(DataRoot, BuildingsSet);
+    /// <summary>The folder of <see cref="BuildingsSet"/>: the first with a manifest, else the first looked at.</summary>
+    public string BuildingsSetPath =>
+        ModPaths.FindBuildingSet(SiteRoots, BuildingsSet, out IReadOnlyList<string> tried) ?? tried.FirstOrDefault() ?? BuildingsSet;
+
+    /// <summary>
+    /// <see cref="BuildingsSet"/> then <see cref="AdditionalBuildingSets"/>, each found as <see cref="ModPaths.FindBuildingSet"/>
+    /// finds it: its folder, or null with the folders looked at.
+    /// </summary>
+    public IReadOnlyList<(string Set, string? Folder, IReadOnlyList<string> Tried)> BuildingSetFolders() =>
+        AdditionalBuildingSets.Prepend(BuildingsSet).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(s => (s, ModPaths.FindBuildingSet(SiteRoots, s, out IReadOnlyList<string> tried), tried)).ToList();
 
     /// <summary>Which game renderer draws the buildings: PartModel (cascaded shadows) or StaticObjectModel (pad lighting).</summary>
     public BuildingsRenderer BuildingsRenderer { get; init; } = BuildingsRenderer.PartModel;
@@ -188,7 +218,7 @@ public sealed record EarthStreamConfig
     /// </summary>
     public string HeightsPyramid { get; init; } = "";
 
-    public string HeightsPyramidPath => string.IsNullOrWhiteSpace(HeightsPyramid) ? Path.Combine(DataRoot, "pyramid_h1") : HeightsPyramid;
+    public string HeightsPyramidPath => DataPath(HeightsPyramid, "pyramid_h1");
 
     /// <summary>Splice Ocean.frag so the far-ocean shore mask follows the real coast inside coverage (research 09 §5.4).</summary>
     public bool HeightsOceanMask { get; init; } = true;
@@ -311,13 +341,29 @@ public sealed record EarthStreamConfig
     /// </summary>
     public Sentinel2Source S2Source { get; init; } = Sentinel2Source.WorldCover;
 
-    /// <summary>Cache root for baked pages and fetched blocks; empty = DataRoot\cache.</summary>
+    /// <summary>
+    /// Cache root for baked pages and fetched blocks as written: empty = the data root's cache folder (the mod folder's,
+    /// unless dataRoot says otherwise); relative = under the mod folder; rooted = as written (several profiles can share one).
+    /// </summary>
     public string CacheRoot { get; init; } = "";
 
-    public string CacheRootPath => string.IsNullOrWhiteSpace(CacheRoot) ? Path.Combine(DataRoot, "cache") : CacheRoot;
+    public string CacheRootPath => ModPaths.OrDefault(ModDir, CacheRoot, DataRootPath, "cache");
 
     /// <summary>Byte cap of the baked page cache, GB (least recently used pages go first).</summary>
-    public double CacheMaxGB { get; init; } = 20;
+    public double CacheMaxGB { get; init; } = 30;
+
+    /// <summary>
+    /// Cache layers whose pages at this level and coarser are never evicted (counted in the cap, kept even over it): the
+    /// whole Earth's coarse Sentinel-2 (L5..L7, about 6 GB at ~330 m a pixel), so a craft sweeping the globe never fetches
+    /// it twice. mod.toml: cacheKeepLevels = { ondemand_s2 = 7 }; {} = keep nothing.
+    /// </summary>
+    public IReadOnlyDictionary<string, int> CacheKeepLevels { get; init; } = DefaultCacheKeepLevels();
+
+    public static Dictionary<string, int> DefaultCacheKeepLevels() => new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["ondemand_s2"] = 7,
+        ["ondemand_s2ei"] = 7,
+    };
 
     /// <summary>Byte cap of each cache group's fetched-block cache (Sentinel-2, aerials), GB.</summary>
     public double BlockCacheMaxGB { get; init; } = 2;
@@ -435,33 +481,76 @@ public sealed record EarthStreamConfig
         ? this with { Variant = ShaderVariant.DebugOverlays, DebugMode = DebugMode.Checker, Streaming = false, Buildings = false, Predict = false, Heights = false, OnDemand = false }
         : this;
 
+    /// <summary>
+    /// Reads <c>&lt;modDir&gt;\mod.toml</c> and, when there, <c>mod.local.toml</c> beside it, and remembers
+    /// <paramref name="modDir"/> for the paths. No mod.toml = the defaults. <paramref name="localUsed"/>: the override file was read.
+    /// </summary>
+    public static EarthStreamConfig Load(string modDir, List<string> warnings, out bool localUsed)
+    {
+        modDir = Path.GetFullPath(modDir);
+        string tomlPath = Path.Combine(modDir, ModPaths.ConfigFileName), localPath = Path.Combine(modDir, ModPaths.LocalConfigFileName);
+        string? main = ReadText(tomlPath, warnings), local = ReadText(localPath, warnings);
+        localUsed = local != null;
+        EarthStreamConfig config = main != null ? Parse(main, local, warnings) : local != null ? Parse("", local, warnings, mainRequired: false) : new EarthStreamConfig();
+        return config with { ModDir = modDir };
+
+        static string? ReadText(string path, List<string> warnings)
+        {
+            try { return File.Exists(path) ? File.ReadAllText(path) : null; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                warnings.Add($"{Path.GetFileName(path)} could not be read, left out: {ex.Message}");
+                return null;
+            }
+        }
+    }
+
     /// <summary>Parses the [EarthStream] table of a mod.toml text. Problems go to <paramref name="warnings"/>.</summary>
-    public static EarthStreamConfig Parse(string tomlText, List<string> warnings)
+    public static EarthStreamConfig Parse(string tomlText, List<string> warnings) => Parse(tomlText, null, warnings);
+
+    /// <summary>
+    /// Parses mod.toml's [EarthStream] table, then lays the keys of <paramref name="localText"/> (mod.local.toml: an
+    /// [EarthStream] table, or the same keys at the top) over it. A local file that does not parse is reported and left out.
+    /// </summary>
+    public static EarthStreamConfig Parse(string tomlText, string? localText, List<string> warnings, bool mainRequired = true)
     {
         var config = new EarthStreamConfig();
+        if (mainRequired && Table(tomlText, ModPaths.ConfigFileName, warnings, topLevelToo: false) is { } table)
+            config = Apply(config, table, warnings, ModPaths.ConfigFileName);
+        if (localText != null && Table(localText, ModPaths.LocalConfigFileName, warnings, topLevelToo: true) is { } local)
+            config = Apply(config, local, warnings, ModPaths.LocalConfigFileName);
+        return config;
+    }
+
+    private static TomlTable? Table(string text, string file, List<string> warnings, bool topLevelToo)
+    {
         TomlDocument doc;
         try
         {
-            doc = new TomlParser().Parse(tomlText);
+            doc = new TomlParser().Parse(text);
         }
         catch (Exception ex)
         {
-            warnings.Add($"mod.toml does not parse, using defaults: {ex.Message}");
-            return config;
+            warnings.Add(topLevelToo ? $"{file} does not parse, left out: {ex.Message}" : $"{file} does not parse, using defaults: {ex.Message}");
+            return null;
         }
+        if (doc.TryGetValue(TableName, out TomlValue? tableValue) && tableValue is TomlTable table)
+            return table;
+        if (topLevelToo)
+            return doc;
+        warnings.Add($"{file} has no [{TableName}] table, using defaults");
+        return null;
+    }
 
-        if (!doc.TryGetValue(TableName, out TomlValue? tableValue) || tableValue is not TomlTable table)
-        {
-            warnings.Add($"mod.toml has no [{TableName}] table, using defaults");
-            return config;
-        }
-
+    private static EarthStreamConfig Apply(EarthStreamConfig config, TomlTable table, List<string> warnings, string file)
+    {
         foreach ((string key, TomlValue value) in table)
         {
             switch (key)
             {
                 case "dataRoot":
-                    config = config with { DataRoot = ReadString(key, value, config.DataRoot, warnings) };
+                    // Empty is allowed here: it means the mod folder.
+                    config = config with { DataRoot = value is TomlString dr ? dr.Value.Trim() : ReadString(key, value, config.DataRoot, warnings) };
                     break;
                 case "body":
                     config = config with { Body = ReadString(key, value, config.Body, warnings) };
@@ -641,6 +730,9 @@ public sealed record EarthStreamConfig
                     // Empty is allowed here: it means <dataRoot>\cache.
                     config = config with { CacheRoot = value is TomlString cr ? cr.Value.Trim() : ReadString(key, value, config.CacheRoot, warnings) };
                     break;
+                case "cacheKeepLevels":
+                    config = config with { CacheKeepLevels = ReadKeepLevels(key, value, config.CacheKeepLevels, warnings) };
+                    break;
                 case "cacheMaxGB":
                     config = config with { CacheMaxGB = Math.Round(Math.Clamp(ReadFloat(key, value, (float)config.CacheMaxGB, warnings), 0.5f, 4000f), 3) };
                     break;
@@ -778,11 +870,30 @@ public sealed record EarthStreamConfig
                     config = config with { OnDemandHeightsGuardAltitudeM = Math.Round(Math.Clamp(ReadFloat(key, value, (float)config.OnDemandHeightsGuardAltitudeM, warnings), 0f, 100000f), 3) };
                     break;
                 default:
-                    warnings.Add($"unknown key '{key}' in [{TableName}] ignored");
+                    warnings.Add(file == ModPaths.ConfigFileName ? $"unknown key '{key}' in [{TableName}] ignored" : $"unknown key '{key}' in {file} ignored");
                     break;
             }
         }
         return config;
+    }
+
+    /// <summary>{ layer = level, ... }: each layer a cache folder name, each level 0..18. Replaces the defaults ({} = keep nothing).</summary>
+    private static IReadOnlyDictionary<string, int> ReadKeepLevels(string key, TomlValue value, IReadOnlyDictionary<string, int> fallback, List<string> warnings)
+    {
+        if (value is not TomlTable table)
+        {
+            warnings.Add($"'{key}' should be an inline table like {{ ondemand_s2 = 7 }}; keeping the defaults");
+            return fallback;
+        }
+        var result = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach ((string layer, TomlValue v) in table)
+        {
+            if (v is TomlLong l && l.Value is >= 0 and <= 18 && System.Text.RegularExpressions.Regex.IsMatch(layer, "^[A-Za-z0-9_.-]{1,64}$") && !layer.StartsWith('.'))
+                result[layer] = (int)l.Value;
+            else
+                warnings.Add($"'{key}.{layer}' = {v.SerializedValue} is not a level 0..18 of a cache layer; ignored");
+        }
+        return result;
     }
 
     public static DebugMode? ParseDebugMode(string text) => text.Trim().ToLowerInvariant() switch

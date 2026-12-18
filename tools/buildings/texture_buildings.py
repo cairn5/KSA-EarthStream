@@ -40,6 +40,7 @@ from esbuildings import trims as TR  # noqa: E402
 from esbuildings.geo import TangentFrame  # noqa: E402
 from esbuildings.glb import read_glb_meshes, write_glb_meshes  # noqa: E402
 from esbuildings.ktx2 import write_ktx2_rgba8  # noqa: E402
+from esbuildings.paths import DATA  # noqa: E402
 from esbuildings.roofortho import (LeanField, LeanSample, Mosaic, RoofCrop, estimate_lean, luminance,  # noqa: E402
                                    oriented_rect, probe_roof)
 
@@ -126,10 +127,10 @@ def unphotographed(b: dict) -> str | None:
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--set", type=Path, default=Path(r"D:\KSAData\buildings\starbase_merged2"))
-    ap.add_argument("--osm", type=Path, default=Path(r"D:\KSAData\raw\osm\starbase_osm_map_20261212.json"))
-    ap.add_argument("--noaa", type=Path, default=Path(r"D:\KSAData\raw\imagery\noaa_14632"))
-    ap.add_argument("--naip", type=Path, default=Path(r"D:\KSAData\raw\imagery\naip_2024"))
+    ap.add_argument("--set", type=Path, default=DATA / "buildings/starbase_merged2")
+    ap.add_argument("--osm", type=Path, default=DATA / "raw/osm/starbase_osm_map_20261212.json")
+    ap.add_argument("--noaa", type=Path, default=DATA / "raw/imagery/noaa_14632")
+    ap.add_argument("--naip", type=Path, default=DATA / "raw/imagery/naip_2024")
     ap.add_argument("--naip-overrides", type=Path,
                     default=HERE.parent / "baker" / "config" / "naip_override_polygons.json")
     ap.add_argument("--review", type=Path, help="Per-building source decisions from prepare_site.py")

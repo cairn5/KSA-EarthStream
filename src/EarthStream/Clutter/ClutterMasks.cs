@@ -27,10 +27,7 @@ internal static class ClutterMasks
     {
         var found = new List<LoadedMask>();
         if (!Directory.Exists(pyramid))
-        {
-            warnings.Add($"pyramid folder {pyramid} does not exist");
-            return found;
-        }
+            return found; // no local pyramid (the usual case for players): no baked masks, the layer catalog logs it once
         foreach (string dir in Directory.EnumerateDirectories(pyramid).Order(StringComparer.OrdinalIgnoreCase))
         {
             string json = Path.Combine(dir, LayerInfo.FileName);

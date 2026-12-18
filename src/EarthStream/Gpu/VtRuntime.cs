@@ -257,7 +257,7 @@ internal static class VtRuntime
         if (over && _config.Body == "Earth")
         {
             var ccf = new Vec3d(cameraCcf.X, cameraCcf.Y, cameraCcf.Z);
-            _plates ??= Task.Run(() => EarthStream.Core.Sites.SitePlate.Find(_config.DataRoot, m => Log.Warning("Launch site ground left out: " + m)));
+            _plates ??= Task.Run(() => EarthStream.Core.Sites.SitePlate.Find(_config.SiteRoots, m => Log.Warning("Launch site ground left out: " + m)));
             double Distance(EarthStream.Core.Sites.SitePlate p) => (ccf - p.Up * body!.MeanRadius).Length;
             // One plate at a time, the nearest. The one shown stays until another is clearly nearer.
             EarthStream.Core.Sites.SitePlate? nearest = null;

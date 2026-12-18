@@ -3,14 +3,14 @@ using EarthStream.Core.Sites;
 
 namespace EarthStream;
 
-/// <summary>The pads and floodlights of the launch sites under the data root, read once. Any thread.</summary>
+/// <summary>The pads and floodlights of the launch sites (the mod's Sites folder, then the data root), read once. Any thread.</summary>
 internal static class LaunchSites
 {
     private static Lazy<IReadOnlyList<SitePads>> _sites = new(() => []);
 
-    public static void Configure(string dataRoot)
+    public static void Configure(IReadOnlyList<string> siteRoots)
     {
-        _sites = new(() => SitePads.Find(dataRoot, m => Log.Warning("Launch site pads left out: " + m)));
+        _sites = new(() => SitePads.Find(siteRoots, m => Log.Warning("Launch site pads left out: " + m)));
         _pieces = new(() => Pieces(_sites.Value));
     }
 

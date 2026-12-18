@@ -52,15 +52,17 @@ public sealed record SitePlate(string Name, string Path, int Side, double Latitu
     }
 
     /// <summary>Every plate under the data root. One that cannot be read is reported and left out.</summary>
-    public static IReadOnlyList<SitePlate> Find(string dataRoot, Action<string>? warn = null)
+    public static IReadOnlyList<SitePlate> Find(string dataRoot, Action<string>? warn = null) => Find([dataRoot], warn);
+
+    /// <summary>
+    /// Every plate under the roots (<see cref="ModPaths.SiteRoots"/>), a site in an earlier root before the same site in a
+    /// later one. One that cannot be read is reported and left out.
+    /// </summary>
+    public static IReadOnlyList<SitePlate> Find(IEnumerable<string> roots, Action<string>? warn = null)
     {
         var plates = new List<SitePlate>();
-        string root = Root(dataRoot);
-        if (!Directory.Exists(root)) return plates;
-        foreach (string folder in Directory.EnumerateDirectories(root).Order(StringComparer.OrdinalIgnoreCase))
+        foreach (string path in ModPaths.SiteFiles(roots, FileName))
         {
-            string path = System.IO.Path.Combine(folder, FileName);
-            if (!File.Exists(path)) continue;
             try
             {
                 plates.Add(Read(path));

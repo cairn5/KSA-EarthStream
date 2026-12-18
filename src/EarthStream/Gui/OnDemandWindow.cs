@@ -52,7 +52,9 @@ internal static class OnDemandWindow
 
     private static void DrawContents()
     {
-        ImGui.Text($"On-demand imagery: {OnDemandRuntime.Status}");
+        ImGui.TextWrapped($"On-demand imagery: {OnDemandRuntime.Status}");
+        foreach (string warning in OnDemandRuntime.CacheWarnings)
+            ImGui.TextWrapped(warning);
         if (OnDemandRuntime.Cache is not { } cache || OnDemandRuntime.Scheduler is not { } scheduler)
             return;
 
@@ -176,6 +178,7 @@ internal static class OnDemandWindow
         if (ImGui.IsItemDeactivatedAfterEdit())
             ApplySize();
         ImGui.TextDisabled("Baked pages: least recently used pages go first once the limit is reached; a new limit applies now.");
+        ImGui.TextDisabled("The whole Earth's coarse imagery (Sentinel-2 to L7, about 6 GB) is never deleted by the limit.");
         ImGui.TextDisabled("Source blocks: a new limit applies the next time the game starts.");
         if (_sizeEdited)
             ImGui.TextDisabled(_sizeSaved ? "Saved." : "Could not be saved (the cache folder is read-only); the page limit applies this session only.");
@@ -226,7 +229,8 @@ internal static class OnDemandWindow
                         + $"block cache {cache.BlockCacheBytes(VegetationLayer.Group) / 1048576.0:F0} MB"),
                 ];
             }
-            numbers[""] = [string.Create(inv, $"cache {cache.Root}: {cache.Pages.TotalBytes / 1048576.0:F0} MB of {cache.Pages.CapBytes / 1073741824.0:F0} GB pages")];
+            numbers[""] = [string.Create(inv, $"cache {cache.Root}: {cache.Pages.TotalBytes / 1048576.0:F0} MB of {cache.Pages.CapBytes / 1073741824.0:F0} GB pages, "
+                + $"{cache.Pages.KeptBytes / 1048576.0:F0} MB of them the whole Earth's coarse imagery, kept for good")];
             _numbers = numbers;
         }
         catch (Exception ex)

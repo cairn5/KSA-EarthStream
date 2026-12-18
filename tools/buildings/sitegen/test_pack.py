@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image
 
 from .bc7 import decode, encode
-from .pack import HEADER, pack
+from .pack import FLAT, HEADER, block, kept, mips, pack
 from .plants import density, write
 
 
@@ -27,6 +27,35 @@ def test_pack_layout_place_and_coverage(tmp_path):
             texels = decode(payload[(i*3+mip)*16:][:16], side, side)
             assert texels.shape == (side, side, 4) and np.abs(texels.astype(int)-colour).max() <= 1
     assert hashlib.sha256(payload).digest() == data[-32:]
+
+
+def test_outside_the_coverage_is_one_block(tmp_path):
+    side = 128
+    y, x = np.mgrid[0:side, 0:side]
+    rng = np.random.default_rng(1)
+    Image.fromarray(rng.integers(0, 255, (side, side, 3), np.uint8)).save(tmp_path/'albedo.png')
+    Image.fromarray(rng.integers(0, 255, (side, side, 3), np.uint8)).save(tmp_path/'normal.png')
+    Image.fromarray(rng.integers(0, 255, (side, side), np.uint8)).save(tmp_path/'roughness.png')
+    Image.fromarray(rng.integers(0, 65535, (side, side), np.uint16)).save(tmp_path/'displacement.png')
+    coverage = np.where((x < 20) & (y < 12), 200, 0).astype(np.uint8)
+    Image.fromarray(coverage).save(tmp_path/'coverage.png')
+    target = tmp_path/'site.esmat'
+    pack(tmp_path, target, dict(lat=0, lon=0), (-64, -64, 64, 64), side)
+    whole = tmp_path/'whole.esmat'
+    pack(tmp_path, whole, dict(lat=0, lon=0), (-64, -64, 64, 64), side, keep=10**6)
+    a, b = target.read_bytes()[HEADER:-32], whole.read_bytes()[HEADER:-32]
+    assert len(a) == len(b)
+    blocks = lambda data: np.frombuffer(data, np.uint8).reshape(-1, 16)
+    a, b = blocks(a), blocks(b)
+    relief = np.dstack([np.zeros((side, side, 3), np.uint8), coverage])
+    masks = np.concatenate([m.ravel() for m in (kept(i[:, :, 3]) for i in mips(relief))])
+    assert masks[:(side//4)**2].reshape(side//4, side//4)[:7, :9].all()   # the covered 5 x 3 blocks and 4 round them
+    assert not masks[:(side//4)**2].reshape(side//4, side//4)[8:, :].any()
+    masks = np.concatenate([masks, masks])
+    assert (a[masks] == b[masks]).all()                     # kept blocks as they were
+    flat = np.frombuffer(block(FLAT), np.uint8)
+    assert (a[~masks][-1] == flat).all() and len(set(map(bytes, a[~masks]))) == 2
+    assert np.abs(decode(flat.tobytes(), 4, 4).astype(int)-FLAT).max() <= 1
 
 
 def test_blocks_keep_the_picture():

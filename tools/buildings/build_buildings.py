@@ -28,6 +28,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from esbuildings import uvlayout  # noqa: E402
+from esbuildings.paths import DATA  # noqa: E402
 from esbuildings.classify import (BuildingSpec, classify, skip_reason,  # noqa: E402
                                   suppress_outlines_with_parts)
 from esbuildings.exclusions import ExclusionList  # noqa: E402
@@ -100,9 +101,9 @@ def load_lidar(msh_set: RasterSet, dem_set: RasterSet, footprints, site: Tangent
 
 def add_input_args(ap: argparse.ArgumentParser) -> None:
     """The inputs shared by build_buildings.py and merge_buildings.py."""
-    ap.add_argument("--osm", type=Path, default=Path(r"D:\KSAData\raw\osm\starbase_osm_map_20261212.json"))
-    ap.add_argument("--msh-dir", type=Path, default=Path(r"D:\KSAData\raw\elevation\usgs_msh"))
-    ap.add_argument("--dem-dir", type=Path, default=Path(r"D:\KSAData\raw\elevation\usgs_1m"))
+    ap.add_argument("--osm", type=Path, default=DATA / "raw/osm/starbase_osm_map_20261212.json")
+    ap.add_argument("--msh-dir", type=Path, default=DATA / "raw/elevation/usgs_msh")
+    ap.add_argument("--dem-dir", type=Path, default=DATA / "raw/elevation/usgs_1m")
     ap.add_argument("--exclusions", type=Path, default=HERE / "exclusions.json")
     ap.add_argument("--site", default="starbase")
     ap.add_argument("--prefix", default="sb", help="tile id prefix")
@@ -129,7 +130,7 @@ class Collected:
     msh: object = None
 
 
-LC39A_RAW = Path(r"D:\KSAData\raw\lc39a")
+LC39A_RAW = DATA / "raw/lc39a"
 
 
 def site_defaults(ap, args, output_name):
@@ -241,7 +242,7 @@ def collect(args) -> Collected:
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     add_input_args(ap)
-    ap.add_argument("--out", type=Path, default=Path(r"D:\KSAData\buildings\starbase"))
+    ap.add_argument("--out", type=Path, default=DATA / "buildings/starbase")
     ap.add_argument("--ground-mode", choices=["relative", "flat"], default="relative",
                     help="relative: each building sits at its DEM ground relative to the DEM ground at the tile "
                          "anchor (real-elevation datum B); flat: every base at 0 (levelled plateau, datum A)")

@@ -24,15 +24,14 @@ public sealed record SitePads(IReadOnlyList<SitePad> Pads, IReadOnlyList<SiteLig
     private const int Version = 1;
 
     /// <summary>Those of every site under the data root. A file that cannot be read is reported and left out.</summary>
-    public static IReadOnlyList<SitePads> Find(string dataRoot, Action<string>? warn = null)
+    public static IReadOnlyList<SitePads> Find(string dataRoot, Action<string>? warn = null) => Find([dataRoot], warn);
+
+    /// <summary>Those of every site under the roots, earlier roots first (<see cref="ModPaths.SiteRoots"/>).</summary>
+    public static IReadOnlyList<SitePads> Find(IEnumerable<string> roots, Action<string>? warn = null)
     {
         var sites = new List<SitePads>();
-        string root = SitePlate.Root(dataRoot);
-        if (!Directory.Exists(root)) return sites;
-        foreach (string folder in Directory.EnumerateDirectories(root).Order(StringComparer.OrdinalIgnoreCase))
+        foreach (string path in ModPaths.SiteFiles(roots, FileName))
         {
-            string path = Path.Combine(folder, FileName);
-            if (!File.Exists(path)) continue;
             try
             {
                 sites.Add(Read(File.ReadAllBytes(path)));

@@ -39,7 +39,7 @@ public sealed record UserCacheSettings(double? CacheMaxGB, double? BlockCacheMax
             : null;
 
     public string ToJson() => string.Create(CultureInfo.InvariantCulture,
-        $"{{\n  \"cacheMaxGB\": {(CacheMaxGB is { } p ? ClampPage(p) : ClampPage(20)):0.#},\n  \"blockCacheMaxGB\": {(BlockCacheMaxGB is { } b ? ClampBlock(b) : ClampBlock(2)):0.#}\n}}\n");
+        $"{{\n  \"cacheMaxGB\": {(CacheMaxGB is { } p ? ClampPage(p) : ClampPage(30)):0.#},\n  \"blockCacheMaxGB\": {(BlockCacheMaxGB is { } b ? ClampBlock(b) : ClampBlock(2)):0.#}\n}}\n");
 
     /// <summary>Loads <paramref name="path"/>; no file or a bad one gives no choice.</summary>
     public static UserCacheSettings Load(string path)

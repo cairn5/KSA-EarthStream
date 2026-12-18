@@ -14,6 +14,7 @@ from esbuildings.geo import TangentFrame
 from esbuildings.starbase import HALLS, GIGA, FACTORY, production_hall
 from esbuildings.meshbuilder import MeshBuilder
 from esbuildings.validate import validate_mesh
+from esbuildings.paths import DATA
 from prepare_site import pages, sample_page, STEP, pack
 
 
@@ -130,7 +131,7 @@ def test_patch_gutters_share_the_same_world_coordinates():
 
 @pytest.mark.parametrize("site", ["lc39a", "starbase_merged2"])
 def test_local_prepared_pack(site):
-    root = Path("D:/KSAData/buildings") / site
+    root = DATA / "buildings" / site
     if not (root / "manifest.json").exists():
         pytest.skip("site not available")
     raw = (root / "manifest.json").read_bytes()

@@ -1,6 +1,6 @@
 """Level the ground of one site in a finished height layer: the survey is older than the site that stands on it now.
 
-Reads the site's `levels` and `basins` and writes <root>/<layer>, a copy of D:/KSAData/<layer> with every page that touches them
+Reads the site's `levels` and `basins` and writes <root>/<layer>, a copy of <source>/<layer> (the data root) with every page that touches them
 changed, at all levels. Inside an area the ground takes its level, water or not; outside it goes back to the survey over blendM.
 Areas follow each other, so a pad can stand on its site. Physics and the drawn ground both read this layer.
 """

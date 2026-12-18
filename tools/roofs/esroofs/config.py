@@ -2,24 +2,26 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent           # tools/roofs
 REPO_TOOLS = HERE.parent                                # tools/
+DATA = Path(os.environ.get("EARTHSTREAM_DATA") or "D:/KSAData")   # the data root
 
-OSM = Path(r"D:\KSAData\raw\osm\starbase_osm_map_20261212.json")
-EPT_CACHE = Path(r"D:\KSAData\raw\lidar_ept")
-DEM_DIR = Path(r"D:\KSAData\raw\elevation\usgs_1m")
-MSH_DIR = Path(r"D:\KSAData\raw\elevation\usgs_msh")
-ORTHO_DIR = Path(r"D:\KSAData\raw\imagery\noaa_14632")
+OSM = DATA / "raw/osm/starbase_osm_map_20261212.json"
+EPT_CACHE = DATA / "raw/lidar_ept"
+DEM_DIR = DATA / "raw/elevation/usgs_1m"
+MSH_DIR = DATA / "raw/elevation/usgs_msh"
+ORTHO_DIR = DATA / "raw/imagery/noaa_14632"
 ORTHO_URLS = [
     "https://coastalimagery.blob.core.windows.net/digitalcoast/BrownsvilleTX_RGBN_2022_14632/2022_684000e_2877000n_orthomosaic.tif",
     "https://coastalimagery.blob.core.windows.net/digitalcoast/BrownsvilleTX_RGBN_2022_14632/2022_681000e_2877000n_orthomosaic.tif",
 ]
 EXCLUSIONS = REPO_TOOLS / "buildings" / "exclusions.json"
-OUT = Path(r"D:\KSAData\buildings\starbase_lod2")
-PREVIEWS = Path(r"D:\KSAData\previews\roofs")
-WORK = Path(r"D:\KSAData\work\roofs")
+OUT = DATA / "buildings/starbase_lod2"
+PREVIEWS = DATA / "previews/roofs"
+WORK = DATA / "work/roofs"
 
 # Area the tools/pointcloud workflow fetches for Pad A (lat0, lat1, lon0, lon1). Nodes inside it are
 # fetched last so the two workflows do not download the same files at the same time.
@@ -36,6 +38,6 @@ WALL_STOREY_M = 3.0           # wall UV: one V repeat per storey
 WALL_U_M = 3.0                # wall UV: one U repeat per this many metres along the wall
 
 # LoD1 outputs of tools/buildings (read-only): heights for prism fallbacks, groundRef per tile
-LOD1_DIR = Path(r"D:\KSAData\buildings\starbase")
+LOD1_DIR = DATA / "buildings/starbase"
 LOD1_CSV = LOD1_DIR / "buildings.csv"
 LOD1_MANIFEST = LOD1_DIR / "manifest.json"

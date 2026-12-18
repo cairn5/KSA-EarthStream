@@ -1,6 +1,7 @@
 """Compare actual before/after tiles and textures using the offline flat-ground renderer."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -98,7 +99,7 @@ def compare(original, prepared, raw, width=800):
 
 
 if __name__ == "__main__":
-    root = Path("D:/KSAData")
+    root = Path(os.environ.get("EARTHSTREAM_DATA") or "D:/KSAData")
     for site in sys.argv[1:] or ["lc39a", "starbase_merged2"]:
         original = root / "buildings" / site
         key = hashlib.sha256((original / "manifest.json").read_bytes()).hexdigest().upper()

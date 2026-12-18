@@ -3,6 +3,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import time
@@ -51,7 +52,8 @@ def download(root, item):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--root', type=Path, default=Path('D:/KSAData/sitegen'))
+    parser.add_argument('--root', type=Path, default=Path(os.environ.get('EARTHSTREAM_DATA') or 'D:/KSAData')/'sitegen',
+                        help='where the models go (default <EARTHSTREAM_DATA or D:/KSAData>/sitegen)')
     parser.add_argument('--model', choices=['sdxl', 'klein', 'both'], default='both')
     args = parser.parse_args()
     args.root.mkdir(exist_ok=True, parents=True)

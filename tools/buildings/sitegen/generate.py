@@ -8,6 +8,9 @@ import sys
 import time
 
 
+DATA = Path(os.environ.get('EARTHSTREAM_DATA') or 'D:/KSAData')
+
+
 def configure(root):
     for name, folder in [('HF_HOME', 'hf'), ('TORCH_HOME', 'torch'), ('CUDA_CACHE_PATH', 'cuda'),
                          ('TMP', 'tmp'), ('TEMP', 'tmp')]:
@@ -214,8 +217,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('model', choices=['sdxl', 'klein', 'facility', 'relief'])
     p.add_argument('site')
-    p.add_argument('--root', type=Path, default=Path('D:/KSAData'), help='data root: guides and results under sitegen/<site>')
-    p.add_argument('--models', type=Path, default=Path('D:/KSAData/sitegen'), help='where fetch_models.py put the models')
+    p.add_argument('--root', type=Path, default=DATA, help='data root: guides and results under sitegen/<site>')
+    p.add_argument('--models', type=Path, default=DATA/'sitegen', help='where fetch_models.py put the models')
     p.add_argument('--seed', type=int)
     p.add_argument('--tiles', type=int, default=0, metavar='N', help='facility and relief only: draw in N x N overlapping tiles at 2 px/m (2048 px) instead of 1 px/m; N=3 takes about 4 minutes')
     p.add_argument('--reuse', action='store_true', help='with --tiles: take tiles already in tiles-<seed> instead of drawing them again')

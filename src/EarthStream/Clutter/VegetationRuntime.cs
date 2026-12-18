@@ -283,7 +283,7 @@ internal static class VegetationRuntime
         }
         _config = config;
         _layer = new VegetationLayer();
-        _sites = new(() => SitePlants.Find(config.DataRoot, m => Log.Warning("Launch site plants left out: " + m)));
+        _sites = new(() => SitePlants.Find(config.SiteRoots, m => Log.Warning("Launch site plants left out: " + m)));
         _scheduler = new BakeScheduler([_layer], cache.Pages, cache.OpenSource,
             new BakeSchedulerOptions { Workers = Workers, Log = m => Log.Warning("Vegetation on demand: " + m) });
         Status = "on";

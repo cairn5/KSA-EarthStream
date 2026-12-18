@@ -28,6 +28,7 @@ from esbuildings.atlas import linear_to_srgb, srgb_to_linear  # noqa: E402
 from esbuildings.geo import TangentFrame  # noqa: E402
 from esbuildings.glb import read_glb_meshes  # noqa: E402
 from esbuildings.roofortho import Mosaic  # noqa: E402
+from esbuildings.paths import DATA  # noqa: E402
 
 log = logging.getLogger("preview-materials")
 SUN = np.array([-0.35, -0.45, 0.82])             # east, north, up: high sun from the south-west (afternoon)
@@ -234,10 +235,10 @@ def render(view: View, scene, albedo_lin, orm, ground, ground_box, ground_mpp, s
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--set", type=Path, default=Path(r"D:\KSAData\buildings\starbase_merged2"))
-    ap.add_argument("--out", type=Path, default=Path(r"D:\KSAData\previews\buildings"))
-    ap.add_argument("--noaa", type=Path, default=Path(r"D:\KSAData\raw\imagery\noaa_14632"))
-    ap.add_argument("--naip", type=Path, default=Path(r"D:\KSAData\raw\imagery\naip_2024"))
+    ap.add_argument("--set", type=Path, default=DATA / "buildings/starbase_merged2")
+    ap.add_argument("--out", type=Path, default=DATA / "previews/buildings")
+    ap.add_argument("--noaa", type=Path, default=DATA / "raw/imagery/noaa_14632")
+    ap.add_argument("--naip", type=Path, default=DATA / "raw/imagery/naip_2024")
     ap.add_argument("--stock-pad", action="store_true", help="Apply the LC-39A stock pad keep-out to the preview")
     ap.add_argument("--views", default="", help="comma-separated view names (default: all)")
     ap.add_argument("--width", type=int, default=1280)

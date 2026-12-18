@@ -10,15 +10,17 @@ assets = ["BiomePlantsAssets.xml"]
 EntryAssembly = "EarthStream"
 
 # EarthStream's own settings. Every key is optional; a bad value keeps its default and is logged.
-# This file holds the settings Oliver flies with, local data paths included. Before a release: no D:\ paths, and heights
-# and hideGroundObjects judged again for players without that data or KSAStarship's feature/earthstream-ground.
+# Your own changes: put them in mod.local.toml beside this file (an [EarthStream] table with the keys you change). It wins
+# over this file and an update never overwrites it, where this file is replaced by every update.
 [EarthStream]
 # Safety net, for a first launch after a game update. true = install only the Planet.frag swap, compiled with the debug overlays and showing
 # the anchored checker; no imagery streaming (no page pool, no IO threads, no pyramid reads), whatever the keys
 # below say. false = the keys below apply as written.
 safeMode = false
-# Root of the generated data (pyramid\, buildings\ ...). Literal string, so backslashes stay as they are.
-dataRoot = 'D:\KSAData'
+# Root of the generated data (pyramid\, sitegen\, buildings\ ...). "" = this mod folder; a relative path is taken from this
+# mod folder. Literal string, so backslashes stay as they are. The launch sites that ship in this mod's Sites folder are
+# found first, then those under dataRoot.
+dataRoot = ''
 # The body EarthStream draws on (Astronomicals.xml id).
 body = "Earth"
 # false = never touch Planet.frag; the game stays fully stock.
@@ -43,9 +45,9 @@ streaming = true
 # Nothing is opened or allocated until the camera is within this many km of the body's surface (and the shader
 # swap is in place). Above about 26,000 km the imagery has faded out anyway.
 activationAltitudeKm = 30000.0
-# Folder with one sub-folder per layer (layer.json + f<face>/L<level>.pack). Empty = <dataRoot>\pyramid (the 12 Dec
-# bake, no blending). pyramid_blend3 is the one checked in game on 13 Dec (blending, tone, sea fill, clutter masks).
-pyramid = 'D:\KSAData\pyramid_blend3'
+# Folder with one sub-folder per layer (layer.json + f<face>/L<level>.pack), baked beforehand (tools\baker). Empty =
+# <dataRoot>\pyramid; relative = under dataRoot. None there (the usual case) = the imagery comes on demand only.
+pyramid = ''
 # Page pool size in 256x256 pages (about 350 KiB each with mips): 1024 = ~350 MiB VRAM. 64..8192.
 poolPages = 1024
 # Most pages uploaded per frame (each is 256 KiB of copies plus three blits).
@@ -119,11 +121,17 @@ onDemandStockSea = true
 # but very bright ground such as desert sand is clipped in its files). Each choice has its own cache folder
 # (ondemand_s2 / ondemand_s2ei); L5..L8 and the water cut are the same.
 s2Source = "worldcover"
-# Cache folder for baked pages and fetched source blocks. "" = <dataRoot>\cache. Only one EarthStream process may use
-# it at a time (a lock file): a second game or the prefetch tool on the same folder leaves on-demand off.
+# Cache folder for baked pages and fetched source blocks. "" = <dataRoot>\cache, so this mod folder's cache\ by default
+# (deleting the mod folder deletes the cache too). A relative path is taken from this mod folder. Game profiles can share
+# one cache by all setting the same rooted folder here (in mod.local.toml), but only one game may use it at a time (a lock
+# file): a second game or the prefetch tool on the same folder leaves on-demand off for that session.
 cacheRoot = ""
-# Most disk the baked pages may take, GB (least recently used pages go first; a page is about 50-150 KB).
-cacheMaxGB = 20.0
+# Most disk the baked pages may take, GB (least recently used pages go first; a page is about 50-150 KB). Also a slider in
+# the on-demand window, which is saved beside the cache and wins over this.
+cacheMaxGB = 30.0
+# Pages kept for good, whatever the limit: per cache layer, the finest level kept. The whole Earth's Sentinel-2 to L7
+# (~330 m a pixel) is about 6 GB; it counts toward cacheMaxGB but is never deleted to make room. {} = keep nothing.
+cacheKeepLevels = { ondemand_s2 = 7, ondemand_s2ei = 7 }
 # Most disk the fetched source blocks may take, GB, for each cache group (Sentinel-2, aerials). They save fetching a
 # source block again for the next page that needs it.
 blockCacheMaxGB = 2.0
@@ -208,12 +216,13 @@ buildingLights = true
 # The meshes and the atlas join the game's shared buffers at boot, where a failure is outside the mod's fail-soft.
 # On since 13 Dec: eight windowed boots with buildings and the M7b atlas, all clean. Set false if boot ever fails.
 buildings = true
-# Folder with manifest.json and tiles\, relative to dataRoot unless rooted.
-buildingsSet = 'buildings\starbase_merged2'
+# A set's name: the folder buildings\<name> (manifest.json and tiles\) in this mod's Sites folder, else under dataRoot; or a
+# rooted folder. A set that is in neither is left out with one log line.
+buildingsSet = 'starbase_merged2'
 # Use matching prepared ground imagery and roof textures when present. Restart to change.
 sitePhotoCleanup = true
 # Optional v2 packs, each with its own material and placement budget.
-additionalBuildingSets = ['buildings\lc39a']
+additionalBuildingSets = ['lc39a']
 # "partmodel" (casts cascaded shadows; default) or "staticobject" (lit like the launch pads, no shadows).
 buildingsRenderer = "partmodel"
 # Near buildings (LOD0) cast shadows.
@@ -280,7 +289,8 @@ faceSlots = 3
 # stays stock everywhere. Once armed it is never taken back in that session.
 heights = true
 # Pyramid root used while the heights are armed: the height layer plus the imagery baked to go with it (the sea
-# kept, sea-bed fill offshore). "" = <dataRoot>\pyramid_h1. With heights off or not armed, `pyramid` above is used.
+# kept, sea-bed fill offshore). "" = <dataRoot>\pyramid_h1 (none there is normal: the ground in this mod's Ground folder
+# and the heights on demand do without). With heights off or not armed, `pyramid` above is used.
 heightsPyramid = ""
 # The far ocean (camera above 10-20 km) follows the real coast inside coverage: Ocean.frag is spliced. false = the
 # stock mask, which calls most of Laguna Madre land from high up.

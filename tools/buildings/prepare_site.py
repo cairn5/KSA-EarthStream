@@ -16,6 +16,7 @@ from esbuildings.starbase import HALLS, production_hall
 from esbuildings.geo import TangentFrame
 from esbuildings.rasters import RasterSet, bounds_in_crs
 from esbuildings.roofortho import Mosaic
+from esbuildings.paths import DATA
 import texture_buildings as textures
 
 HERE = Path(__file__).resolve().parent
@@ -23,7 +24,7 @@ sys.path.insert(0, str(HERE.parent / "baker"))
 from esbaker import cubemap, pages, pack
 from esbuildings.ground import make_patch, write_comparison, REGIONS, STEP
 
-ROOT = Path("D:/KSAData")
+ROOT = DATA
 # Measured photo displacements (east, north metres) from the Dec 16 comparisons.
 # The ground mosaic and the atlas may use different flights over the same object.
 CONTROLS = {
