@@ -38,18 +38,20 @@ Put the `EarthStream` folder (the contents of `mod/`) in the game's `mods` folde
 
 The first time you fly somewhere you will see the game's own ground at first: the imagery is downloaded and baked as you fly, and appears over the next seconds to minutes. Once it is in the cache it is there at once, also offline.
 
-To update, copy the new files over the old `EarthStream` folder. Deleting the folder deletes the cache too.
+To update, copy the new files over the old `EarthStream` folder. Removing the mod leaves the shared cache in place.
 
 ## Where things live
 
-Everything stays in the mod's own folder (`mods\EarthStream` of the game profile): the settings, the launch sites (`Sites`) and the cache (`cache`). The cache takes at most 30 GB by default (a slider in the on-demand window changes it); least recently used pages go first, except the whole Earth's coarse imagery (about 6 GB), which is kept for good.
+Each profile keeps its settings and launch sites in `mods\EarthStream`. All profiles under the same Windows account share `%LOCALAPPDATA%\EarthStream\cache`, including the cache size sliders. The default 30 GB page limit covers all profiles together. The cache keeps coarse global imagery and removes the least recently used finer pages first.
+
+Older caches stay where they are. To reuse one, set `cacheRoot` in `mod.local.toml` to its full path, or use `cacheRoot = "cache"` for the old folder beside the mod. Changing `dataRoot` alone no longer changes the cache location.
 
 ## Settings
 
 Everything is in `mod.toml`, one commented line per key. Put your own changes in a `mod.local.toml` beside it (an `[EarthStream]` table with the keys you change): it wins over `mod.toml`, and an update does not overwrite it. The ones you are most likely to want:
 
 - `cacheMaxGB` (default 30): disk the baked pages may take.
-- `cacheRoot`: where the cache lives (default the mod folder's `cache`). Several game profiles can share one cache by setting the same folder, but only one game can use a cache folder at a time. `fetchOffline = true` uses only what is already cached.
+- `cacheRoot` defaults to the shared folder. Only one running game or prefetch process can use a cache at a time. Choose a separate folder for simultaneous sessions. Relative paths start at the mod folder. `fetchOffline = true` uses only cached data.
 
 If a game update breaks something, `safeMode = true` loads only the shader swap and no streaming.
 

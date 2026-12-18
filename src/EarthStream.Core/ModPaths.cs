@@ -1,9 +1,7 @@
 namespace EarthStream.Core;
 
 /// <summary>
-/// Where the mod keeps its data. Everything lives next to the mod by default: each game profile has its own
-/// <c>mods\EarthStream</c> folder (writable, under Documents), so the data root, the cache and the shipped launch sites
-/// are all found from the folder that holds EarthStream.dll and mod.toml, never from the process's working directory.
+/// Profiles own their data and sites. The default cache follows the Windows account.
 /// <list type="bullet">
 /// <item><c>dataRoot</c> "" = the mod folder; relative = under the mod folder; rooted = as written.</item>
 /// <item>Launch sites: <c>&lt;mod&gt;\Sites</c> first, then the data root, each laid out as <c>sitegen\&lt;site&gt;\...</c> and
@@ -38,6 +36,16 @@ public static class ModPaths
     /// </summary>
     public static string OrDefault(string modDir, string? path, string fallbackBase, string fallbackName) =>
         string.IsNullOrWhiteSpace(path) ? Path.GetFullPath(Path.Combine(fallbackBase, fallbackName)) : Under(Base(modDir), path.Trim());
+
+    /// <summary>Shared across profiles, unless the player selects a rooted or mod-relative folder.</summary>
+    public static string CacheRoot(string modDir, string? path)
+    {
+        if (!string.IsNullOrWhiteSpace(path)) return Under(Base(modDir), path.Trim());
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData,
+            Environment.SpecialFolderOption.DoNotVerify);
+        // A service account without a known folder must never write relative to the working directory.
+        return Path.IsPathFullyQualified(local) ? Path.Combine(local, "EarthStream", "cache") : Under(Base(modDir), "cache");
+    }
 
     /// <summary>Where launch-site data is looked for, in order: <c>&lt;mod&gt;\Sites</c>, then the data root (once, if they are the same).</summary>
     public static IReadOnlyList<string> SiteRoots(string modDir, string dataRoot)

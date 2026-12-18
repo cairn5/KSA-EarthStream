@@ -121,10 +121,9 @@ onDemandStockSea = true
 # but very bright ground such as desert sand is clipped in its files). Each choice has its own cache folder
 # (ondemand_s2 / ondemand_s2ei); L5..L8 and the water cut are the same.
 s2Source = "worldcover"
-# Cache folder for baked pages and fetched source blocks. "" = <dataRoot>\cache, so this mod folder's cache\ by default
-# (deleting the mod folder deletes the cache too). A relative path is taken from this mod folder. Game profiles can share
-# one cache by all setting the same rooted folder here (in mod.local.toml), but only one game may use it at a time (a lock
-# file): a second game or the prefetch tool on the same folder leaves on-demand off for that session.
+# An empty cacheRoot shares %LOCALAPPDATA%\EarthStream\cache across this user's profiles, independent of dataRoot.
+# Only one game or prefetch process can use a cache at a time. For a private cache, set cacheRoot = "cache"
+# in mod.local.toml. Relative paths start in the mod folder. An absolute path can point to an existing cache.
 cacheRoot = ""
 # Most disk the baked pages may take, GB (least recently used pages go first; a page is about 50-150 KB). Also a slider in
 # the on-demand window, which is saved beside the cache and wins over this.

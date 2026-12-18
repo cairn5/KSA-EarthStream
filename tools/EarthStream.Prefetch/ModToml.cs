@@ -9,7 +9,7 @@ public sealed record ModSettings
 
     public string DataRoot { get; init; } = DefaultDataRoot;
     public string CacheRoot { get; init; } = "";
-    public double CacheMaxGB { get; init; } = 20;
+    public double CacheMaxGB { get; init; } = 30;
     public double BlockCacheMaxGB { get; init; } = 2;
     public int FetchConcurrency { get; init; } = 6;
     public int BakeThreads { get; init; } = 4;
@@ -23,8 +23,8 @@ public sealed record ModSettings
     /// <summary>mod.toml <c>s2Source</c> (section 10.9): which Sentinel-2 10 m layer to fill. Unknown values keep WorldCover, as the mod does.</summary>
     public EarthStream.Bake.Layers.S2Source S2Source { get; init; } = EarthStream.Bake.Layers.S2Source.WorldCover;
 
-    /// <summary>The mod's rule: an empty <c>cacheRoot</c> means <c>&lt;dataRoot&gt;\cache</c>.</summary>
-    public string CacheRootPath => string.IsNullOrWhiteSpace(CacheRoot) ? Path.Combine(DataRoot, "cache") : CacheRoot;
+    private string ModDir { get; init; } = "";
+    public string CacheRootPath => EarthStream.Core.ModPaths.CacheRoot(ModDir, CacheRoot);
 
     /// <summary>Reads <c>key = value</c> lines (any table): strings in '...' or "...", numbers, comments after #. Unknown keys are ignored.</summary>
     public static ModSettings Parse(string text)
@@ -58,7 +58,16 @@ public sealed record ModSettings
         return s;
     }
 
-    public static ModSettings Load(string? path) => path == null ? new ModSettings() : Parse(File.ReadAllText(path));
+    public static ModSettings Load(string? path)
+    {
+        if (path == null) return new ModSettings();
+        string dir = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        string text = File.ReadAllText(path);
+        string local = Path.Combine(dir, EarthStream.Core.ModPaths.LocalConfigFileName);
+        if (Path.GetFileName(path).Equals(EarthStream.Core.ModPaths.ConfigFileName, StringComparison.OrdinalIgnoreCase) && File.Exists(local))
+            text += "\n" + File.ReadAllText(local);
+        return Parse(text) with { ModDir = dir };
+    }
 
     private static bool TryDouble(string v, out double d) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out d);
 

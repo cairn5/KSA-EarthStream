@@ -342,12 +342,11 @@ public sealed record EarthStreamConfig
     public Sentinel2Source S2Source { get; init; } = Sentinel2Source.WorldCover;
 
     /// <summary>
-    /// Cache root for baked pages and fetched blocks as written: empty = the data root's cache folder (the mod folder's,
-    /// unless dataRoot says otherwise); relative = under the mod folder; rooted = as written (several profiles can share one).
+    /// Empty shares the user's Local AppData cache. Relative overrides start at the mod folder.
     /// </summary>
     public string CacheRoot { get; init; } = "";
 
-    public string CacheRootPath => ModPaths.OrDefault(ModDir, CacheRoot, DataRootPath, "cache");
+    public string CacheRootPath => ModPaths.CacheRoot(ModDir, CacheRoot);
 
     /// <summary>Byte cap of the baked page cache, GB (least recently used pages go first).</summary>
     public double CacheMaxGB { get; init; } = 30;
@@ -727,7 +726,7 @@ public sealed record EarthStreamConfig
                     config = config with { S2Source = ReadEnum(key, value, config.S2Source, warnings, ParseS2Source) };
                     break;
                 case "cacheRoot":
-                    // Empty is allowed here: it means <dataRoot>\cache.
+                    // Empty restores the shared per-user cache.
                     config = config with { CacheRoot = value is TomlString cr ? cr.Value.Trim() : ReadString(key, value, config.CacheRoot, warnings) };
                     break;
                 case "cacheKeepLevels":
