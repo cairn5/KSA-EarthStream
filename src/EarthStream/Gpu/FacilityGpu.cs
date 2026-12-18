@@ -22,8 +22,7 @@ internal sealed class FacilityGpu(SitePlate plate) : IDisposable
     private readonly Dictionary<int, Stage> _buffers = [];
     private int _handle = -1, _offset, _layer, _level, _row;
     private bool _disabled;
-    private float _fade;
-    public float Fade => _fade;
+    public float Fade => _layer == 2 ? 1f : 0f;
 
     private sealed class Stage : IDisposable
     {
@@ -61,10 +60,7 @@ internal sealed class FacilityGpu(SitePlate plate) : IDisposable
     {
         if (_disabled) return -1;
         if (_layer == 2)
-        {
-            _fade = Math.Min(1f, _fade + .04f);
             return _handle;
-        }
         try
         {
             _read ??= Task.Run(Read);

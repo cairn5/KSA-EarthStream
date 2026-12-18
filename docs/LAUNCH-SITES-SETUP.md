@@ -55,7 +55,7 @@ foreach ($site in 'lc39a','starbase') {
 }
 ~~~
 
-Rebuild Starbase when exclusions change. The prepared folder must match the new manifest hash. Verify that Starbase leaves both launch towers to the vehicle. Check the LC-39A mound and both plate edges.
+Rebuild Starbase when exclusions change. The prepared folder must match the new manifest hash. Verify that Starbase leaves both launch towers to the vehicle. Check the LC-39A mound and both plate edges. The optional waterTowers list in the site JSON supplies lat, lon, heightM and widthM. LC-39A uses OpenStreetMap node 6961284134 and the existing landmark renderer's 24 m fallback tank width. Run lights.py again after changing the list.
 
 ## Test and install
 
@@ -66,4 +66,4 @@ $env:EARTHSTREAM_DATA = $data
 ./tools/release/pack_release.ps1 -Build -DataRoot $root -OutDir "$data/release"
 ~~~
 
-Check the zip against its .sha256 file. Extract into a fresh test profile's mods folder. The expected paths are mods/EarthStream/Sites/sitegen/<site>/{site.esmat,plants.esmk,pads.json} and mods/EarthStream/Sites/buildings/<set>. Start without mod.local.toml or user-settings.json. Confirm the cache appears beside the mod, imagery streams in, both sites render and the window reports any cache problems. Check a second launch with the same test cache. Compare bake recipe numbers with the previous build before reusing an existing cache. Keep the main profile untouched unless its owner approves installation.
+Check the zip against its .sha256 file. Extract into a fresh test profile's mods folder. The expected paths are mods/EarthStream/Sites/sitegen/<site>/{site.esmat,plants.esmk,pads.json} and mods/EarthStream/Sites/buildings/<set>. Start without mod.local.toml or user-settings.json. Before copying any cached pages, test each site with an empty cache and no network. Check the concrete ground, masts, LC-39A tower, Starbase cars and fences. Check that the UI starts hidden and Ctrl+Shift+E opens it. Confirm the cache appears beside the mod and check for any cache errors in the window. With network access, verify the surrounding imagery streams in. Check a second launch with the same test cache. Compare bake recipe numbers with the previous build before reusing an existing cache. Keep the main profile untouched unless its owner approves installation.

@@ -456,7 +456,7 @@ public sealed record EarthStreamConfig
     public float DebugOpacity { get; init; } = 0.6f;
 
     /// <summary>Show the small EarthStream window (debug mode toggle and status) at start-up.</summary>
-    public bool ShowWindow { get; init; } = true;
+    public bool ShowWindow { get; init; }
 
     /// <summary>Key chord that shows or hides the EarthStream window, e.g. "Ctrl+Shift+E"; empty or "none" = no hotkey.</summary>
     public string WindowHotkey { get; init; } = "Ctrl+Shift+E";

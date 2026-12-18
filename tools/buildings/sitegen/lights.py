@@ -147,6 +147,8 @@ def main():
         lat, lon = site.latlon(x, y)
         out['lights'].append(dict(lat=round(float(lat), 8), lon=round(float(lon), 8), heightM=height, pad=pad, aimM=AIM_M))
     out.update(things(site))
+    if site.config.get("waterTowers"):
+        out["waterTowers"] = site.config["waterTowers"]
     path = site.folder/'pads.json'
     path.write_text(json.dumps(out, indent=1)+'\n', encoding='utf-8')
     print(f'{path}: {have} mapped, {len(lights)-have} made up, for {len(pads)} pad(s)')

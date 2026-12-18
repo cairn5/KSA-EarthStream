@@ -30,7 +30,7 @@ namespace EarthStream.Gui;
 /// </remarks>
 internal static class DebugWindow
 {
-    private static bool _open = true;
+    private static bool _open;
     private static bool _failed;
     private static Hotkey? _hotkey;
     private static ImGuiKey _key;

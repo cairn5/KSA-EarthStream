@@ -14,6 +14,7 @@ internal static class LaunchSites
         _pieces = new(() => Pieces(_sites.Value));
     }
 
+    public static IEnumerable<EarthStream.Core.Props.Landmark> WaterTowers => _sites.Value.SelectMany(s => s.WaterTowers);
     public static IEnumerable<SiteLight> Lights => _sites.Value.SelectMany(s => s.Lights);
     public static IEnumerable<SitePad> Pads => _sites.Value.SelectMany(s => s.Pads);
     public static IEnumerable<EarthStream.Core.Props.CarPark> Parks => _sites.Value.SelectMany(s => s.Parks);

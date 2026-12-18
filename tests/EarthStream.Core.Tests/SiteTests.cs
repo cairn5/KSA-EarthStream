@@ -6,6 +6,17 @@ namespace EarthStream.Core.Tests;
 public static class SiteTests
 {
     [Test]
+    public static void LocalTowerUsesSiteDimensions()
+    {
+        var site = SitePads.Read("""{"version":1,"pads":[],"lights":[],"waterTowers":[{"lat":28.6093627,"lon":-80.6030844,"heightM":80.5,"widthM":24}]}"""u8.ToArray());
+        var tower = site.WaterTowers.Single();
+        Assert.True(tower.Kind == EarthStream.Core.Props.LandmarkKind.WaterTower && tower.Far);
+        Assert.Near(80.5, tower.HeightM, 1e-6);
+        Assert.Near(24, tower.WidthM, 1e-6);
+        Assert.True(SitePads.Read("""{"version":1,"pads":[],"lights":[]}"""u8.ToArray()).WaterTowers.Count == 0);
+    }
+
+    [Test]
     public static void FloodlightsFaceTheirPad()
     {
         var site = EarthStream.Core.Sites.SitePads.Read(System.Text.Encoding.UTF8.GetBytes(

@@ -675,8 +675,16 @@ EsVtSample EsSampleVirtualTexture(vec3 stockColor, vec3 sphereTextureNormal)
         if (found != ES_ENTRY_OUTSIDE)
             break;
     }
+    // Site plates have their own albedo and coverage, even before the first world page arrives.
     if (found != ES_ENTRY_VALID)
+    {
+        if (handles.y >= 0.0)
+        {
+            s.color.rgb = stockColor;
+            EsFacility(s,siteDelta,siteUv,siteDx,siteDy,handles,vec3(blend.w),clamp(faces.w,0.0,1.0));
+        }
         return s;
+    }
 
     // One picture out of many pages: from the finest page down, each gives way to the next coarser one where it is still
     // fading in, towards a side where its neighbour is missing, and just after it became the level the pixel asks for.
@@ -721,7 +729,14 @@ EsVtSample EsSampleVirtualTexture(vec3 stockColor, vec3 sphereTextureNormal)
         level = own - 1;
     }
     if (alphaSum <= 0.0)
+    {
+        if (handles.y >= 0.0)
+        {
+            s.color.rgb = stockColor;
+            EsFacility(s,siteDelta,siteUv,siteDx,siteDy,handles,vec3(blend.w),clamp(faces.w,0.0,1.0));
+        }
         return s;
+    }
     sampledLevel /= alphaSum;
     color.rgb /= max(color.a, 1e-4);
 

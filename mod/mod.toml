@@ -35,7 +35,7 @@ debugMode = "off"
 # Overlay opacity over the terrain albedo, 0..1.
 debugOpacity = 0.6
 # Show the EarthStream window (debug view switch and status) at start-up.
-showWindow = true
+showWindow = false
 # Key chord that shows or hides the window (its X only hides it). "none" = no hotkey.
 windowHotkey = "Ctrl+Shift+E"
 

@@ -21,7 +21,7 @@ Real Earth for Kitten Space Agency: aerial photos, real terrain, buildings and n
 - Buildings anywhere from OpenStreetMap and Overture, with photo roofs, plus pylons, wind turbines, masts and water towers, and parked cars.
 - Trees and plants by place, from a canopy height map.
 - Night lights from NASA's map, with street lamps and lit windows close up.
-- Finished launch sites at LC-39A and Starbase, with working floodlights.
+- LC-39A and Starbase ship with local ground, buildings, plant masks and floodlights, plus the LC-39A water tower and Starbase parking and fences. The site surfaces and props appear at full opacity as they load. Imagery outside the authored areas streams separately.
 - Predicts where your vehicle is heading and fetches that ground first.
 - On-disk cache with a size limit that never throws away the whole Earth's coarse imagery.
 
@@ -34,7 +34,7 @@ Real Earth for Kitten Space Agency: aerial photos, real terrain, buildings and n
 
 ## Install
 
-Put the `EarthStream` folder (the contents of `mod/`) in the game's `mods` folder, next to your other StarMap mods, and start the game. The window opens with Ctrl+Shift+E.
+Put the `EarthStream` folder (the contents of `mod/`) in the game's `mods` folder, next to your other StarMap mods, and start the game. The windows start hidden. Press Ctrl+Shift+E to open them or set `showWindow = true` in `mod.local.toml`.
 
 The first time you fly somewhere you will see the game's own ground at first: the imagery is downloaded and baked as you fly, and appears over the next seconds to minutes. Once it is in the cache it is there at once, also offline.
 

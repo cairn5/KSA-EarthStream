@@ -20,6 +20,8 @@ public sealed record SiteLight(LatLon At, double HeightM, LatLon Pad, double Aim
 /// <param name="Fences">Chain-link fences, as lines of points.</param>
 public sealed record SitePads(IReadOnlyList<SitePad> Pads, IReadOnlyList<SiteLight> Lights, IReadOnlyList<CarPark> Parks, IReadOnlyList<PlacedProp> Props, IReadOnlyList<IReadOnlyList<LatLon>> Fences)
 {
+    public IReadOnlyList<Landmark> WaterTowers { get; init; } = [];
+
     public const string FileName = "pads.json";
     private const int Version = 1;
 
@@ -88,7 +90,16 @@ public sealed record SitePads(IReadOnlyList<SitePad> Pads, IReadOnlyList<SiteLig
                 if (line.Length < 2 || line.Length > 2000) throw new InvalidDataException("a fence of too few or too many points");
                 fences.Add(line);
             }
-        return new SitePads(pads, lights, parks, props, fences);
+        var towers = new List<Landmark>();
+        if (root.TryGetProperty("waterTowers", out JsonElement ts))
+            foreach (JsonElement t in ts.EnumerateArray())
+            {
+                double height = t.GetProperty("heightM").GetDouble(), width = t.GetProperty("widthM").GetDouble();
+                if (height is not (> 0 and <= 300) || width is not (> 0 and <= 60))
+                    throw new InvalidDataException("a water tower out of bounds");
+                towers.Add(new Landmark(LandmarkKind.WaterTower, Place(t), height, width, 0, 0));
+            }
+        return new SitePads(pads, lights, parks, props, fences) { WaterTowers = towers };
 
         static LatLon Place(JsonElement e)
         {

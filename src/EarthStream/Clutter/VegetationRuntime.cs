@@ -211,7 +211,7 @@ internal static class VegetationRuntime
                         bare: key => !settled && !none.Contains(key) && bare.Add(key),
                         hold: key => held.Contains(key) && bare.Add(key));
                     foreach (ClutterMask site in _sites.Value)
-                        SitePlants.Lay(mask, site, (x, y) => new PageKey(plan2.Face, plan2.Level, x, y) is var key && (present.Contains(key) || none.Contains(key)));
+                        SitePlants.Lay(mask, site, static (_, _) => true);
                     return (mask, present, bare, plan2);
                 });
             }
