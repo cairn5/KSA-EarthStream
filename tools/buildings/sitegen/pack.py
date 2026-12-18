@@ -41,13 +41,15 @@ def mips(layer):
 
 def kept(coverage, keep=KEEP):
     """One flag a 4 x 4 block, by rows: the block holds a covered texel or lies within `keep` blocks of one."""
+    if keep < 0:
+        raise ValueError("Negative coverage margin")
     h, w = coverage.shape
     if h < 4 or w < 4:
         return np.ones((1, 1), bool)
     near = (coverage > 0).reshape(h//4, 4, w//4, 4).any(axis=(1, 3))
     for axis in (0, 1):
         grown = near.copy()
-        for step in range(1, keep+1):
+        for step in range(1, min(keep+1, near.shape[axis])):
             if axis == 0:
                 grown[step:] |= near[:-step]
                 grown[:-step] |= near[step:]

@@ -156,7 +156,10 @@ def test_local_prepared_pack(site):
             assert all(lod["triangles"] <= (160 if lod["lod"] else 2500) for lod in b["meshes"])
         assert all(r["roof"] in (None, "naip2024") for r in rules.values() if r.get("ground") == "factory")
         assert rules["way/1413320503"]["roof"] is None
-        assert any(b["osm"] == "way/1207227015" and "/tower/" in b["kind"] for b in m["buildings"])
+        # The vehicle supplies both towers. The prepared set must preserve the pad exclusions.
+        towers = {"way/968227813", "way/1207227015"}
+        assert towers <= set(m["exclusions"]["ids"])
+        assert towers.isdisjoint(b["osm"] for b in m["buildings"])
     with pack.PackReader(str(output / "ground/f3/L18.pack")) as reader:
         for key in reader.keys():
             page = pages.Page.from_key(key)

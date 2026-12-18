@@ -121,8 +121,8 @@ def rebuild(work, manifest, body):
     write_glb_meshes(path, result, manifest["material"], extras={"tile": tile["id"], "set": manifest["set"]})
 
 
-def prepare(site, root=ROOT):
-    raw = root / "raw"
+def prepare(site, root=ROOT, raw=None):
+    raw = raw if raw is not None else root / "raw"
     src = root / "buildings" / site
     original = (src / "manifest.json").read_bytes()
     manifest = json.loads(original)
@@ -288,5 +288,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("site", choices=["lc39a", "starbase_merged2"])
     parser.add_argument("--root", type=Path, default=ROOT)
+    parser.add_argument("--raw", type=Path, help="read surveys and photos from here instead of <root>/raw")
     args = parser.parse_args()
-    finish(*prepare(args.site, args.root))
+    finish(*prepare(args.site, args.root, args.raw))

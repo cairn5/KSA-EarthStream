@@ -168,8 +168,11 @@ def test_real_set_reconciles():
     assert len(man["buildings"]) == rep["buildingsWritten"]
     assert rep["windingAgreement"] >= 1 - M.MAX_BACKFACING_SHARE
     excl = ExclusionList.load(Path(__file__).resolve().parents[1] / "exclusions.json")
-    assert not ({b["osm"] for b in man["buildings"]} & set(excl.ids))
-    assert set(man["exclusions"]["ids"]) == set(excl.ids)
+    settings = Path(__file__).resolve().parents[1] / "sitegen/sites/starbase.json"
+    removed = json.loads(settings.read_text(encoding="utf-8"))["removedWays"]
+    expected = set(excl.ids) | {f"{kind}/{i}" for kind in ("way", "relation") for i in removed[kind + "s"]}
+    assert not ({b["osm"] for b in man["buildings"]} & expected)
+    assert set(man["exclusions"]["ids"]) == expected
 
 
 @needs_data

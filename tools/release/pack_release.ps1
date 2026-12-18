@@ -23,13 +23,13 @@
     Every source is only read. Plates are checked (header, size, SHA-256) before they go in.
 
 .PARAMETER DataRoot
-    Where the installed site data is read from: <DataRoot>\sitegen and <DataRoot>\buildings. Default D:\KSAData.
+    Where the installed site data is read from: <DataRoot>\sitegen and <DataRoot>\buildings. Defaults to EARTHSTREAM_DATA, then D:\KSAData.
 
 .PARAMETER SitegenRoot
     Where sitegen\<site> is read from instead, e.g. a staging root with freshly packed plates. Default DataRoot.
 
 .PARAMETER OutDir
-    Where the zip (and its .sha256) go. Default D:\KSAData\release.
+    Where the zip (and its .sha256) go. Default <DataRoot>\release.
 
 .PARAMETER Sites
     Ground plates to include. Default lc39a, starbase.
@@ -50,9 +50,9 @@
     powershell -ExecutionPolicy Bypass -File tools\release\pack_release.ps1 -SitegenRoot D:\KSAData\work\sites-next -OutDir D:\KSAData\release
 #>
 param(
-    [string]$DataRoot = 'D:\KSAData',
+    [string]$DataRoot = $env:EARTHSTREAM_DATA,
     [string]$SitegenRoot = '',
-    [string]$OutDir = 'D:\KSAData\release',
+    [string]$OutDir = '',
     [string[]]$Sites = @('lc39a', 'starbase'),
     [string[]]$BuildingSets = @('lc39a', 'starbase_merged2'),
     [string]$Name = '',
@@ -64,6 +64,8 @@ Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $modDir = Join-Path $repo 'mod'
+if (-not $DataRoot) { $DataRoot = 'D:\KSAData' }
+if (-not $OutDir) { $OutDir = Join-Path $DataRoot 'release' }
 if (-not $SitegenRoot) { $SitegenRoot = $DataRoot }
 if (-not $Name) { $Name = 'EarthStream-sites-{0}.zip' -f (Get-Date -Format 'yyyyMMdd') }
 $ownDlls = 'EarthStream.dll', 'EarthStream.Core.dll', 'EarthStream.Predict.dll', 'EarthStream.Bake.dll'
@@ -110,7 +112,7 @@ function Test-Plate([string]$Path) {
         $reader = New-Object System.IO.BinaryReader($stream)
         $magic = [System.Text.Encoding]::ASCII.GetString($reader.ReadBytes(4))
         $version = $reader.ReadInt32(); $side = $reader.ReadInt32(); $layers = $reader.ReadInt32()
-        if ($magic -ne 'ESMT' -or $version -ne 3 -or $layers -ne 2) { throw "$Path is not a version 3 site plate." }
+        if ($magic -ne 'ESMT' -or $version -ne 3 -or $side -ne 8192 -or $layers -ne 2) { throw "$Path is not a version 3 site plate." }
         [long]$blocks = 0
         for ($s = $side; ; $s = [int]($s / 2)) { $b = [Math]::Max(1, [int]($s / 4)); $blocks += [long]$b * $b; if ($s -eq 1) { break } }
         $payload = 2 * 16 * $blocks
@@ -153,8 +155,7 @@ foreach ($set in $BuildingSets) {
         if (Test-Path -LiteralPath (Join-Path $candidate 'ground\layer.json')) { $prepared = $candidate; $version = $v; break }
     }
     if (-not $prepared -or -not (Test-Path -LiteralPath (Join-Path $prepared 'materials\materials.json'))) {
-        Write-Warning "$set has no prepared folder for its manifest ($hash): the mod will draw it without the photo cleanup."
-        continue
+        throw "$set has no complete prepared folder for its manifest ($hash)."
     }
     $inner = "$target\prepared\$version\$hash"
     Add-Entry (Join-Path $prepared 'manifest.json') "$inner\manifest.json"

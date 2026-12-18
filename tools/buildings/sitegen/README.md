@@ -1,5 +1,7 @@
 # A launch site's ground: plate, materials, water and plants
 
+[Set up both environments and bake the release sites](../../../docs/LAUNCH-SITES-SETUP.md)
+
 One settings file per site, `sites/<name>.json`, drives everything here. LC-39A (grass and a mound) and Starbase (a paved site) are the first two. The whole way from nothing to a flight is in `docs/skills/earthstream-launch-sites/references/new-site.md`. Run from the repository root. These are offline authoring tools: models and generated pictures stay outside Git. Only `level.py` changes heights, in a copy under the staging root.
 
 ## What it makes
@@ -32,12 +34,13 @@ Write `sites/<name>.json` (copy `lc39a.json`):
 ## Run
 
 ```powershell
-$geo = 'D:/KSAData/venv/Scripts/python.exe'
-$gen = 'D:/KSAData/sitegen/venv/Scripts/python.exe'
-$env:TMP = $env:TEMP = 'D:/KSAData/sitegen/tmp'
+$data = $env:EARTHSTREAM_DATA  # set during setup
+$geo = "$data/venv/Scripts/python.exe"
+$gen = "$data/sitegen/venv/Scripts/python.exe"
+$env:TMP = $env:TEMP = "$data/sitegen/tmp"
 $tool = 'tools/buildings/sitegen'
 $site = 'lc39a'
-$root = 'D:/KSAData/work/sites-next'   # a staging root. The game reads D:/KSAData, so never bake straight into it
+$root = "$data/work/sites-next"   # keep outputs separate from live data
 & $geo "$tool/level.py" $site --root $root        # only with `levels` in the settings
 & $geo "$tool/facility.py" $site --root $root
 & $geo "$tool/lights.py" $site --root $root
@@ -66,7 +69,7 @@ Little-endian: `ESMT`, version 3, side (8192: 12.5 cm a texel over 1024 m), laye
 
 Python 3.13, 8 GiB of GPU memory and about 27 GiB for the models; the loader moves them between RAM and GPU. `fetch_models.py` checks the pinned SHA-256 of every file. Read the licences and model cards before distributing anything.
 
-For a fresh environment install `tools/buildings/requirements.txt` in the geographic one, and in the generation one PyTorch 2.9.1 with CUDA 12.8, Diffusers 0.36.0, Accelerate 1.12.0, Transformers 4.57.6, Pillow, NumPy, Safetensors and Requests. Install Diffusers 0.37.1 with `--target D:/KSAData/sitegen/klein-lib --no-deps` for FLUX.
+For a fresh environment install `tools/buildings/requirements.txt` in the geographic one, and in the generation one PyTorch 2.9.1 with CUDA 12.8, Diffusers 0.36.0, Accelerate 1.12.0, Transformers 4.57.6, Pillow, NumPy, Safetensors and Requests. Install Diffusers 0.37.1 with `--target $data/sitegen/klein-lib --no-deps` for FLUX.
 
 ## LC-39A's separate deck candidates
 
@@ -84,4 +87,4 @@ The control image is north-up, centred 6.5 m west of the launch marker. It cover
 
 [SDXL](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0) starts from noise. [ControlNet](https://huggingface.co/xinsir/controlnet-canny-sdxl-1.0) receives only edges. [IP-Adapter Plus](https://huggingface.co/h94/IP-Adapter) encodes the concrete and satellite references separately, weighted 85% and 15%. The [FP16 VAE](https://huggingface.co/madebyollin/sdxl-vae-fp16-fix) decodes the result. Adjust `--control`, `--style` or `--steps` for SDXL. [FLUX.2 klein 4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B) instead uses three image references with text instructions. Both support `--seed`.
 
-Review the placement of marks at the bridge, wall ends, rail curves and building bases. Reject invented objects or baked-in shadows. A generated marking is not evidence of a real feature. Output goes to `D:/KSAData/sitegen/lc39a/<model>-<seed>.png`. Neither pipeline deploys anything or modifies the previous texture.
+Review the placement of marks at the bridge, wall ends, rail curves and building bases. Reject invented objects or baked-in shadows. A generated marking is not evidence of a real feature. Output goes to `$data/sitegen/lc39a/<model>-<seed>.png`. Neither pipeline deploys anything or modifies the previous texture.

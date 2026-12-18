@@ -5,6 +5,8 @@ description: Build a real launch site in KSA EarthStream from its map, aerials a
 
 # EarthStream launch sites
 
+[Machine setup and release bake](../../LAUNCH-SITES-SETUP.md)
+
 Make a place a spacecraft can stand on and fly away from: finished, tidy, lit, and joined to the streamed world around it. LC-39A (grass, a lidar-modelled mound) and Starbase (a paved, filled site with concrete circles) were both made this way. A new site is a settings file and a few runs, not new code.
 
 - **Steps, with commands:** [references/new-site.md](references/new-site.md). Follow it in order.
