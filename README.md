@@ -36,11 +36,11 @@ Real Earth for Kitten Space Agency: aerial photos, real terrain, buildings and n
 
 ## Install
 
-Put the `EarthStream` folder (the contents of `mod/`) in the game's `mods` folder, next to your other StarMap mods, and start the game. The windows start hidden. Press Ctrl+Shift+E to open them or set `showWindow = true` in `mod.local.toml`.
+Download `EarthStream-<version>.zip` from [Releases](https://github.com/cairn5/KSA-EarthStream/releases) (not the source code: the zip has the built mod and the launch sites) and extract it into the game's `mods` folder, so that you have `mods\EarthStream`, next to your other StarMap mods. Or install it with Borea. Then start the game. The windows start hidden. Press Ctrl+Shift+E to open them or set `showWindow = true` in `mod.local.toml`.
 
 The first time you fly somewhere you will see the game's own ground at first: the imagery is downloaded and baked as you fly, and appears over the next seconds to minutes. Once it is in the cache it is there at once, also offline.
 
-To update, copy the new files over the old `EarthStream` folder. Removing the mod leaves the shared cache in place.
+To update, extract the new zip over the old `EarthStream` folder. Removing the mod leaves the shared cache in place.
 
 ## Where things live
 
@@ -62,6 +62,8 @@ If a game update breaks something, `safeMode = true` loads only the shader swap 
 - Imagery: Contains modified Copernicus Sentinel data (Sentinel Hub 120 m mosaic; ESA WorldCover 2021, CC-BY 4.0). Optionally Earth Index Imagery V7 by Earth Genome (CC-BY 4.0). Aerials from NOAA, USGS NAIP and national map services.
 - Heights: Copernicus DEM GLO-30 (DLR, Airbus, ESA), GEDTM30 by OpenGeoHub (CC BY 4.0), USGS 3DEP 1 m (public domain).
 - Maps and buildings: (c) OpenStreetMap contributors, Overture Maps Foundation (ODbL); Microsoft and Google footprints through Overture.
+- Biomes: RESOLVE Ecoregions 2017 (CC BY 4.0).
+- Launch sites: USGS NAIP aerials and 3DEP lidar (public domain); buildings from OpenStreetMap and Overture (ODbL).
 - Trees: Meta and WRI High Resolution Canopy Height Maps (CC BY 4.0).
 - Night lights: NASA Black Marble 2016 (Suomi NPP VIIRS), via NASA GIBS.
 
@@ -84,4 +86,6 @@ Repository secrets: `KSAREFS_ID` and `KSAREFS_KEY` (read-only key for the refere
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE).
+The code is MIT. See [LICENSE](LICENSE).
+
+The data keeps its own licences. The bundled building sets are derived from OpenStreetMap and Overture data and are available under the [Open Database Licence](https://opendatacommons.org/licenses/odbl/). The release zip carries `LICENSE` and `CREDITS.md` with the details.
