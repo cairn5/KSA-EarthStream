@@ -52,6 +52,53 @@ public static class BuildingTests
     }
 
     [Test]
+    public static void PreparedFolderPrefersShortKeyAndReadsFullHash()
+    {
+        string set = Path.Combine(Path.GetTempPath(), "es-prepared-" + Guid.NewGuid().ToString("N")[..8]);
+        try
+        {
+            Directory.CreateDirectory(set);
+            File.WriteAllText(Path.Combine(set, "manifest.json"), Minimal);
+            string hash = PreparedFolder.Hash(Path.Combine(set, "manifest.json"));
+            Assert.Equal(64, hash.Length);
+            Assert.Equal(hash[..16], PreparedFolder.Key(hash));
+            Assert.True(PreparedFolder.Find(set) == null);
+
+            string Make(string version, string name, bool materials = true)
+            {
+                string dir = Path.Combine(set, "prepared", version, name);
+                Directory.CreateDirectory(Path.Combine(dir, "ground"));
+                File.WriteAllText(Path.Combine(dir, "ground", "layer.json"), "{}");
+                if (materials)
+                {
+                    Directory.CreateDirectory(Path.Combine(dir, "materials"));
+                    File.WriteAllText(Path.Combine(dir, "materials", "materials.json"), "{}");
+                }
+                return dir;
+            }
+
+            // A folder from before the key was shortened is still read; the short one wins once both are there.
+            string full = Make("v2", hash);
+            Assert.Equal(full, PreparedFolder.Find(set));
+            string shortKey = Make("v2", PreparedFolder.Key(hash));
+            Assert.Equal(shortKey, PreparedFolder.Find(set));
+            // A newer version wins; one without materials means no preparation, as before.
+            string v3 = Make("v3", PreparedFolder.Key(hash));
+            Assert.Equal(v3, PreparedFolder.Find(set));
+            Directory.Delete(Path.Combine(v3, "materials"), recursive: true);
+            Assert.True(PreparedFolder.Find(set) == null);
+            // Another manifest's preparation is never picked up.
+            Directory.Delete(Path.Combine(set, "prepared"), recursive: true);
+            Make("v3", "0123456789ABCDEF");
+            Assert.True(PreparedFolder.Find(set) == null);
+        }
+        finally
+        {
+            Directory.Delete(set, recursive: true);
+        }
+    }
+
+    [Test]
     public static void ManifestRejectsWrongFormatOrVersion()
     {
         var m = new List<string>();

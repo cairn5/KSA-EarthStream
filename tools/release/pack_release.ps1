@@ -12,9 +12,10 @@
         EarthStream\                       the mod as the build leaves mod\: EarthStream's own four DLLs and the
                                            tracked content (mod.toml, Shaders, Ground, Biomes, Meshes, Textures ...)
         EarthStream\Sites\sitegen\<site>\  site.esmat, plants.esmk, pads.json           (tools\buildings\sitegen)
-        EarthStream\Sites\buildings\<set>\ manifest.json, tiles\, materials\ and the one prepared\v<n>\<hash>\ the
-                                           mod reads (BuildingRuntime: SHA-256 of manifest.json, v3 then v2 then v1,
-                                           with ground\layer.json and materials\materials.json in it)
+        EarthStream\Sites\buildings\<set>\ manifest.json, tiles\, materials\ and the one prepared\v<n>\<key>\ the
+                                           mod reads (PreparedFolder: the first 16 hex digits of manifest.json's
+                                           SHA-256, v3 then v2 then v1, with ground\layer.json and
+                                           materials\materials.json in it)
 
     Left out on purpose: mod.local.toml, user-settings.json, logs and any cache; .pdb and .deps.json; other DLLs in
     mod\ (the game's own must never ship); building reports, CSVs, review pictures, previews (*.jpg), trim\ (the
@@ -158,17 +159,36 @@ foreach ($set in $BuildingSets) {
     Add-Tree (Join-Path $dir 'tiles') "$target\tiles"
     Add-Tree (Join-Path $dir 'materials') "$target\materials" -Skip $noPreviews
     $hash = (Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash.ToUpperInvariant()
+    # The release always names it by the short key (src\EarthStream.Core\Buildings\PreparedFolder.cs): the full
+    # hash put the deepest texture paths over Windows' 260-character limit on long mod folders. A data root
+    # prepared before the key was shortened still has full-hash folders; they are packed under the short name.
+    $key = $hash.Substring(0, 16)
     $prepared = $null
     foreach ($v in 'v3', 'v2', 'v1') {
-        $candidate = Join-Path $dir "prepared\$v\$hash"
-        if (Test-Path -LiteralPath (Join-Path $candidate 'ground\layer.json')) { $prepared = $candidate; $version = $v; break }
+        foreach ($folderName in $key, $hash) {
+            $candidate = Join-Path $dir "prepared\$v\$folderName"
+            if (Test-Path -LiteralPath (Join-Path $candidate 'ground\layer.json')) { $prepared = $candidate; $version = $v; break }
+        }
+        if ($prepared) { break }
     }
     if (-not $prepared -or -not (Test-Path -LiteralPath (Join-Path $prepared 'materials\materials.json'))) {
         throw "$set has no complete prepared folder for its manifest ($hash)."
     }
-    $inner = "$target\prepared\$version\$hash"
+    $inner = "$target\prepared\$version\$key"
     Add-Entry (Join-Path $prepared 'manifest.json') "$inner\manifest.json"
     foreach ($sub in 'tiles', 'materials', 'ground') { Add-Tree (Join-Path $prepared $sub) "$inner\$sub" -Skip $noPreviews }
+}
+
+# Windows' texture and file APIs stop at 259 characters. A mods folder can be long: Borea's is
+# C:\Users\<name>\AppData\Local\Borea\Instances\<guid>\mods\, 87 characters for a five-letter name. Allow
+# 120 for it, so nothing under EarthStream\ may be longer than 139.
+$installRootBudget = 120
+$longest = $entries | ForEach-Object {
+    $installed = if ($SiteDataOnly) { "EarthStream/Sites/$($_.Target)" } else { $_.Target }
+    [pscustomobject]@{ Path = $installed; Length = $installed.Length }
+} | Sort-Object Length -Descending | Select-Object -First 1
+if ($longest -and $longest.Length -gt 259 - $installRootBudget) {
+    throw "$($longest.Path) is $($longest.Length) characters: in a $installRootBudget-character mods folder it passes Windows' 260-character path limit, where the game cannot open it."
 }
 
 $forbidden = $entries | Where-Object { $_.Target -match '(^|/)(mod\.local\.toml|user-settings\.json)$|(^|/)cache/' }

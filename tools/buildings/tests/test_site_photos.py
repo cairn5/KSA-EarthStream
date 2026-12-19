@@ -14,7 +14,7 @@ from esbuildings.geo import TangentFrame
 from esbuildings.starbase import HALLS, GIGA, FACTORY, production_hall
 from esbuildings.meshbuilder import MeshBuilder
 from esbuildings.validate import validate_mesh
-from esbuildings.paths import DATA
+from esbuildings.paths import DATA, prepared_key
 from prepare_site import pages, sample_page, STEP, pack
 
 
@@ -135,8 +135,11 @@ def test_local_prepared_pack(site):
     if not (root / "manifest.json").exists():
         pytest.skip("site not available")
     raw = (root / "manifest.json").read_bytes()
-    output = root / "prepared" / ("v3" if site == "lc39a" else "v2") / hashlib.sha256(raw).hexdigest().upper()
-    if not output.exists():
+    version = root / "prepared" / ("v3" if site == "lc39a" else "v2")
+    # Short key first; folders prepared before the key was shortened are named by the full hash.
+    output = next((version / name for name in (prepared_key(raw), hashlib.sha256(raw).hexdigest().upper())
+                   if (version / name).exists()), None)
+    if output is None:
         pytest.skip("no matching site preparation")
     m = json.loads((output / "manifest.json").read_bytes())
     assert [(b["osm"], b["anchor"]) for b in m["buildings"] if b["osm"] != "site/lc39a-deck"] == [

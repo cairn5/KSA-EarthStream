@@ -16,7 +16,7 @@ from esbuildings.starbase import HALLS, production_hall
 from esbuildings.geo import TangentFrame
 from esbuildings.rasters import RasterSet, bounds_in_crs
 from esbuildings.roofortho import Mosaic
-from esbuildings.paths import DATA
+from esbuildings.paths import DATA, prepared_key
 import texture_buildings as textures
 
 HERE = Path(__file__).resolve().parent
@@ -127,7 +127,7 @@ def prepare(site, root=ROOT, raw=None):
     original = (src / "manifest.json").read_bytes()
     manifest = json.loads(original)
     cape = manifest["set"] == "lc39a"
-    digest = hashlib.sha256(original).hexdigest().upper()
+    digest = prepared_key(original)
     dest = src / "prepared" / ("v3" if cape else "v2") / digest
     work = dest.with_name(digest + ".building")
     if dest.exists():

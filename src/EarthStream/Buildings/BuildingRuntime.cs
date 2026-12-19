@@ -158,20 +158,11 @@ internal sealed class BuildingRuntime
             }
             string dir = found;
             if (!seen.Add(dir)) continue;
-            string manifest = Path.Combine(dir, "manifest.json");
             if (config.SitePhotoCleanup && config.BuildingsMaterials && Directory.Exists(Path.Combine(dir, "prepared")))
             {
                 try
                 {
-                    using var stream = File.OpenRead(manifest);
-                    string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
-                    string prepared = Path.Combine(dir, "prepared", "v3", hash);
-                    if (!File.Exists(Path.Combine(prepared, "ground", "layer.json")))
-                        prepared = Path.Combine(dir, "prepared", "v2", hash);
-                    if (!File.Exists(Path.Combine(prepared, "ground", "layer.json")))
-                        prepared = Path.Combine(dir, "prepared", "v1", hash);
-                    if (File.Exists(Path.Combine(prepared, "ground", "layer.json")) &&
-                        File.Exists(Path.Combine(prepared, "materials", "materials.json")) && AddSite(prepared, true))
+                    if (PreparedFolder.Find(dir) is { } prepared && AddSite(prepared, true))
                         continue;
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
