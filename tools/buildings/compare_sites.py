@@ -11,6 +11,7 @@ from shapely import contains_xy
 
 from preview_materials import (Mosaic, View, load_scene, render, srgb_to_linear, linear_to_srgb)
 from texture_buildings import load_override_polygons
+from esbuildings.paths import prepared_key
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "baker"))
@@ -102,5 +103,5 @@ if __name__ == "__main__":
     root = Path(os.environ.get("EARTHSTREAM_DATA") or "D:/KSAData")
     for site in sys.argv[1:] or ["lc39a", "starbase_merged2"]:
         original = root / "buildings" / site
-        key = hashlib.sha256((original / "manifest.json").read_bytes()).hexdigest().upper()
+        key = prepared_key((original / "manifest.json").read_bytes())
         compare(original, original / "prepared" / ("v3" if original.name == "lc39a" else "v2") / key, root / "raw")

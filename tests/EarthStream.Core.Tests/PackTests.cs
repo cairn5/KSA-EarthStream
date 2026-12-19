@@ -94,10 +94,7 @@ public static class PackTests
         {
             string root = Path.Combine(BuildingTests.DataRoot, "buildings", site);
             if (!Directory.Exists(Path.Combine(root, "prepared"))) continue;
-            string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
-                File.ReadAllBytes(Path.Combine(root, "manifest.json"))));
-            string path = Path.Combine(root, "prepared", site == "lc39a" ? "v3" : "v2", hash);
-            if (!Directory.Exists(path)) continue;
+            if (Buildings.PreparedFolder.Find(root) is not { } path) continue;
             var messages = new List<string>();
             var set = Buildings.BuildingSet.Load(Path.Combine(path, "manifest.json"), messages);
             Assert.True(set != null && messages.Count == 0);
