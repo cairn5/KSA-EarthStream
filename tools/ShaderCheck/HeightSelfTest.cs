@@ -700,9 +700,9 @@ internal static class HeightSelfTest
         int shore = s.IndexOf(OceanFragPatch.ShoreAnchor, StringComparison.Ordinal);
         int call = s.IndexOf(OceanFragPatch.ShoreLine, StringComparison.Ordinal);
         int vessel = s.IndexOf("if (terrainAltitude > 0.5 * SHORE_FILTER_ALTITUDE", StringComparison.Ordinal);
-        int water = s.IndexOf("GetWaterScatteringAndTransmittance(terrainDistance", StringComparison.Ordinal);
+        int water = s.IndexOf("GetWaterTransmittance(refractedTerrainDist", StringComparison.Ordinal);
         check(shore < call && call < vessel && vessel < water,
-            "EsOceanShore runs after GetShoreFilterFade and before the stock vessel exception and the scattering call");
+            "EsOceanShore runs after GetShoreFilterFade and before the stock vessel exception and the transmittance call");
 
         foreach (bool rq in new[] { false, true })
         {

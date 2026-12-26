@@ -29,7 +29,7 @@ namespace EarthStream;
 public sealed class EarthStreamMod
 {
     private const string HarmonyId = "earthstream";
-    private const string TestedGameVersion = "v2026.12.7.6067";
+    private const string TestedGameVersion = "v2026.12.16.6121";
 
     private static Harmony? _harmony;
 
